@@ -62,12 +62,16 @@ export default function WorkspaceGate() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-[var(--yak-color-hover)] px-4">
       <div className="w-full max-w-sm rounded-xl border border-black/5 bg-white p-6 shadow-sm">
-        <img src="/logo.png" alt="Yak Ops" className="h-7 w-auto object-contain" />
+        <img
+          src="/brand/logo-horizontal.png"
+          alt="Data Ops"
+          className="h-7 w-auto object-contain"
+        />
         <h1 className="mt-6 text-lg font-semibold text-[var(--yak-components-panel-text)]">
           创建工作空间
         </h1>
         <p className="mt-1 text-xs text-black/45">
-          开始使用 Yak Ops 前，请先创建一个工作空间。
+          开始使用 Data Ops 前，请先创建一个工作空间。
         </p>
         <Input
           autoFocus

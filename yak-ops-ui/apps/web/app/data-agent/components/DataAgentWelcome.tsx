@@ -118,7 +118,7 @@ export function DataAgentWelcome({ onEnter }: DataAgentWelcomeProps) {
             粒子动画预览
           </Link>
           <span className="text-[9px] font-semibold tracking-[0.12em] text-[#9aa4a4] max-[640px]:hidden">
-            YAK-OPS · DATA AGENT
+            DATA OPS · DATA AGENT
           </span>
         </div>
       </header>
@@ -134,7 +134,7 @@ export function DataAgentWelcome({ onEnter }: DataAgentWelcomeProps) {
                 className="m-0 max-w-full animate-data-agent-message-in rounded-[19px] bg-[#f0f2f2] px-3.5 py-2.5 text-[13.5px] leading-[1.55] text-[#1e2b2d] opacity-0 max-[640px]:text-[13px] [@media(max-height:680px)]:py-2 motion-reduce:animate-none motion-reduce:opacity-100 motion-reduce:transform-none"
                 style={{ animationDelay: "80ms" }}
               >
-                你好，欢迎使用 Yak-OPS Data Agent。我是你的数据开发助手。
+                你好，欢迎使用 Data Ops · Data Agent。我是你的数据开发助手。
               </p>
               <p
                 className="m-0 max-w-full animate-data-agent-message-in rounded-[19px] bg-[#f0f2f2] px-3.5 py-2.5 text-[13.5px] leading-[1.55] text-[#1e2b2d] opacity-0 max-[640px]:text-[13px] [@media(max-height:680px)]:py-2 motion-reduce:animate-none motion-reduce:opacity-100 motion-reduce:transform-none"

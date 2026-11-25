@@ -54,7 +54,7 @@ export function agentErrorMessage(error: unknown) {
   if (error instanceof Error) {
     if (error.name === "DataAgentApiError") {
       const status = "status" in error ? error.status : undefined;
-      if (status === 401) return "Yak-OPS 登录状态已失效，请重新登录后再试。";
+      if (status === 401) return "Data Ops 登录状态已失效，请重新登录后再试。";
       if (status === 403) {
         return "当前用户没有访问 Agent 配置项目的权限，请检查项目授权和 YAK_OPS_PROJECT_CODE。";
       }

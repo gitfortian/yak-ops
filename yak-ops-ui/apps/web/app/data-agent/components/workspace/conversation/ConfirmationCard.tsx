@@ -20,7 +20,7 @@ export function ConfirmationCard({
         需要你确认后才能执行
       </div>
       <p className="mb-3 mt-1 text-xs leading-5 text-[#927b56]">
-        以下操作可能修改 Yak-OPS 中的数据。请检查操作内容后再决定是否继续。
+        以下操作可能修改 Data Ops 中的数据。请检查操作内容后再决定是否继续。
       </p>
       <div className="flex flex-col gap-2">
         {event.toolCalls.map((toolCall) => (

@@ -643,3 +643,25 @@ test("Data Agent session rename and delete use Yak-UI modals instead of browser 
   assert.ok(!conversationList.includes("window.confirm"));
   assert.ok(!conversationList.includes("window.alert"));
 });
+
+test("brand assets and the Data Ops display name are wired", () => {
+  const topBar = read("../apps/web/app/layout/TopBar.tsx");
+  const workspaceGate = read("../apps/web/app/router/WorkspaceGate.tsx");
+  const index = read("../apps/web/index.html");
+
+  assert.match(topBar, /\/brand\/logo-horizontal-reverse\.png/);
+  assert.doesNotMatch(topBar, /brightness-0 invert/);
+  assert.match(workspaceGate, /\/brand\/logo-horizontal\.png/);
+  assert.match(workspaceGate, /开始使用 Data Ops 前/);
+  assert.match(index, /<title>Data Ops<\/title>/);
+  assert.match(index, /favicon\.ico\?v=/);
+  assert.match(index, /apple-touch-icon\.png/);
+  assert.match(welcome, /Data Ops · Data Agent/);
+  assert.ok(
+    existsSync(new URL("../apps/web/public/brand/logo-horizontal.png", import.meta.url)),
+  );
+  assert.ok(
+    existsSync(new URL("../apps/web/public/brand/logo-horizontal-reverse.png", import.meta.url)),
+  );
+  assert.ok(existsSync(new URL("../apps/web/public/favicon.ico", import.meta.url)));
+});

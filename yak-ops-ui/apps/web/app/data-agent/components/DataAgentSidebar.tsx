@@ -65,7 +65,7 @@ export function DataAgentSidebar({
 
   const workspaceName = loading
     ? "加载中…"
-    : currentWorkspace?.name ?? "Yak-OPS";
+    : currentWorkspace?.name ?? "Data Ops";
   const workspaceInitial = workspaceName.trim().slice(0, 1).toUpperCase() || "Y";
   const userName = currentUser?.name ?? currentUser?.userName ?? "当前用户";
   const userInitial = userName.trim().slice(0, 1).toUpperCase() || "A";

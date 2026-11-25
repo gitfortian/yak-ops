@@ -1,0 +1,71 @@
+# 商业版与上游差异追踪
+
+本文件记录 `commercial/1.4.0` 商业分支相对上游 `weifuwan/yak-ops` 的**有意修改**。
+
+用途：
+
+- 同步上游前评估冲突和迁移成本；
+- 判断某项改动应该回馈上游，还是只在商业版保留；
+- 避免商业版和上游长期漂移、出现两份同类实现。
+
+## 基线
+
+| 项 | 值 |
+| --- | --- |
+| 上游仓库 | https://github.com/weifuwan/yak-ops |
+| 上游分支 | `upstream/main` |
+| 商业分支 | `commercial/1.4.0` |
+| 基线提交 | `5f13584ced`（2026-11-25） |
+| 产品版本 | 1.4.0 |
+| 目标产品显示名 | **Data Ops**（内部标识仍为 yak-ops） |
+
+每次同步上游后更新基线提交；同步前先看本文件。
+
+## 命名与边界约定
+
+- 用户可见产品名：**Data Ops**；AI 模块仍叫 **Data Agent**，组合展示为 `Data Ops · Data Agent`。
+- 内部标识保持 `yak-ops`，不做全量重命名：仓库/模块目录、Maven artifactId、Java 包 `io.yak.ops`、`@yak-ops/*` 包名、`YAK_*` 环境变量、`t_yak_ops_` 表前缀、NOTICE / UPSTREAM 中的项目法律名称。
+- 品牌资产（logo、favicon、主题色）属于商业版差异，按下方清单记录。
+
+## 差异清单
+
+| ID | 日期 | 区域 | 变更摘要 | 动机 | 涉及路径 | 提交/PR | 上游状态 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| UC-0001 | 2026-11-25 | 治理 | 新增本追踪文档 | 记录商业版与上游差异 | `UPSTREAM-CHANGES.md` | 本分支 | 商业版保留 | 首个条目 |
+| UC-0002 | 2026-11-25 | UI / 品牌 | 产品显示名 `Yak Ops` → `Data Ops`（标题、界面文案、README） | 商业品牌统一 | `yak-ops-ui/apps/web/index.html`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx`、`app/login/LoginPanel.tsx`、`app/data-agent/**`、`app/management/tokens/page.tsx`、`README.md` | 本分支 | 商业版保留 | Agent 身份改名随 #1907 的 `AGENT.md` |
+| UC-0003 | 2026-11-25 | UI / 品牌 | 联通数科专属 logo、favicon、apple-touch-icon | 替换自有品牌资产 | `yak-ops-ui/apps/web/public/brand/**`、`public/favicon.ico`、`public/apple-touch-icon.png`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx` | 本分支 | 商业版保留 | 位图源（无 SVG）；顶栏用单 logo 反白版，横版留给文档/登录 |
+
+上游状态取值：
+
+- `商业版保留`：只服务商业版，不计划回馈；
+- `待提交上游`：通用改进，后续抽 PR；
+- `已提交上游`：已开 PR，等待合并；
+- `已合并上游`：上游已包含，下次同步时删除商业版对应实现。
+
+## 尚未合入商业分支的候选
+
+| 来源 | 内容 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| PR #1906 | Agent 会话上下文容量与缓存命中率接口 | open | 合并后再判断是否进入商业分支 |
+| PR #1907 | 平台提示词包、技能分层、`data-sync-create` | open | 包含 `AGENT.md` 的 Data Ops 身份；合并后商业分支的 Agent 身份才生效 |
+
+## 上游同步记录
+
+| 日期 | 上游提交 | 操作 | 冲突/处理 | 执行人 |
+| --- | --- | --- | --- | --- |
+| 2026-11-25 | `5f13584ced` | 创建商业分支基线 | 无 | — |
+
+## 维护规则
+
+1. 任何只进入商业分支、不回馈上游的 PR，必须在「差异清单」新增一行，并在同一个 PR 内更新本文件。
+2. 通用缺陷/能力优先走 `main` 并回馈上游；只有商业定制才记为差异。
+3. 同步上游前先看清单；以下命令的结果与本表不一致时，以 diff 为准并补齐记录：
+
+   ```bash
+   git fetch upstream
+   git log --oneline upstream/main..commercial/1.4.0
+   git diff --stat upstream/main...commercial/1.4.0
+   ```
+
+4. 上游已合并同类改动时，把状态改为 `已合并上游`，同步时删除商业版对应实现，避免双份逻辑。
+5. 商业版差异不修改内部标识（见「命名与边界约定」），如需重命名请单独立项做全量迁移。

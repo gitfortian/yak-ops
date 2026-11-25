@@ -218,7 +218,7 @@ export function AccessTokenManagementPage() {
       >
         <div className="space-y-3">
           <p className="text-xs leading-5 text-[var(--yak-components-muted-text)]">
-            请复制并保存此 Token。它用于调用 Yak-OPS API，请勿将其暴露在公开代码或浏览器客户端中。
+            请复制并保存此 Token。它用于调用 Data Ops API，请勿将其暴露在公开代码或浏览器客户端中。
           </p>
           <div className="flex items-center gap-2">
             <Input

@@ -46,10 +46,10 @@ export default function TopBar({
           }}
         >
           <img
-            src="/logo.png"
-            alt="Yak Ops"
+            src="/brand/logo-horizontal-reverse.png"
+            alt="Data Ops"
             draggable={false}
-            className="h-7 w-auto max-w-[121px] shrink-0 select-none object-contain brightness-0 invert"
+            className="h-7 w-auto max-w-[121px] shrink-0 select-none object-contain"
           />
           {moduleNavigation?.length ? (
             <span className="min-w-0 truncate text-[13px] font-semibold text-white/90">
