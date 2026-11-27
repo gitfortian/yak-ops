@@ -142,15 +142,19 @@ analysis（按需激活，只有工具，没有技能）
 以及执行哪个脚本。组本身不携带技能，避免「技能只有激活后才可见」导致模型
 在排查前找不到工作手册。
 
-### 4.2 脚本目录（`skills/data-sync/troubleshooting/scripts/`）
+### 4.2 脚本目录（按技能归属：`troubleshooting/scripts/` 与 `overview/scripts/`）
+
+脚本由声明它的技能持有，`run_skill_script` 只能执行所属技能包内的脚本：
+`analyze_failures.py`、`scan_stuck.py`、`search_logs.py` 在 `troubleshooting/scripts/`；
+`rank_durations.py`、`aggregate_failures.py` 在 `overview/scripts/`。
 
 | 脚本 | 场景 | 参数（args_json） | SDK 调用 | 输出 |
 | --- | --- | --- | --- | --- |
 | `analyze_failures.py` **（已实现）** | A8/A14 | `status`（默认 FAILURE）、`limit`（1–10）、`taskCode` | `list_sync_instances` + `download_task_log` | 每实例 rootCause/evidence/evidenceLine/logLines/errorLines + pattern |
-| `rank_durations.py` | A11/A12 | `status`（SUCCESS）、`days`（7）、`top`（5）、`taskCode` | `list_sync_instances` 分页 | Top N 完成实例耗时；未结束单独计数 |
-| `scan_stuck.py` | A5 | `minMinutes`（60）、`statuses`、`limit` | `list_sync_instances` | endTime 为空且超过阈值的实例 + 已运行时长 |
-| `aggregate_failures.py` | A9/A10/A14 | `days`（7）、`groupBy`（day/task/hour）、`top`（10）、`classify`（false） | `list_sync_instances`（+ 可选日志分类） | 分组计数 + Top 根因（classify=true 时） |
-| `search_logs.py` | A13 | `instanceIds`（必填）、`keyword`、`maxMatches`（20） | `download_task_log` | 命中实例、行号、原文（每条截断） |
+| `rank_durations.py` **（已实现）** | A11/A12 | `status`（SUCCESS）、`days`（7）、`top`（5）、`taskCode` | `list_sync_instances` 分页 | Top N 完成实例耗时；未结束单独计数 |
+| `scan_stuck.py` **（已实现）** | A5 | `minMinutes`（60）、`statuses`、`limit` | `list_sync_instances` | endTime 为空且超过阈值的实例 + 已运行时长 |
+| `aggregate_failures.py` **（已实现）** | A9/A10/A14 | `days`（7）、`groupBy`（day/task/hour）、`top`（10）、`classify`（false） | `list_sync_instances`（+ 可选日志分类） | 分组计数 + Top 根因（classify=true 时） |
+| `search_logs.py` **（已实现）** | A13 | `instanceIds`（必填）、`keyword`、`maxMatches`（20） | `download_task_log` | 命中实例、行号、原文（每条截断） |
 
 约束：
 
@@ -278,7 +282,7 @@ analysis（按需激活，只有工具，没有技能）
 | P0 | 四个场景技能（create/change/troubleshooting/overview）+ analysis 工具组 + `analyze_failures.py` + 路由 + 本地验证 harness | 已实现（本分支） |
 | P0.1 | create-task 单表全量端到端（真实模型 + 本地 stub：数据源/表/列 → preview → create → publish） | 已实现并验证（`smoke/create_task_check.py`） |
 | P0.2 | copy-task 端到端（读模板 → 保留源表/映射/同步模式，改目标表 → preview → create → publish） | 已实现并验证（`smoke/copy_task_check.py`） |
-| P1 | `rank_durations.py`、`scan_stuck.py`、`aggregate_failures.py`、`search_logs.py` + E1–E11 评估集 | 规划 |
+| P1 | 四个脚本（`rank_durations` / `scan_stuck` / `aggregate_failures` / `search_logs`）已实现；E1–E11 评估集待补 | 脚本已完成，评估集规划 |
 | P2 | `data-sync-change` 独立流程细化、数据源目录独立组评估、工作空间 profile | 规划 |
 | P3 | Flink 指标/背压接入、跨域聚合 | 超出当前 API |
 
