@@ -13,11 +13,14 @@ import io.yak.ops.dao.entity.DataSyncExecutionReport;
 import io.yak.ops.dao.entity.DataSyncTableReport;
 import io.yak.ops.dao.entity.TaskInstance;
 import io.yak.ops.dao.repository.DataSyncExecutionReportDao;
+import io.yak.ops.dao.repository.DataSyncRecoveryPointDao;
 import io.yak.ops.dao.repository.DataSyncTableReportDao;
 import io.yak.ops.dao.repository.TaskInstanceDao;
 import io.yak.ops.extract.master.transportor.DataSyncExecutionMetrics;
 import io.yak.ops.extract.master.transportor.DataSyncReportAck;
 import io.yak.ops.extract.master.transportor.DataSyncReportRequest;
+import io.yak.ops.extract.master.transportor.DataSyncRecoveryPointReport;
+import io.yak.ops.extract.master.transportor.DataSyncTableMetrics;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +37,8 @@ class DataSyncExecutionReportServiceImplTest {
     private DataSyncTableReportDao tableReportDao;
     @Mock
     private TaskInstanceDao taskInstanceDao;
+    @Mock
+    private DataSyncRecoveryPointDao recoveryPointDao;
 
     @InjectMocks
     private DataSyncExecutionReportServiceImpl service;
@@ -128,6 +133,67 @@ class DataSyncExecutionReportServiceImplTest {
     }
 
     @Test
+    void persistsNewCompletedCheckpointAndSupersedesPreviousCheckpoints() {
+        TaskInstance taskInstance = TaskInstance.builder()
+                .id(42)
+                .projectCode(1001L)
+                .taskCode(99L)
+                .taskDefinitionVersion(3)
+                .taskType("DATA_SYNC")
+                .workflowInstanceId(200)
+                .build();
+        when(taskInstanceDao.queryByIdForUpdate(42)).thenReturn(taskInstance);
+        when(executionReportDao.queryByExecutionId("execution-1")).thenReturn(null);
+        when(recoveryPointDao.saveCheckpointIfAbsent(any())).thenReturn(true);
+
+        DataSyncReportRequest request = request(1L, "SNAPSHOT").toBuilder()
+                .recoveryPoint(DataSyncRecoveryPointReport.builder()
+                        .recoveryPointId("execution-1:checkpoint:7")
+                        .checkpointId("7")
+                        .recoveryType("CHECKPOINT")
+                        .restorePath("file:///checkpoints/chk-7")
+                        .completedAt(300L)
+                        .build())
+                .build();
+
+        service.acceptReport(request);
+
+        verify(recoveryPointDao).saveCheckpointIfAbsent(org.mockito.ArgumentMatchers.argThat(point ->
+                point.getTaskInstanceId() == 42
+                        && point.getTaskCode() == 99L
+                        && "CHECKPOINT".equals(point.getRecoveryType())
+                        && "execution-1:checkpoint:7".equals(point.getRecoveryPointId())
+                        && "file:///checkpoints/chk-7".equals(point.getRestorePath())
+                        && point.getCompletedAt().getTime() == 300L));
+    }
+
+    @Test
+    void linksRestoredExecutionToTheConsumedRecoveryPoint() {
+        TaskInstance taskInstance = TaskInstance.builder()
+                .id(52)
+                .projectCode(1001L)
+                .taskCode(99L)
+                .taskDefinitionVersion(3)
+                .taskType("DATA_SYNC")
+                .workflowInstanceId(201)
+                .build();
+        when(taskInstanceDao.queryByIdForUpdate(52)).thenReturn(taskInstance);
+        when(executionReportDao.queryByExecutionId("execution-2")).thenReturn(null);
+        when(recoveryPointDao.markUsedByInstance("execution-1:checkpoint:7", 52, 201)).thenReturn(true);
+
+        DataSyncReportRequest request = request(1L, "SNAPSHOT").toBuilder()
+                .executionId("execution-2")
+                .taskInstanceId(52)
+                .jobId("job-2")
+                .recoveredFromRecoveryPointId("execution-1:checkpoint:7")
+                .build();
+
+        service.acceptReport(request);
+
+        verify(recoveryPointDao).markUsedByInstance("execution-1:checkpoint:7", 52, 201);
+    }
+
+    @Test
     void finalizedReportDoesNotFallBackToLatestTableMetrics() {
         when(executionReportDao.queryLatestByTaskInstanceId(42))
                 .thenReturn(DataSyncExecutionReport.builder()
@@ -177,6 +243,102 @@ class DataSyncExecutionReportServiceImplTest {
                 org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.any(java.util.Date.class),
                 org.mockito.ArgumentMatchers.eq(false));
+    }
+
+
+    @Test
+    void advancesExistingTableReportSequenceWhenSnapshotContainsNoTableMetrics() {
+        when(taskInstanceDao.queryByIdForUpdate(42))
+                .thenReturn(TaskInstance.builder().id(42).taskType("DATA_SYNC").build());
+        when(executionReportDao.queryByExecutionId("execution-1"))
+                .thenReturn(DataSyncExecutionReport.builder()
+                        .id(1L)
+                        .executionId("execution-1")
+                        .taskInstanceId(42)
+                        .jobId("job-1")
+                        .latestSequence(1L)
+                        .finalized(false)
+                        .build());
+        when(tableReportDao.queryByExecutionId("execution-1"))
+                .thenReturn(java.util.Collections.singletonList(DataSyncTableReport.builder()
+                        .id(9L)
+                        .executionId("execution-1")
+                        .tableKey("orders")
+                        .latestMetricsJson("{\"sourceTable\":\"db.orders\",\"readRecords\":10}")
+                        .build()));
+        when(tableReportDao.clearSnapshotFields(
+                org.mockito.ArgumentMatchers.eq(9L),
+                org.mockito.ArgumentMatchers.eq(2L),
+                org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.any(java.util.Date.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(1);
+
+        DataSyncReportRequest request = request(2L, "SNAPSHOT");
+        request.setTables(java.util.Collections.emptyList());
+        DataSyncReportAck ack = service.acceptReport(request);
+
+        assertTrue(ack.isAccepted());
+        verify(tableReportDao).clearSnapshotFields(
+                org.mockito.ArgumentMatchers.eq(9L),
+                org.mockito.ArgumentMatchers.eq(2L),
+                org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.any(java.util.Date.class),
+                org.mockito.ArgumentMatchers.eq(false));
+        verify(tableReportDao, never()).insert(any());
+        verify(tableReportDao, never()).updateById(any());
+    }
+
+
+    @Test
+    void upgradesLegacySinkOnlyTableReportWhenSourceMappingBecomesAvailable() {
+        when(taskInstanceDao.queryByIdForUpdate(42))
+                .thenReturn(TaskInstance.builder().id(42).taskType("DATA_SYNC").build());
+        when(executionReportDao.queryByExecutionId("execution-1"))
+                .thenReturn(DataSyncExecutionReport.builder()
+                        .id(1L)
+                        .executionId("execution-1")
+                        .taskInstanceId(42)
+                        .jobId("job-1")
+                        .latestSequence(1L)
+                        .finalized(false)
+                        .build());
+        DataSyncTableReport legacy = DataSyncTableReport.builder()
+                .id(9L)
+                .executionId("execution-1")
+                .tableKey("legacy-sink-only-key")
+                .sourceTable(null)
+                .sinkTable("target_db.orders_target")
+                .build();
+        when(tableReportDao.queryByExecutionId("execution-1"))
+                .thenReturn(java.util.Collections.singletonList(legacy));
+        when(tableReportDao.queryByExecutionIdAndPartialTableMapping(
+                "execution-1", "source_db.orders", "target_db.orders_target"))
+                .thenReturn(legacy);
+        when(tableReportDao.clearSnapshotFields(
+                org.mockito.ArgumentMatchers.eq(9L),
+                org.mockito.ArgumentMatchers.eq(2L),
+                org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.any(java.util.Date.class),
+                org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(1);
+
+        DataSyncReportRequest request = request(2L, "SNAPSHOT");
+        request.setTables(java.util.Collections.singletonList(DataSyncTableMetrics.builder()
+                .sourceTable("source_db.orders")
+                .sinkTable("target_db.orders_target")
+                .metricsState("PARTIAL")
+                .readRecords(10L)
+                .build()));
+
+        DataSyncReportAck ack = service.acceptReport(request);
+
+        assertTrue(ack.isAccepted());
+        assertEquals("source_db.orders", legacy.getSourceTable());
+        assertEquals("target_db.orders_target", legacy.getSinkTable());
+        org.junit.jupiter.api.Assertions.assertNotEquals("legacy-sink-only-key", legacy.getTableKey());
+        verify(tableReportDao).updateById(legacy);
+        verify(tableReportDao, never()).insert(any());
     }
 
     @Test

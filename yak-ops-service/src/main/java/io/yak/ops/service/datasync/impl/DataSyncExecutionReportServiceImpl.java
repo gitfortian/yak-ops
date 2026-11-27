@@ -4,13 +4,16 @@ import io.yak.ops.common.service.BaseServiceImpl;
 import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.dao.entity.DataSyncExecutionReport;
 import io.yak.ops.dao.entity.DataSyncTableReport;
+import io.yak.ops.dao.entity.DataSyncRecoveryPoint;
 import io.yak.ops.dao.entity.TaskInstance;
 import io.yak.ops.dao.repository.DataSyncExecutionReportDao;
 import io.yak.ops.dao.repository.DataSyncTableReportDao;
+import io.yak.ops.dao.repository.DataSyncRecoveryPointDao;
 import io.yak.ops.dao.repository.TaskInstanceDao;
 import io.yak.ops.extract.master.transportor.DataSyncExecutionMetrics;
 import io.yak.ops.extract.master.transportor.DataSyncReportAck;
 import io.yak.ops.extract.master.transportor.DataSyncReportRequest;
+import io.yak.ops.extract.master.transportor.DataSyncRecoveryPointReport;
 import io.yak.ops.extract.master.transportor.DataSyncTableMetrics;
 import io.yak.ops.service.datasync.DataSyncExecutionReportService;
 import io.yak.ops.service.datasync.model.DataSyncExecutionReportDetail;
@@ -41,6 +44,7 @@ public class DataSyncExecutionReportServiceImpl extends BaseServiceImpl
     private final DataSyncExecutionReportDao executionReportDao;
     private final DataSyncTableReportDao tableReportDao;
     private final TaskInstanceDao taskInstanceDao;
+    private final DataSyncRecoveryPointDao recoveryPointDao;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -116,6 +120,8 @@ public class DataSyncExecutionReportServiceImpl extends BaseServiceImpl
         }
 
         upsertTableReports(request, collectedAt, now, finalReport);
+        persistRecoveryPoint(request, taskInstance, now);
+        linkRecoveredExecution(request, taskInstance);
         return DataSyncReportAck.accepted("ACCEPTED", incomingSequence);
     }
 
@@ -163,47 +169,130 @@ public class DataSyncExecutionReportServiceImpl extends BaseServiceImpl
                 .build();
     }
 
-    private void upsertTableReports(
-            DataSyncReportRequest request, long collectedAt, Date now, boolean finalReport) {
-        // A report is a complete table-level snapshot. Clear previous values first so
-        // tables missing from this collection are not presented as current or final data.
-        for (DataSyncTableReport existing : tableReportDao.queryByExecutionId(request.getExecutionId())) {
-            tableReportDao.clearSnapshotFields(
-                    existing.getId(), request.getSequence(), collectedAt, now, finalReport);
-        }
-        if (request.getTables() == null) {
+    private void persistRecoveryPoint(DataSyncReportRequest request, TaskInstance taskInstance, Date now) {
+        DataSyncRecoveryPointReport report = request.getRecoveryPoint();
+        if (report == null) {
             return;
         }
-        for (DataSyncTableMetrics metrics : request.getTables()) {
-            if (metrics == null || (StringUtils.isBlank(metrics.getSourceTable())
-                    && StringUtils.isBlank(metrics.getSinkTable()))) {
-                continue;
+        if (!"CHECKPOINT".equals(report.getRecoveryType())
+                || StringUtils.isBlank(report.getRecoveryPointId())
+                || StringUtils.isBlank(report.getRestorePath())
+                || report.getCompletedAt() == null
+                || report.getCompletedAt() <= 0L) {
+            log.warn("Ignoring invalid Flink recovery point report, executionId={}", request.getExecutionId());
+            return;
+        }
+
+        Date completedAt = new Date(report.getCompletedAt());
+        DataSyncRecoveryPoint point = DataSyncRecoveryPoint.builder()
+                .taskInstanceId(taskInstance.getId())
+                .projectCode(taskInstance.getProjectCode())
+                .taskCode(taskInstance.getTaskCode())
+                .taskDefinitionVersion(taskInstance.getTaskDefinitionVersion())
+                .executionId(request.getExecutionId())
+                .jobId(request.getJobId())
+                .recoveryPointId(report.getRecoveryPointId())
+                .checkpointId(report.getCheckpointId())
+                .runtimeMode(request.getDeploymentMode())
+                .recoveryType(report.getRecoveryType())
+                .restorePath(report.getRestorePath())
+                .state("AVAILABLE")
+                .createdAt(completedAt == null ? now : completedAt)
+                .completedAt(completedAt)
+                .build();
+        recoveryPointDao.saveCheckpointIfAbsent(point);
+    }
+
+    private void linkRecoveredExecution(DataSyncReportRequest request, TaskInstance taskInstance) {
+        if (StringUtils.isBlank(request.getRecoveredFromRecoveryPointId())
+                || taskInstance.getWorkflowInstanceId() <= 0) {
+            return;
+        }
+        boolean linked = recoveryPointDao.markUsedByInstance(
+                request.getRecoveredFromRecoveryPointId(),
+                taskInstance.getId(),
+                taskInstance.getWorkflowInstanceId());
+        if (!linked) {
+            log.warn("Could not link recovered CDC execution to recovery point, recoveryPointId={}, taskInstanceId={}",
+                    request.getRecoveredFromRecoveryPointId(), taskInstance.getId());
+        }
+    }
+
+    private void upsertTableReports(
+            DataSyncReportRequest request, long collectedAt, Date now, boolean finalReport) {
+        List<DataSyncTableReport> existingReports =
+                tableReportDao.queryByExecutionId(request.getExecutionId());
+        int clearedCount = 0;
+        for (DataSyncTableReport existing : existingReports) {
+            clearedCount += tableReportDao.clearSnapshotFields(
+                    existing.getId(), request.getSequence(), collectedAt, now, finalReport);
+        }
+
+        int upsertedCount = 0;
+        List<DataSyncTableMetrics> incomingTables = request.getTables();
+        if (incomingTables != null) {
+            for (DataSyncTableMetrics metrics : incomingTables) {
+                if (metrics == null || (StringUtils.isBlank(metrics.getSourceTable())
+                        && StringUtils.isBlank(metrics.getSinkTable()))) {
+                    continue;
+                }
+                String tableKey = tableKey(metrics.getSourceTable(), metrics.getSinkTable());
+                DataSyncTableReport report = tableReportDao.queryByExecutionIdAndTableKey(
+                        request.getExecutionId(), tableKey);
+                if (report == null) {
+                    report = tableReportDao.queryByExecutionIdAndPartialTableMapping(
+                            request.getExecutionId(), metrics.getSourceTable(), metrics.getSinkTable());
+                }
+                if (report == null) {
+                    report = DataSyncTableReport.builder()
+                            .executionId(request.getExecutionId())
+                            .tableKey(tableKey)
+                            .sourceTable(metrics.getSourceTable())
+                            .sinkTable(metrics.getSinkTable())
+                            .createTime(now)
+                            .build();
+                } else {
+                    // Route metadata is authoritative; it can fill names that were previously
+                    // absent when older collectors only reported the Sink metric group.
+                    report.setSourceTable(metrics.getSourceTable());
+                    report.setSinkTable(metrics.getSinkTable());
+                    report.setTableKey(tableKey);
+                }
+                report.setLatestMetricsJson(JSONUtils.toJsonString(metrics));
+                report.setLatestSequence(request.getSequence());
+                report.setLatestCollectedAt(collectedAt);
+                report.setUpdateTime(now);
+                if (finalReport) {
+                    report.setFinalMetricsJson(JSONUtils.toJsonString(metrics));
+                    report.setFinalCollectedAt(collectedAt);
+                }
+                if (report.getId() == null) {
+                    tableReportDao.insert(report);
+                } else {
+                    tableReportDao.updateById(report);
+                }
+                upsertedCount++;
             }
-            String tableKey = tableKey(metrics.getSourceTable(), metrics.getSinkTable());
-            DataSyncTableReport report = tableReportDao.queryByExecutionIdAndTableKey(
-                    request.getExecutionId(), tableKey);
-            if (report == null) {
-                report = DataSyncTableReport.builder()
-                        .executionId(request.getExecutionId())
-                        .tableKey(tableKey)
-                        .sourceTable(metrics.getSourceTable())
-                        .sinkTable(metrics.getSinkTable())
-                        .createTime(now)
-                        .build();
-            }
-            report.setLatestMetricsJson(JSONUtils.toJsonString(metrics));
-            report.setLatestSequence(request.getSequence());
-            report.setLatestCollectedAt(collectedAt);
-            report.setUpdateTime(now);
-            if (finalReport) {
-                report.setFinalMetricsJson(JSONUtils.toJsonString(metrics));
-                report.setFinalCollectedAt(collectedAt);
-            }
-            if (report.getId() == null) {
-                tableReportDao.insert(report);
-            } else {
-                tableReportDao.updateById(report);
-            }
+        }
+
+        log.info(
+                "Persisted CDC table report snapshot, executionId={}, sequence={}, reportType={}, "
+                        + "incomingTables={}, existingTables={}, clearedTables={}, upsertedTables={}",
+                request.getExecutionId(),
+                request.getSequence(),
+                request.getReportType(),
+                incomingTables == null ? 0 : incomingTables.size(),
+                existingReports.size(),
+                clearedCount,
+                upsertedCount);
+        if (clearedCount < existingReports.size()) {
+            log.warn(
+                    "CDC table report snapshot sequence was not applied to every existing row, "
+                            + "executionId={}, sequence={}, existingTables={}, clearedTables={}",
+                    request.getExecutionId(),
+                    request.getSequence(),
+                    existingReports.size(),
+                    clearedCount);
         }
     }
 

@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -38,6 +39,7 @@ import {
   copyWorkflowDefinition,
   createWorkflowDefinition,
   deleteWorkflowDefinition,
+  getWorkflowDefinition,
   listWorkflowDefinitions,
   listWorkflowTasks,
   moveWorkflowDefinition,
@@ -202,7 +204,14 @@ function WorkflowTreeContent({ item }: { item: WorkflowTreeNode }) {
 export function DataDevelopmentResourcePanel({ width }: { width: number }) {
   const { currentUser } = useAuth();
   const { workspaces, currentWorkspace } = useWorkspace();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const workflowCodeParam = searchParams.get("workflowCode");
+  const requestedWorkflowCode =
+    workflowCodeParam && /^\d+$/.test(workflowCodeParam)
+      ? Number(workflowCodeParam)
+      : undefined;
   const {
+    tabs,
     activeTab,
     openTask,
     openWorkflow,
@@ -248,6 +257,51 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
     enabled: Boolean(currentUser?.id),
   });
 
+  const requestedWorkflowQuery = useQuery({
+    queryKey: [
+      ...workflowExplorerKey,
+      workspaceId,
+      "definition",
+      requestedWorkflowCode ?? 0,
+    ],
+    queryFn: ({ signal }) => getWorkflowDefinition(requestedWorkflowCode!, signal),
+    enabled: Boolean(
+      workspaceId &&
+      requestedWorkflowCode &&
+      Number.isSafeInteger(requestedWorkflowCode),
+    ),
+    retry: false,
+  });
+  const requestedWorkflow = requestedWorkflowQuery.data?.workflowDefinition;
+  const activeWorkflowCode =
+    activeTab && (activeTab.kind === "workflow" || activeTab.kind === "task")
+      ? activeTab.workflowCode
+      : undefined;
+  const activeWorkflow =
+    activeWorkflowCode === undefined
+      ? undefined
+      : tabs.find(
+          (tab) => tab.kind === "workflow" && tab.workflowCode === activeWorkflowCode,
+        )?.workflow;
+  const focusedWorkflow = requestedWorkflow ?? activeWorkflow;
+
+  useEffect(() => {
+    if (!requestedWorkflow) return;
+
+    setSearch("");
+    setScope("ALL");
+    setExpandedCodes((current) => {
+      if (current.has(requestedWorkflow.code)) return current;
+      return new Set(current).add(requestedWorkflow.code);
+    });
+    openWorkflow(requestedWorkflow);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("workflowCode");
+      return next;
+    }, { replace: true });
+  }, [openWorkflow, requestedWorkflow, setSearchParams]);
+
   useEffect(() => {
     if (activeTab?.kind !== "task") return;
 
@@ -284,7 +338,16 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
     enabled: Boolean(workspaceId),
   });
 
-  const workflows = workflowsQuery.data?.totalList ?? [];
+  const workflows = useMemo(() => {
+    const records = workflowsQuery.data?.totalList ?? [];
+    if (
+      !focusedWorkflow ||
+      records.some((workflow) => workflow.code === focusedWorkflow.code)
+    ) {
+      return records;
+    }
+    return [...records, focusedWorkflow];
+  }, [focusedWorkflow, workflowsQuery.data]);
   const expandedWorkflows = workflows.filter((workflow) =>
     expandedCodes.has(workflow.code),
   );

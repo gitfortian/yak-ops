@@ -6,9 +6,11 @@ import io.yak.ops.dao.entity.TaskDefinitionLog;
 import io.yak.ops.dao.entity.TaskMainInfo;
 import io.yak.ops.dao.model.DataSyncOverviewTaskRow;
 import io.yak.ops.dao.model.DataSyncTaskPageRow;
+import io.yak.ops.dao.model.DataSyncTaskWorkflowRow;
 import io.yak.ops.dao.model.WorkflowDefinitionCountDto;
 
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
@@ -39,6 +41,10 @@ public interface TaskDefinitionMapper extends BaseMapper<TaskDefinition> {
      */
     TaskDefinition queryByCode(@Param("code") long code);
 
+    /** Locks the task definition as the serialization point for instance actions of one task. */
+    @Select("SELECT * FROM t_yak_ops_task_definition WHERE code = #{taskCode} FOR UPDATE")
+    TaskDefinition queryByCodeForUpdate(@Param("taskCode") long taskCode);
+
     @Update("UPDATE t_yak_ops_task_definition SET version = #{nextRevision} "
             + "WHERE code = #{taskCode} AND project_code = #{projectCode} "
             + "AND task_type = 'DATA_SYNC' AND flag = 1 AND version = #{expectedRevision}")
@@ -55,6 +61,10 @@ public interface TaskDefinitionMapper extends BaseMapper<TaskDefinition> {
                                             @Param("releaseState") Integer releaseState,
                                             @Param("taskCodes") List<Long> taskCodes,
                                             @Param("taskExecuteType") TaskExecuteType taskExecuteType);
+
+    List<DataSyncTaskWorkflowRow> queryDataSyncWorkflowCodes(@Param("projectCode") long projectCode,
+                                                             @Param("taskType") String taskType,
+                                                             @Param("taskCodes") List<Long> taskCodes);
 
     List<DataSyncOverviewTaskRow> queryDataSyncOverview(@Param("projectCode") long projectCode);
 

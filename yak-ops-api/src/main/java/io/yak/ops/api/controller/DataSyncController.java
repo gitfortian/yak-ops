@@ -4,6 +4,7 @@ import io.yak.ops.api.audit.OperatorLog;
 import io.yak.ops.api.audit.enums.AuditType;
 import io.yak.ops.api.dto.datasync.DataSyncPublishRequest;
 import io.yak.ops.api.dto.datasync.DataSyncTaskRequest;
+import io.yak.ops.api.dto.datasync.DataSyncInstanceActionRequest;
 import io.yak.ops.api.enums.DataSyncScope;
 import io.yak.ops.api.enums.DataSyncType;
 import io.yak.ops.api.service.DataSyncService;
@@ -13,7 +14,9 @@ import io.yak.ops.api.vo.DataSyncDefinitionVO;
 import io.yak.ops.api.vo.DataSyncExecutionReportVO;
 import io.yak.ops.api.vo.DataSyncExecutionStatsVO;
 import io.yak.ops.api.vo.DataSyncInstanceVO;
+import io.yak.ops.api.vo.DataSyncInstanceActionResultVO;
 import io.yak.ops.api.vo.DataSyncOverviewVO;
+import io.yak.ops.api.vo.DataSyncTaskExecutionStateVO;
 import io.yak.ops.api.vo.DataSyncTaskVO;
 import io.yak.ops.api.vo.DataSyncTaskVersionVO;
 import io.yak.ops.common.constants.Constants;
@@ -165,10 +168,31 @@ public class DataSyncController extends BaseController {
         return Result.success(dataSyncService.latestInstances(user, projectCode, taskCodes, activeOnly));
     }
 
+    @GetMapping("/execution-states/latest")
+    public Result<List<DataSyncTaskExecutionStateVO>> latestExecutionStates(
+                                                                            @RequestAttribute(Constants.SESSION_USER) User user,
+                                                                            @PathVariable long projectCode,
+                                                                            @RequestParam List<Long> taskCodes) {
+        return Result.success(dataSyncService.latestExecutionStates(user, projectCode, taskCodes));
+    }
+
     @GetMapping("/instances/{id}")
     public Result<DataSyncInstanceVO> getInstance(@RequestAttribute(Constants.SESSION_USER) User user,
                                                   @PathVariable long projectCode, @PathVariable int id) {
         return Result.success(dataSyncService.getInstance(user, projectCode, id));
+    }
+
+    @PostMapping("/instances/{id}/actions")
+    @Operation(summary = "operateDataSyncInstance", description = "Perform an allowed action on a data synchronization instance")
+    public Result<DataSyncInstanceActionResultVO> operateInstance(
+            @RequestAttribute(Constants.SESSION_USER) User user,
+            @PathVariable long projectCode,
+            @PathVariable int id,
+            @RequestBody DataSyncInstanceActionRequest request) {
+        if (request == null || request.getAction() == null) {
+            throw new IllegalArgumentException("action is required");
+        }
+        return Result.success(dataSyncService.performInstanceAction(user, projectCode, id, request.getAction()));
     }
 
     @GetMapping("/instances/{id}/report")

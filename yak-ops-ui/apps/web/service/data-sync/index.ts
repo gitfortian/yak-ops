@@ -18,7 +18,12 @@ import { requireActiveProjectCode } from "@/service/workspace/project-scope";
 import type {
   DataSyncInstancePageParams,
   DataSyncInstanceRecord,
+  DataSyncMetricsExecutionReport,
   DataSyncInstanceSummary,
+  DataSyncTaskExecutionState,
+  DataSyncInstanceAction,
+  DataSyncInstanceActionMetadata,
+  DataSyncInstanceActionResult,
   DataSyncTaskPageParams,
   DataSyncTaskListRecord,
   DataSyncTaskRecord,
@@ -161,16 +166,26 @@ export const getDataSyncInstance = async (
 ): Promise<DataSyncInstanceRecord> => {
   const base = url("");
   const [instance, definition] = await Promise.all([
-    HttpUtils.getData<TaskInstanceRecord>(instanceUrl(id, base), { signal }),
+    HttpUtils.getData<TaskInstanceRecord & DataSyncInstanceActionMetadata>(instanceUrl(id, base), { signal }),
     instanceDefinition(id, base, signal),
   ]);
   return toDataSyncInstanceRecord(instance, definition);
 };
 
+/** Returns the independent Flink CDC metrics snapshot for one task instance. */
+export const getDataSyncInstanceReport = async (
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataSyncMetricsExecutionReport | null> =>
+  HttpUtils.getData<DataSyncMetricsExecutionReport | null>(
+    instanceUrl(id) + "/report",
+    { signal },
+  );
+
 export const listDataSyncInstances = async (
   params: DataSyncInstancePageParams,
 ): Promise<PageInfo<DataSyncInstanceSummary>> => {
-  const page = await HttpUtils.getData<PageInfo<TaskInstanceRecord & { taskName: string }>>(
+  const page = await HttpUtils.getData<PageInfo<TaskInstanceRecord & { taskName: string } & DataSyncInstanceActionMetadata>>(
     url(
       "/instances?" +
         qp({
@@ -196,6 +211,12 @@ export const listDataSyncInstances = async (
       startTime: instance.startTime ?? undefined,
       finishTime: instance.endTime ?? undefined,
       createTime: instance.createTime ?? undefined,
+      workflowStatus: instance.workflowStatus,
+      availableActions: instance.availableActions ?? [],
+      recoveryPointAvailable: instance.recoveryPointAvailable ?? false,
+      recoveryPointTime: instance.recoveryPointTime,
+      recoveryPointUsedByWorkflowInstanceId: instance.recoveryPointUsedByWorkflowInstanceId,
+      recoveryUnavailableReason: instance.recoveryUnavailableReason,
     })),
   };
 };
@@ -212,13 +233,25 @@ export const listLatestDataSyncTaskInstances = async (
   );
 };
 
-export const cancelDataSyncInstance = async (workflowInstanceId: number): Promise<void> => {
-  await HttpUtils.postData<void>(
-    YAK_OPS_API_PREFIX + "/projects/" + encodeURIComponent(requireActiveProjectCode()) +
-      "/executors/execute?" + qp({ workflowInstanceId, executeType: "STOP" }),
-    undefined,
+export const listDataSyncTaskExecutionStates = async (
+  taskIds: string[],
+  signal?: AbortSignal,
+): Promise<DataSyncTaskExecutionState[]> => {
+  if (taskIds.length === 0) return [];
+  return HttpUtils.getData<DataSyncTaskExecutionState[]>(
+    url("/execution-states/latest?" + qp({ taskCodes: taskIds.join(",") })),
+    { signal },
   );
 };
+
+export const operateDataSyncInstance = async (
+  instanceId: string,
+  action: DataSyncInstanceAction,
+): Promise<DataSyncInstanceActionResult> =>
+  HttpUtils.postData<DataSyncInstanceActionResult>(
+    instanceUrl(instanceId) + "/actions",
+    { action },
+  );
 
 export const getDataSyncInstanceLogs = async (
   id: string,

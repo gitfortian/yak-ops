@@ -117,16 +117,40 @@ public class SchemaDao {
     }
 
     /**
-     * Add only the user preference table, without executing the destructive baseline SQL.
-     * The script uses CREATE TABLE IF NOT EXISTS and is safe to repeat.
+     * Validate the current DataSync and user-preference columns without attempting an
+     * automatic migration of an existing database.
      */
-    public void ensureUserPreferenceSchema() {
-        String sqlFilePath = String.format("sql/patches/user-preference_%s.sql", dbType.getDb());
-        try {
-            new SqlScriptRunner(dataSource, sqlFilePath).execute();
-            log.info("Ensured user preference schema using {}", sqlFilePath);
-        } catch (Exception ex) {
-            throw new IllegalStateException("Failed to initialize user preferences using " + sqlFilePath, ex);
+    public void validateDataSyncSchema() {
+        try (Connection connection = dataSource.getConnection()) {
+            DatabaseMetaData metadata = connection.getMetaData();
+            requireColumns(metadata, connection, "t_yak_ops_user_preference",
+                    "scene", "item_key", "favorite", "sort_order", "use_count");
+            requireColumns(metadata, connection, "t_yak_ops_data_sync_execution_report",
+                    "submitted_at", "latest_sequence", "latest_snapshot_json",
+                    "final_sequence", "final_snapshot_json", "finalized");
+            requireColumns(metadata, connection, "t_yak_ops_data_sync_table_report",
+                    "table_key", "latest_metrics_json", "final_metrics_json", "latest_sequence");
+            requireColumns(metadata, connection, "t_yak_ops_data_sync_recovery_point",
+                    "recovery_point_id", "checkpoint_id", "completed_at",
+                    "used_by_workflow_instance_id", "used_by_instance_id");
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to validate DataSync database schema", ex);
+        }
+    }
+
+    private void requireColumns(
+            DatabaseMetaData metadata,
+            Connection connection,
+            String tableName,
+            String... columnNames) throws SQLException {
+        if (!tableExists(metadata, connection, tableName)) {
+            throw new IllegalStateException("Required database table is missing: " + tableName);
+        }
+        for (String columnName : columnNames) {
+            if (!columnExists(metadata, connection, tableName, columnName)) {
+                throw new IllegalStateException(
+                        "Database schema is missing required column " + tableName + "." + columnName);
+            }
         }
     }
 
@@ -143,6 +167,29 @@ public class SchemaDao {
                 "idx_project_start_time",
                 "idx_project_start_time_state",
                 "(project_code, start_time, is_sub_workflow, state)");
+    }
+
+    /**
+     * Support the batched latest-instance lookup used by the data-sync task list.
+     * This additive index is safe to ensure on fresh and existing installations.
+     */
+    public void ensureDataSyncLatestInstanceIndexes() {
+        final String tableName = "t_yak_ops_task_instance";
+        final String indexName = "idx_data_sync_latest_task";
+        try (Connection connection = dataSource.getConnection()) {
+            DatabaseMetaData metadata = connection.getMetaData();
+            if (!tableExists(metadata, connection, tableName)
+                    || indexExists(metadata, connection, tableName, indexName)) {
+                return;
+            }
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE INDEX " + indexName + " ON " + quoteIdentifier(tableName)
+                        + " (project_code, task_type, flag, task_code, id)");
+            }
+            log.info("Created index {} on {}", indexName, tableName);
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to ensure data-sync latest-instance index", ex);
+        }
     }
 
     private void ensureInstanceStateCountIndex(String tableName,
