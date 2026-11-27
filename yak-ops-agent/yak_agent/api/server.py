@@ -148,6 +148,12 @@ class RenameSessionBody(BaseModel):
     title: str
 
 
+class CreateSessionBody(BaseModel):
+    """Optional session settings; omitted fields fall back to the deployment."""
+
+    profile: str | None = None
+
+
 def _get_settings() -> Settings:
     global _settings
     if _settings is None:
@@ -174,11 +180,16 @@ async def health() -> dict[str, str]:
 
 
 @app.post("/agent/sessions")
-async def create_session(request: Request) -> dict[str, str]:
+async def create_session(request: Request, body: CreateSessionBody | None = None) -> dict[str, str]:
     settings = _get_settings()
     identity = await _identify(request, settings)
     sid = uuid.uuid4().hex
-    session = create_agent_session(sid, identity, settings)
+    session = create_agent_session(
+        sid,
+        identity,
+        settings,
+        profile=body.profile if body is not None else None,
+    )
     persistence.persist(session)
     return {"sessionId": sid}
 

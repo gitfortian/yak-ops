@@ -63,6 +63,7 @@ def persist(session: Any) -> bool:
         meta = {
             "owner": session.owner,
             "workspace": session.workspace_id,
+            "profile": str(getattr(session, "profile", "") or existing.get("profile", "")),
             "title": session.title or existing.get("title", ""),
             "preview": session.preview or existing.get("preview", ""),
             "usage": {key: max(0, int(value)) for key, value in usage.items()},

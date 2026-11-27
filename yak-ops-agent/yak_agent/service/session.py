@@ -83,6 +83,7 @@ class Session:
     workspace: SessionWorkspace
     owner: str = "local"
     workspace_id: str = ""
+    profile: str = ""  # tool profile chosen at creation; empty = settings.profile
     auth: Any = None  # per-session YakAuth; refreshed in place on each request
     memory: Any = None  # YakReMeMiddleware shared by (owner, workspace)
     confirm_future: asyncio.Future | None = None
@@ -144,7 +145,13 @@ def _memory_scope_in_use(owner: str, workspace_id: str) -> bool:
     )
 
 
-def create_session(sid: str, identity: Identity, settings: Settings) -> Session:
+def create_session(
+    sid: str,
+    identity: Identity,
+    settings: Settings,
+    profile: str | None = None,
+) -> Session:
+    profile = (profile or getattr(settings, "profile", "data-sync")).strip() or "data-sync"
     workspace = SessionWorkspace(persistence.SESSION_DIR / sid / "workspace")
     memory = (
         get_memory(identity.owner, identity.workspace_id, settings, _memory_scope_in_use)
@@ -160,6 +167,7 @@ def create_session(sid: str, identity: Identity, settings: Settings) -> Session:
             project_code=int(identity.workspace_id),
             memory=memory,
             audit_caller=identity.owner,
+            profile=profile,
         )
     except ContextBudgetError as ex:
         raise ContextBudgetExceeded(str(ex)) from ex
@@ -171,6 +179,7 @@ def create_session(sid: str, identity: Identity, settings: Settings) -> Session:
         workspace=workspace,
         owner=identity.owner,
         workspace_id=identity.workspace_id,
+        profile=profile,
         auth=identity.auth,
         memory=memory,
         persistent=identity.persistent,
@@ -208,6 +217,7 @@ def load_session(sid: str, identity: Identity, settings: Settings | None) -> Ses
     except Exception as ex:  # noqa: BLE001
         raise SessionStateInvalid() from ex
     workspace = SessionWorkspace(persistence.SESSION_DIR / sid / "workspace")
+    profile = str(meta.get("profile") or getattr(settings, "profile", "data-sync"))
     memory = (
         get_memory(identity.owner, identity.workspace_id, settings, _memory_scope_in_use)
         if identity.persistent and settings is not None
@@ -222,6 +232,7 @@ def load_session(sid: str, identity: Identity, settings: Settings | None) -> Ses
             project_code=int(identity.workspace_id),
             memory=memory,
             audit_caller=identity.owner,
+            profile=profile,
         )
     except ContextBudgetError as ex:
         raise ContextBudgetExceeded(str(ex)) from ex
@@ -236,6 +247,7 @@ def load_session(sid: str, identity: Identity, settings: Settings | None) -> Ses
         workspace=workspace,
         owner=identity.owner,
         workspace_id=identity.workspace_id,
+        profile=profile,
         auth=identity.auth,
         memory=memory,
         title=str(meta.get("title", "")),

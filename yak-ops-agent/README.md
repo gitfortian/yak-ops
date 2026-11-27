@@ -178,7 +178,7 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/agent/sessions` | 创建会话 → `{sessionId}` |
+| POST | `/agent/sessions` | 创建会话 → `{sessionId}`；可选 body `{profile: "data-sync"\|"schedule"\|"general"\|"planning"}`，省略用部署默认 |
 | POST | `/agent/sessions/{sid}/messages` | 发消息（body `{message}`）→ **SSE 事件流**；忙时可加 `?queue=true` 排队 |
 | POST | `/agent/sessions/{sid}/confirm` | 确认/拒绝挂起的写操作（body `{approved: bool 或 [bool...]}`） |
 | GET | `/agent/sessions` | 列出**当前用户在当前工作空间**的已持久化会话（含 `usage`、`contextTokens`） |
