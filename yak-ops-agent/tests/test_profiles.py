@@ -39,6 +39,10 @@ _DOMAIN_BASIC = {
     "delete_sync_task",
     "stop_task_instance",
     "force_success_task_instance",
+    "list_workflow_instances",
+    "get_workflow_instance",
+    "list_workflow_instance_tasks",
+    "list_task_instances",
     "get_current_time",
 }
 
@@ -52,6 +56,11 @@ _PLANNING_BASIC = {
     "list_sync_tasks",
     "get_sync_task",
     "list_sync_instances",
+    "list_workflows",
+    "list_workflow_instances",
+    "get_workflow_instance",
+    "list_workflow_instance_tasks",
+    "list_task_instances",
 }
 
 
@@ -82,7 +91,7 @@ class DomainProfileSurfaceTests(unittest.TestCase):
         self.assertIn("read_skill_resource", analysis)
         self.assertIn("run_skill_script", analysis)
         self.assertNotIn("download_task_log", {tool.name for tool in surface.basic})
-        self.assertEqual(len(surface.skills), 7)
+        self.assertEqual(len(surface.skills), 6)
 
 
 class PlanningProfileTests(unittest.TestCase):
@@ -108,13 +117,77 @@ class PlanningProfileTests(unittest.TestCase):
                 self.assertNotIn(hidden, names)
 
     def test_planning_profile_only_loads_read_only_skills(self) -> None:
-        self.assertEqual([skill.name for skill in self.surface.skills], ["current-time"])
+        self.assertEqual(
+            [skill.name for skill in self.surface.skills],
+            ["current-time", "schedule-overview", "schedule-troubleshooting"],
+        )
 
     def test_unknown_profile_fails_fast(self) -> None:
         with self.assertRaises(ToolConfigurationError) as ctx:
             _surface(_settings("modeling"))
 
         self.assertIn("unknown agent profile", str(ctx.exception))
+
+
+class GeneralProfileTests(unittest.TestCase):
+    """The cross-domain ops view: platform + every inventory, analysis, no writes."""
+
+    def setUp(self) -> None:
+        self.surface = _surface(_settings("general"))
+
+    def test_general_sees_platform_and_every_inventory(self) -> None:
+        self.assertEqual({tool.name for tool in self.surface.basic}, _PLANNING_BASIC)
+
+    def test_general_has_analysis_but_no_write_tools(self) -> None:
+        self.assertEqual([group.name for group in self.surface.groups], ["analysis"])
+        names = {tool.name for tool in self.surface.all_tools()}
+        for hidden in (
+            "create_sync_task",
+            "publish_sync_task",
+            "delete_sync_task",
+            "preview_sync_task",
+            "stop_task_instance",
+        ):
+            with self.subTest(tool=hidden):
+                self.assertNotIn(hidden, names)
+
+    def test_general_loads_cross_domain_read_only_skills(self) -> None:
+        self.assertEqual(
+            [skill.name for skill in self.surface.skills],
+            [
+                "current-time",
+                "project-inspection",
+                "schedule-overview",
+                "schedule-troubleshooting",
+            ],
+        )
+
+
+class ScheduleProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.surface = _surface(_settings("schedule"))
+
+    def test_schedule_sees_workflow_tools_and_platform_primitives(self) -> None:
+        names = {tool.name for tool in self.surface.basic}
+        for expected in (
+            "list_workflows",
+            "list_workflow_instances",
+            "get_workflow_instance",
+            "list_workflow_instance_tasks",
+            "list_task_instances",
+            "query_task_log",
+            "get_current_time",
+        ):
+            with self.subTest(tool=expected):
+                self.assertIn(expected, names)
+        self.assertNotIn("create_sync_task", names)
+        self.assertNotIn("get_sync_instance_detail", names)
+
+    def test_schedule_loads_its_own_skills(self) -> None:
+        self.assertEqual(
+            [skill.name for skill in self.surface.skills],
+            ["current-time", "schedule-overview", "schedule-troubleshooting"],
+        )
 
 
 class PromptFragmentTests(unittest.TestCase):
@@ -145,6 +218,21 @@ class PromptFragmentTests(unittest.TestCase):
         )
 
         self.assertEqual(selected, ["data-sync-core"])
+
+    def test_general_profile_replaces_domain_fragments(self) -> None:
+        selected = select_domain_fragments(
+            ["data-sync", "schedule", "datasource"],
+            profile="general",
+            owned={"data-sync", "schedule"},
+        )
+
+        self.assertEqual(selected, ["general", "datasource"])
+
+    def test_general_prompt_contains_cross_domain_rules(self) -> None:
+        prompt = compose_system_prompt(["general"])
+
+        self.assertIn("运维视图（跨域只读）", prompt)
+        self.assertNotIn("数据同步领域", prompt)
 
     def test_planning_prompt_excludes_operational_rules(self) -> None:
         prompt = compose_system_prompt(

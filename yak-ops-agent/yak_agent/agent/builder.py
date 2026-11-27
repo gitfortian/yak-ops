@@ -65,8 +65,9 @@ def build_agent(
     project_code: int | None = None,
     memory: Any | None = None,
     audit_caller: str = "",
+    profile: str | None = None,
 ) -> Agent:
-    """Assemble the data-sync copilot from open-box AgentScope components."""
+    """Assemble the agent for the active tool profile."""
     model = OpenAIChatModel(
         credential=OpenAICredential(api_key=settings.llm_api_key, base_url=settings.llm_base_url),
         model=settings.llm_model,
@@ -77,6 +78,7 @@ def build_agent(
         auth=auth,
         workspace=workspace,
         project_code=project_code,
+        profile=profile,
     )
     basic_tools = list(surface.basic)
     if memory is not None:

@@ -18,13 +18,14 @@ from yak_agent.tools.registry import (
 from yak_agent.yak_client import YakApiError, YakAuth
 
 
-def _settings() -> Settings:
+def _settings(profile: str = "data-sync") -> Settings:
     return Settings(
         llm_base_url="http://llm.example",
         llm_api_key="test-key",
         llm_model="test-model",
         yak_ops_base_url="http://yak.example",
         yak_ops_token="test-token",
+        profile=profile,
     )
 
 
@@ -57,14 +58,18 @@ class RegistryRiskTests(unittest.TestCase):
 class BuiltToolPermissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.tools = {
-            tool.name: tool
-            for tool in build_tools(
-                _settings(),
-                auth=YakAuth(base_url="http://yak.example", token="test-token"),
-                project_code=1,
+        cls.tools = {}
+        for profile in ("data-sync", "schedule"):
+            cls.tools.update(
+                {
+                    tool.name: tool
+                    for tool in build_tools(
+                        _settings(profile),
+                        auth=YakAuth(base_url="http://yak.example", token="test-token"),
+                        project_code=1,
+                    )
+                }
             )
-        }
 
     def test_every_allowlisted_operation_is_exposed(self) -> None:
         for tool in load_allowlist():

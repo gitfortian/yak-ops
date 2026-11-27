@@ -95,7 +95,11 @@ class SdkCredentialTests(unittest.TestCase):
 
 class PtcAllowlistCoverageTests(unittest.TestCase):
     def test_every_allowlisted_tool_name_is_accounted_for(self) -> None:
-        names = {tool.name for tool in _tools(_settings(ptc_enabled=True))}
+        names = {
+            tool.name
+            for profile in ("data-sync", "schedule")
+            for tool in _tools(_settings(ptc_enabled=True, profile=profile))
+        }
         missing = load_allowlist() - names
         self.assertEqual(missing, set(), missing)
 

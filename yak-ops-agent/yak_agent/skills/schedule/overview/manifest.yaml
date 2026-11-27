@@ -1,0 +1,19 @@
+name: schedule-overview
+display_name: 调度与工作流概览
+version: 1.0.0
+group: basic
+triggers:
+  - 调度概览
+  - 工作流
+  - 最近执行
+  - 调度失败
+  - 成功率
+required_tools:
+  - get_current_time
+  - list_workflows
+  - list_workflow_instances
+  - get_workflow_instance
+outputs:
+  - window
+  - counts
+  - topWorkflows

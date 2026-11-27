@@ -16,6 +16,8 @@ DEFAULT_PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
 _CORE_FILE = "AGENT.md"
 _DOMAIN_DIR = "domains"
 _SECTION_DIR = "sections"
+# Built-in profiles that prepend their own cross-domain fragment.
+_PROFILE_FRAGMENTS = frozenset({"planning", "general"})
 
 
 def _read(path: Path) -> str:
@@ -82,8 +84,8 @@ def select_domain_fragments(
         for domain in domains
         if domain not in owned or domain == profile
     ]
-    if profile == "planning":
-        selected = ["planning", *selected]
+    if profile in _PROFILE_FRAGMENTS:
+        selected = [profile, *selected]
     return selected
 
 

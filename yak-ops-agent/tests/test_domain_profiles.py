@@ -44,15 +44,19 @@ def _write_profile(
 
 
 class InstalledProfileTests(unittest.TestCase):
-    def test_data_sync_profile_is_declared_and_valid(self) -> None:
+    def test_declared_profiles_are_valid(self) -> None:
         profiles = load_domain_profiles()
+        by_name = {profile.name: profile for profile in profiles}
 
-        self.assertEqual([profile.name for profile in profiles], ["data-sync"])
-        profile = profiles[0]
-        self.assertEqual(profile.prompt, "data-sync")
+        self.assertEqual(set(by_name), {"data-sync", "schedule"})
+        data_sync = by_name["data-sync"]
+        self.assertEqual(data_sync.prompt, "data-sync")
         self.assertEqual(
-            profile.inventory_tools, ("list_sync_tasks", "get_sync_task", "list_sync_instances")
+            data_sync.inventory_tools, ("list_sync_tasks", "get_sync_task", "list_sync_instances")
         )
+        schedule = by_name["schedule"]
+        self.assertEqual(schedule.prompt, "schedule")
+        self.assertEqual(schedule.inventory_tools, ("list_workflows",))
         validate_domain_profiles(profiles, load_operations(), load_allowlist_entries())
 
     def test_missing_declaration_returns_no_profiles(self) -> None:

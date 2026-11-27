@@ -1,0 +1,10 @@
+name: schedule
+display_name: 调度与工作流
+prompt: schedule
+scenarios:
+  - overview
+  - troubleshooting
+tool_domains:
+  - schedule
+inventory_tools:
+  - list_workflows

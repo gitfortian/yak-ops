@@ -1,0 +1,20 @@
+name: schedule-troubleshooting
+display_name: 调度与工作流排障
+version: 1.0.0
+group: basic
+triggers:
+  - 工作流失败
+  - 调度失败
+  - 任务失败
+  - 重试失败
+  - 故障转移
+required_tools:
+  - get_current_time
+  - list_workflow_instances
+  - get_workflow_instance
+  - list_workflow_instance_tasks
+  - query_task_log
+outputs:
+  - rootCause
+  - evidence
+  - recommendation

@@ -113,6 +113,9 @@ def _snake_to_camel(name: str) -> str:
 
 def _function_source(op: dict[str, Any]) -> str:
     params = [p for p in op.get("params") or [] if not p.get("inject") and "const" not in p]
+    # Python requires positional parameters without defaults before ones with
+    # defaults; keep required params first regardless of YAML order.
+    params.sort(key=lambda p: 0 if p.get("required") else 1)
     signature = []
     body_lines = []
     query = []

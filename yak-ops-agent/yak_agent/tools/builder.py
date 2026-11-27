@@ -52,6 +52,9 @@ _LOGGER = logging.getLogger(__name__)
 # separate commercial phase.
 _ANALYSIS_GROUP = "analysis"
 _ANALYSIS_OPERATION_IDS = frozenset({"download_task_log"})
+# Profiles that are not tied to one domain: `planning` inventories every domain
+# without analysis, `general` is the cross-domain ops/inspection view.
+_BUILTIN_PROFILES = frozenset({"planning", "general"})
 _ANALYSIS_GROUP_DESCRIPTION = (
     "大数据量日志与跨实例分析：下载完整日志、执行技能包内置脚本、读取技能参考资料。"
     "需要全量日志根因、跨实例聚合、耗时排序或批量统计时激活；简单状态查询不需要。"
@@ -78,20 +81,20 @@ class ToolSurface:
         return [*self.basic, *(tool for group in self.groups for tool in group.tools)]
 
 
-def _visible(op: dict[str, Any], profile: str, planning: bool) -> bool:
+def _visible(op: dict[str, Any], profile: str, broad: bool) -> bool:
     """Tool visibility by surface (agent-business-integration-plan §5.3)."""
     surface = op["surface"]
     if surface == "platform":
         return True
     if surface == "inventory":
-        # The planning profile inventories every domain; a domain profile only
+        # `planning` and `general` inventory every domain; a domain profile only
         # needs its own projection (otherwise listings would be duplicated).
-        return planning or op["domain"] == profile
+        return broad or op["domain"] == profile
     return op["domain"] == profile
 
 
 def _resolve_profile(settings: Settings, profile: str | None) -> str:
-    """Validate the requested profile against the declared domain profiles."""
+    """Validate the requested profile against the built-in and declared ones."""
     profile = profile or settings.profile
     try:
         profiles = load_domain_profiles()
@@ -104,11 +107,21 @@ def _resolve_profile(settings: Settings, profile: str | None) -> str:
     except DomainProfileError as ex:
         raise ToolConfigurationError(str(ex)) from ex
     names = {declared.name for declared in profiles}
-    if profile != "planning" and profile not in names:
+    if profile not in _BUILTIN_PROFILES and profile not in names:
         raise ToolConfigurationError(
-            f"unknown agent profile {profile!r}; expected 'planning' or one of {sorted(names)}"
+            f"unknown agent profile {profile!r}; expected one of "
+            f"{sorted(_BUILTIN_PROFILES)} or {sorted(names)}"
         )
     return profile
+
+
+def _skill_visible(package: Any, profile: str, broad: bool, available: set[str]) -> bool:
+    """A skill loads only for its own domain (or a broad profile) and only when
+    every tool it declares is visible in the current surface."""
+    domain = package.dir.parent.name
+    if domain != "platform" and not broad and domain != profile:
+        return False
+    return all(tool in available for tool in (package.manifest.get("required_tools") or []))
 
 
 def build_auth(settings: Settings, session_id: str = "") -> YakAuth:
@@ -133,14 +146,15 @@ def build_tool_surface(
     call is scoped to it. `workspace` (a SessionWorkspace) enables the
     persistent PTC working directory and the read/list workspace tools.
     `profile` selects the tool surface: a declared domain (default from
-    settings) or `planning`, which only exposes platform primitives and every
-    domain's inventory projection.
+    settings), `planning` (every domain's inventory, no analysis) or `general`
+    (the cross-domain ops/inspection view with analysis but no writes).
     """
     if not project_code:
         raise YakApiError("project_code is required; refusing to build tools without a workspace")
     validate_registry()
     profile = _resolve_profile(settings, profile)
     planning = profile == "planning"
+    broad = profile in _BUILTIN_PROFILES
     auth = auth or build_auth(settings)
 
     try:
@@ -158,7 +172,7 @@ def build_tool_surface(
     for op in load_operations():
         if op["id"] not in allowlisted:
             continue  # allowlist enforcement: not reviewed, not exposed
-        if not _visible(op, profile, planning):
+        if not _visible(op, profile, broad):
             continue
         tool = _operation_tool(op, auth, project_code)
         if op["id"] in _ANALYSIS_OPERATION_IDS:
@@ -183,15 +197,20 @@ def build_tool_surface(
     if workspace is not None:
         basic_tools.extend(build_workspace_tools(workspace))
 
-    # A planning skill is only loaded when every tool it declares is visible;
-    # this keeps write-oriented scenarios out of the read-only profile.
-    if planning:
-        available = {tool.name for tool in basic_tools} | {"memory_search"}
-        packages = [
-            package
-            for package in packages
-            if all(tool in available for tool in (package.manifest.get("required_tools") or []))
-        ]
+    # Skills load only when their domain applies and every declared tool is
+    # visible in the basic surface or the analysis group. This keeps
+    # write-oriented scenarios out of read-only profiles and domain scenarios
+    # out of other domains' profiles.
+    available = {tool.name for tool in basic_tools} | {"memory_search"}
+    if grouped:
+        available |= set(_ANALYSIS_OPERATION_IDS)
+    if not planning:
+        # Skill tools are built after filtering; declare them as available so
+        # scenarios that depend on them are not dropped.
+        available |= {"read_skill_resource", "run_skill_script"}
+    packages = [
+        package for package in packages if _skill_visible(package, profile, broad, available)
+    ]
     basic_packages = packages_in_group(packages, "basic")
     analysis_packages = packages_in_group(packages, "analysis")
 

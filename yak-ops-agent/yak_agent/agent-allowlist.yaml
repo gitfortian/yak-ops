@@ -171,3 +171,39 @@ entries:
     surface: domain
     risk: destructive
     note: 强制标记实例成功
+  # ---------------- scheduling / generic task instances (read-only) ----------------
+
+  - operationId: queryWorkflowDefinitionListPaging
+    tool: list_workflows
+    domain: schedule
+    surface: inventory
+    risk: readonly
+    note: 工作流定义列表
+
+  - operationId: queryWorkflowInstanceList
+    tool: list_workflow_instances
+    domain: schedule
+    surface: platform
+    risk: readonly
+    note: 工作流实例列表
+
+  - operationId: queryWorkflowInstanceById
+    tool: get_workflow_instance
+    domain: schedule
+    surface: platform
+    risk: readonly
+    note: 工作流实例详情
+
+  - operationId: queryTaskListByWorkflowInstanceId
+    tool: list_workflow_instance_tasks
+    domain: schedule
+    surface: platform
+    risk: readonly
+    note: 工作流实例下的任务列表
+
+  - operationId: queryTaskListPaging
+    tool: list_task_instances
+    domain: task-instance
+    surface: platform
+    risk: readonly
+    note: 通用任务实例查询

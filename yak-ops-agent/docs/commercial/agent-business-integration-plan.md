@@ -958,27 +958,25 @@ S5 的最小内容：
 
 当前代码的具体差距（以现有实现为准）：
 
-- `agent/prompt.py` 的 `SYSTEM_PROMPT` 是 data-sync 单域硬编码；
-- `operations.yaml` 的 `domain` 只用于工具描述前缀，不控制可见性；
-- `build_tool_surface` 只区分 `basic` 和 `analysis`，没有平台/域概念；
+- `agent/prompt.py` 已按平台 + 域片段拆分，并支持 `planning` / `general` profile 片段；
+- `operations.yaml` / `agent-allowlist.yaml` 已标注 `surface` 并启动期校验一致；
+  `domain` 参与 profile 可见性与 prompt 片段选择；
+- `build_tool_surface` 已实现 `platform` / `domain` / `inventory` 分层和
+  `data-sync` / `schedule` / `general` / `planning` profile；
 - `skill_packages.py` 的 manifest 只消费 `group`/`version`/`required_tools`；
   `triggers`/`display_name`/`outputs` 没有运行时消费，真正触发靠 SKILL.md description；
 - 会话创建只带 project/workspace，没有页面对象上下文；
-- 部分写操作有 preview 和 HITL（create/update），stop/force/delete 只有确认；
-  没有统一的 S5 验证技能；
-- `operations.yaml` 与 `agent-allowlist.yaml` 的 domain 已经不一致：
-  `stop_task_instance` / `force_success_task_instance` 在 registry 是 `data-sync`，
-  在 allowlist 是 `task-instance`；这是 P0 一致性问题；
-- 当前 data-sync profile 约 26–29 个模型可见工具，已接近 30 的预算上限；
+- `stop/force/delete` 只有确认；已有 `data-sync-verify-change` 覆盖变更后验证，
+  但调度域还没有对应写操作和验证技能；
+- 当前 data-sync profile 基础工具 24 个，加上 analysis 组与框架内部工具接近 30 的预算上限；
 - 没有数据血缘 API，只有工作流依赖血缘；建模 S3 不能按“完整影响分析”承诺。
 
-迁移顺序：
+迁移顺序（2026-11-27 已实施）：
 
-- M2 先把 data-sync 工具标记为 `surface=domain`，但默认 profile 仍为 data-sync，
-  保证现有前端和会话行为不变；
-- 平台原语保持不变；验证无回归后，再引入 `general` 和其他域 profile；
-- 迁移期现有工作空间默认 data-sync，避免全局入口能力回退；新工作空间可默认
-  `general`，由页面上下文或用户选择进入域。
+- data-sync 工具已按 `surface` 打标，默认 profile 仍为 data-sync，现有会话行为不变；
+- 平台原语保持常开；已引入 `schedule` 域和 `general`（运维/巡检）profile；
+- 运维中心/全局入口使用 `general`，页面入口可继续使用 data-sync/schedule；
+  按会话切换 profile（页面上下文）仍是后续项。
 
 不做清单：
 

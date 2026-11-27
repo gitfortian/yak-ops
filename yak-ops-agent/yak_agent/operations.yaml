@@ -324,3 +324,82 @@ operations:
     description: 把失败的同步实例标记为成功。仅在确认数据实际无误时使用。
     params:
       - { name: instance_id, type: integer, required: true, description: 实例 ID，来自 list_sync_instances, location: path }
+
+  # ---------------- scheduling / generic task instances (read-only) ----------------
+
+  - id: list_workflows
+    domain: schedule
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/workflow-definition
+    summary: 列出项目的工作流定义
+    description: |
+      分页列出工作流定义（编排），返回 code（workflowDefinitionCode）、name、releaseState、scheduleReleaseState。
+      查实例前先用它把 code 和名称对上；planning/运维巡检只读盘点也用它。
+    params:
+      - { name: search_val, type: string, required: false, description: 名称关键字过滤, location: query, as: searchVal }
+      - { name: page_no, type: integer, required: true, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
+      - { name: page_size, type: integer, required: true, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+
+  - id: list_workflow_instances
+    domain: schedule
+    surface: platform
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/workflow-instances
+    summary: 列出工作流执行实例（分页，最新在前）
+    description: |
+      列出项目的调度/工作流执行实例，返回 id、workflowDefinitionCode、state、startTime、endTime、runTimes、name。
+      可按工作流定义、状态和时间窗口过滤；用于调度域概览、失败统计和巡检。时间是 UTC（yyyy-MM-dd HH:mm:ss）。
+    params:
+      - { name: workflow_definition_code, type: integer, required: false, description: 只看某个工作流定义, location: query, as: workflowDefinitionCode, min: 1 }
+      - { name: state_type, type: string, required: false, description: 工作流状态过滤, location: query, as: stateType, enum: [SUBMITTED_SUCCESS, RUNNING_EXECUTION, READY_PAUSE, PAUSE, READY_STOP, STOP, FAILURE, SUCCESS, SERIAL_WAIT, FAILOVER] }
+      - { name: start_date, type: string, required: false, description: 起始时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: startDate }
+      - { name: end_date, type: string, required: false, description: 结束时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: endDate }
+      - { name: page_no, type: integer, required: true, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
+      - { name: page_size, type: integer, required: true, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+
+  - id: get_workflow_instance
+    domain: schedule
+    surface: platform
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/workflow-instances/{instance_id}
+    summary: 获取工作流实例详情
+    description: 获取单个工作流实例的状态、起止时间、commandType、runTimes 等；实例 id 来自 list_workflow_instances。
+    params:
+      - { name: instance_id, type: integer, required: true, description: 工作流实例 ID, location: path }
+
+  - id: list_workflow_instance_tasks
+    domain: schedule
+    surface: platform
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/workflow-instances/{instance_id}/tasks
+    summary: 列出工作流实例下的任务
+    description: |
+      返回工作流实例的整体状态和任务列表（任务实例 id、name、state）。
+      用于定位失败任务，拿到 taskInstanceId 后再用 query_task_log / download_task_log 查日志。
+    params:
+      - { name: instance_id, type: integer, required: true, description: 工作流实例 ID, location: path }
+
+  - id: list_task_instances
+    domain: task-instance
+    surface: platform
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/task-instances
+    summary: 通用任务实例查询（所有任务类型）
+    description: |
+      跨任务类型查询任务实例（数据同步、Shell 等），返回 id、name、taskType、state、workflowInstanceId、起止时间。
+      可按工作流实例、任务名、状态、时间过滤。taskExecuteType 默认 BATCH；查流式任务必须显式传 STREAM。
+    params:
+      - { name: workflow_instance_id, type: integer, required: false, description: 只看某个工作流实例下的任务, location: query, as: workflowInstanceId, min: 1 }
+      - { name: task_name, type: string, required: false, description: 任务名称过滤, location: query, as: taskName }
+      - { name: state_type, type: string, required: false, description: 任务状态过滤, location: query, as: stateType, enum: [SUBMITTED_SUCCESS, DISPATCH, RUNNING_EXECUTION, READY_PAUSE, PAUSE, READY_STOP, STOP, FAILURE, SUCCESS, KILL, NEED_FAULT_TOLERANCE, DELAY_EXECUTION] }
+      - { name: start_date, type: string, required: false, description: 起始时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: startDate }
+      - { name: end_date, type: string, required: false, description: 结束时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: endDate }
+      - { name: task_execute_type, type: string, required: false, description: 执行类型；默认 BATCH，流式任务传 STREAM, location: query, as: taskExecuteType, enum: [BATCH, STREAM] }
+      - { name: page_no, type: integer, required: true, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
+      - { name: page_size, type: integer, required: true, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }

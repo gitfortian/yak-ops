@@ -34,7 +34,7 @@ prompts/
 
 | 能力 | 说明 |
 | --- | --- |
-| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。场景技能 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`、`data-sync-inspection` 常驻 `basic`；`platform/current-time` 提供时间口径。模型按需加载正文，脚本在 analysis 组执行 |
+| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`；平台技能 `current-time`、`project-inspection`（跨域巡检）。模型按需加载正文，脚本在 analysis 组执行 |
 | **审计留痕** | 每次工具调用落 JSONL（`logs/audit/YYYY-MM-DD.jsonl`，`YAK_AGENT_AUDIT_DIR` 可改）：时间、工具、脱敏参数、成功与否、耗时——`parameters_json` 类参数只记占位符，不落盘数据源凭据 |
 | **短期记忆** | Agent 内部 context：同一会话内后续问题复用已取数据（省 token） |
 | **长期记忆** | ReMe 跨会话记忆（`daily/` + `digest/`）加一条常驻 profile：用户显式设定的称呼/偏好随 system prompt 注入，默认 300 token，「你是谁」类问题首轮即可用，无需先检索。详见下节 |
@@ -51,10 +51,15 @@ prompts/
 
 ### 工具 profile 与域声明
 
-- **工具分层**：`operations.yaml` / `agent-allowlist.yaml` 的 `surface` 标注层级——`platform`（跨域原语，所有 profile 常开）、`domain`（本域读写）、`inventory`（盘点只读投影）。启动期校验两处 metadata 一致，不一致直接 422。
-- **profile 决定可见工具**：`data-sync`（默认）= platform + 本域 domain + 本域 inventory，行为与之前一致；`planning` = platform + 所有域 inventory，没有写工具、没有 analysis 组，技能只加载 `required_tools` 全部可见的那些。
+- **工具分层**：`operations.yaml` / `agent-allowlist.yaml` 的 `surface` 标注层级——`platform`（跨域原语，所有 profile 常开，含通用任务/工作流实例和日志）、`domain`（本域读写）、`inventory`（盘点只读投影）。启动期校验两处 metadata 一致，不一致直接 422。
+- **profile 决定可见工具**：
+  - `data-sync`（默认）= platform + 同步域 domain/inventory；
+  - `schedule` = platform + 调度域 domain/inventory；
+  - `general`（运维/巡检视图）= platform + 所有域 inventory + analysis，**没有写工具**；
+  - `planning` = platform + 所有域 inventory，没有 analysis、没有写工具。
+- **技能过滤**：按所属域和 `required_tools` 可见性加载，写侧场景不会出现在只读 profile 里。
 - **域声明**：`skills/<domain>/domain.yaml` 声明 prompt 片段、场景技能、工具域和 inventory 清单；校验场景 `SKILL.md`、prompt 文件、inventory 工具的 surface 与 allowlist。没有 `domain.yaml` 时按旧行为加载。
-- **选择 profile**：`YAK_AGENT_PROFILE=data-sync|planning|<domain>`。页面上下文按会话切换 profile 是后续项。
+- **选择 profile**：`YAK_AGENT_PROFILE=data-sync|schedule|general|planning`。页面上下文按会话切换 profile 是后续项。
 
 ### 长期记忆
 
@@ -163,7 +168,7 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId>
 # 单问（非交互，写操作自动拒绝）
 .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> "现在有哪些同步实例在运行？"
-# 只读健康巡检（外部 cron 可直接调用；--days 默认 7）
+# 只读跨域健康巡检（general profile；外部 cron 可直接调用；--days 默认 7）
 .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> --inspect --days 7
 # HTTP 服务（给前端消费；默认 127.0.0.1:8090）
 .venv/Scripts/python -m yak_agent.server

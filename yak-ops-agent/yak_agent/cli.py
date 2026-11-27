@@ -116,8 +116,6 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = Settings.load()
-    if args.inspect and settings.profile == "planning":
-        raise SystemExit("--inspect requires a domain profile (data-sync), not planning.")
     auth = build_auth(settings, session_id=args.session_id)
     if not auth.token and not auth.session_id:
         raise SystemExit("CLI requires --session-id or YAK_OPS_TOKEN.")
@@ -129,14 +127,15 @@ def main() -> None:
         workspace=workspace,
         auth=auth,
         project_code=int(args.project_code),
+        profile="general" if args.inspect else None,
     )
 
-    if args.inspect:  # read-only health inspection: safe for external cron
+    if args.inspect:  # read-only cross-domain health inspection for external cron
         days = max(1, min(30, args.days))
         prompt = (
-            f"请对项目最近 {days} 天的数据同步任务做一次健康巡检："
-            "先激活 analysis 组并运行 data-sync-inspection 的 task_health.py，"
-            "然后按巡检报告格式输出总体结论、健康分布、异常任务 Top N（含证据和建议），"
+            f"请对项目最近 {days} 天的数据同步和调度任务做一次健康巡检："
+            "先激活 analysis 组并运行 project-inspection 的 project_health.py，"
+            "然后按巡检报告格式输出总体结论、分域健康分布、跨域异常 Top N（含证据和建议），"
             "样本不足或数据被截断时要明确标注。"
         )
         answer = asyncio.run(_ask(agent, prompt))
