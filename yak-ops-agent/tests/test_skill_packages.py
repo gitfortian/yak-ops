@@ -44,6 +44,7 @@ class InstalledPackageTests(unittest.TestCase):
                 "data-sync-change-task",
                 "data-sync-troubleshooting",
                 "data-sync-overview",
+                "data-sync-verify-change",
             },
         )
         for package in packages.values():
@@ -57,6 +58,26 @@ class InstalledPackageTests(unittest.TestCase):
 
         self.assertIn("唯一约束", troubleshooting.read_resource("references/log-patterns.md"))
         self.assertIn("import yak_agent_sdk", troubleshooting.script_source("analyze_failures.py"))
+
+    def test_verify_change_package_covers_every_write_action(self) -> None:
+        packages = {package.name: package for package in load_skill_packages()}
+        verify = packages["data-sync-verify-change"]
+
+        for action in (
+            "create_sync_task",
+            "update_sync_task",
+            "publish_sync_task",
+            "unpublish_sync_task",
+            "run_sync_task",
+            "stop_task_instance",
+            "force_success_task_instance",
+            "delete_sync_task",
+        ):
+            with self.subTest(action=action):
+                self.assertIn(action, verify.skill.markdown)
+        self.assertIn("无法验证", verify.skill.markdown)
+        self.assertIn("状态待刷新", verify.skill.markdown)
+        self.assertIn("list_sync_instances", verify.manifest["required_tools"])
 
     def test_packages_in_group_filters_by_manifest(self) -> None:
         packages = load_skill_packages()

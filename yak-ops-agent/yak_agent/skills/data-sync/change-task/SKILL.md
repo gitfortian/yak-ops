@@ -46,10 +46,19 @@ description: 数据同步任务修改与生命周期操作手册——修改定�
 
 只在确认数据实际无误时使用（会把失败标成功）；不建议用来掩盖真实失败。
 
+## 执行后验证（强制）
+
+每个写操作成功后加载技能 `data-sync-verify-change`，按验证矩阵取当前状态：
+
+- 发布 → `get_sync_task` 确认 `ONLINE`，`list_sync_instances(task_code)` 看是否有异常实例；
+- 运行 / 重跑 → 看是否出现新实例、状态与耗时；
+- 停止 / 强制成功 → `get_sync_instance_detail` 对比前后状态；强制成功必须提示数据正确性未验证；
+- 删除 / 下线 → 确认任务不可见或离线，并说明影响。
+
 ## 输出
 
-操作类型、taskCode / instanceId、操作前后状态、影响、后续验证方式
-（用 `list_sync_instances` / `get_sync_instance_detail` 跟踪）。
+操作类型、taskCode / instanceId、操作前后状态、影响、验证结论
+（通过 / 未通过 / 无法验证），以及下一步或回滚建议。
 
 ## 反例
 

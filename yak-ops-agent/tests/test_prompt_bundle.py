@@ -39,6 +39,7 @@ class PromptBundleTests(unittest.TestCase):
         data_sync_only = compose_system_prompt(["data-sync"])
 
         self.assertIn("data-sync-create-task", data_sync_only)
+        self.assertIn("data-sync-verify-change", data_sync_only)
         self.assertIn("data-sync-troubleshooting", data_sync_only)
         self.assertNotIn("数据源目录领域", data_sync_only)
 

@@ -1,0 +1,23 @@
+name: data-sync-verify-change
+display_name: 数据同步变更后验证
+version: 1.0.0
+group: basic
+triggers:
+  - 验证
+  - 生效了吗
+  - 发布后
+  - 重跑后
+  - 停止后
+  - 是否成功
+  - 回滚
+required_tools:
+  - get_current_time
+  - get_sync_task
+  - list_sync_tasks
+  - list_sync_instances
+  - get_sync_instance_detail
+outputs:
+  - statusBeforeAfter
+  - newInstance
+  - verdict
+  - rollbackAdvice

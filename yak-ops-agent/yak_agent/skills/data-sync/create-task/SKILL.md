@@ -174,6 +174,8 @@ description: 数据同步任务创建/修改的参数结构——MySQL CDC 与 J
 3. 按上面的骨架组装 `parameters_json`（JSON 文本，对象结构）。
 4. `preview_sync_task(name=..., parameters_json=...)` 校验；把渲染出的 YAML 摘要给用户看。
 5. 用户确认后 `create_sync_task(...)`：任务默认 OFFLINE，需要时再 `publish_sync_task`。
+6. 创建/发布成功后加载技能 `data-sync-verify-change`，确认任务状态、是否产生实例；
+   没有实例就说「尚未运行」，不要宣称已成功执行。
 
 ## 空项目 / 没有模板时
 
