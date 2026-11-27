@@ -14,7 +14,11 @@ required_tools:
   - get_sync_overview
   - list_sync_instances
   - list_sync_tasks
+  - download_task_log
+  - run_skill_script
 outputs:
   - window
   - counts
   - topTasks
+  - durations
+  - failureGroups

@@ -44,6 +44,8 @@ description: 数据同步任务排查工作手册——实例状态语义、单�
 
 ## 内置脚本
 
+统一按 `run_skill_script(skill="data-sync-troubleshooting", script="<脚本名>", args_json={...})` 调用。
+
 `scripts/analyze_failures.py` 的参数与输出：
 
 | 参数 | 默认 | 说明 |
@@ -55,6 +57,29 @@ description: 数据同步任务排查工作手册——实例状态语义、单�
 输出每个实例：`instanceId`、`taskName`、`rootCause`、`evidence`、`evidenceLine`、
 `logLines`、`errorLines`，以及 `pattern` 汇总（各根因的计数）。
 
+`scripts/scan_stuck.py`：找「有开始时间、没有结束时间」且超过阈值的实例。
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `minMinutes` | `60` | 已运行超过多少分钟才算卡住（1-10080） |
+| `statuses` | `RUNNING_EXECUTION,NEED_FAULT_TOLERANCE` | 状态列表，逗号分隔 |
+| `limit` | `20` | 最多返回的实例数（1-50） |
+
+输出：`thresholdMinutes`、`analyzed`、`stuckCount`、`stuck`（`instanceId`、
+`taskName`、`status`、`startedAt`、`elapsedMinutes`）。
+
+`scripts/search_logs.py`：在多份完整日志里查关键字，返回行号与截断原文。
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `instanceIds` | 必填 | 实例 ID 列表或逗号分隔，最多 20 个 |
+| `keyword` | 必填 | 关键字（大小写不敏感） |
+| `maxMatches` | `20` | 最多返回的命中行数（1-100） |
+
+输出：`searchedInstances`、`failedInstances`、`totalMatches`、`truncated`、
+`matches`（`instanceId`、`line`、`text`）。命中行超过上限时 `truncated=true`，
+先用关键字收敛，不要直接读全量日志。
+
 ## 常见根因模式
 
 - **唯一约束冲突**（`duplicate key ... violates unique constraint`）：目标表主键/唯一键冲突 → 建议 upsert 或去重；
@@ -65,8 +90,8 @@ description: 数据同步任务排查工作手册——实例状态语义、单�
 ## 耗时口径
 
 - 耗时 = `endTime - startTime`；`endTime` 为空表示未结束（NEED_FAULT_TOLERANCE），不能参与耗时排序；
-- 列表接口不返回 duration 字段，必须自行计算；多实例耗时排序走 analysis 组的脚本，
-  不要先分页拉全量再在对话里比较。
+- 列表接口不返回 duration 字段，必须自行计算；多实例耗时排序走 `data-sync-overview`
+  技能里的 `rank_durations.py`，不要先分页拉全量再在对话里比较。
 
 ## 反例
 
