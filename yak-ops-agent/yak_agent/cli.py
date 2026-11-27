@@ -102,9 +102,22 @@ def main() -> None:
         default="",
         help="yak-ops sessionId; falls back to YAK_OPS_TOKEN when omitted",
     )
+    parser.add_argument(
+        "--inspect",
+        action="store_true",
+        help="run a read-only data-sync health inspection for the project",
+    )
+    parser.add_argument(
+        "--days",
+        type=int,
+        default=7,
+        help="inspection window in days (used with --inspect)",
+    )
     args = parser.parse_args()
 
     settings = Settings.load()
+    if args.inspect and settings.profile == "planning":
+        raise SystemExit("--inspect requires a domain profile (data-sync), not planning.")
     auth = build_auth(settings, session_id=args.session_id)
     if not auth.token and not auth.session_id:
         raise SystemExit("CLI requires --session-id or YAK_OPS_TOKEN.")
@@ -117,6 +130,18 @@ def main() -> None:
         auth=auth,
         project_code=int(args.project_code),
     )
+
+    if args.inspect:  # read-only health inspection: safe for external cron
+        days = max(1, min(30, args.days))
+        prompt = (
+            f"请对项目最近 {days} 天的数据同步任务做一次健康巡检："
+            "先激活 analysis 组并运行 data-sync-inspection 的 task_health.py，"
+            "然后按巡检报告格式输出总体结论、健康分布、异常任务 Top N（含证据和建议），"
+            "样本不足或数据被截断时要明确标注。"
+        )
+        answer = asyncio.run(_ask(agent, prompt))
+        print(answer or "（模型未返回文本）")
+        return
 
     if args.question:  # one-shot mode: writes are denied by default
         answer = asyncio.run(_ask(agent, " ".join(args.question)))

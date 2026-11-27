@@ -82,7 +82,7 @@ class DomainProfileSurfaceTests(unittest.TestCase):
         self.assertIn("read_skill_resource", analysis)
         self.assertIn("run_skill_script", analysis)
         self.assertNotIn("download_task_log", {tool.name for tool in surface.basic})
-        self.assertEqual(len(surface.skills), 6)
+        self.assertEqual(len(surface.skills), 7)
 
 
 class PlanningProfileTests(unittest.TestCase):

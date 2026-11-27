@@ -45,6 +45,7 @@ class InstalledPackageTests(unittest.TestCase):
                 "data-sync-troubleshooting",
                 "data-sync-overview",
                 "data-sync-verify-change",
+                "data-sync-inspection",
             },
         )
         for package in packages.values():

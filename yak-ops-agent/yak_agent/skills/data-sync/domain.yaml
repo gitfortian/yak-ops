@@ -7,6 +7,7 @@ scenarios:
   - troubleshooting
   - overview
   - verify-change
+  - inspection
 tool_domains:
   - data-sync
   - datasource
