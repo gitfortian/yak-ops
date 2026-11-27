@@ -178,7 +178,7 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/agent/sessions` | 创建会话 → `{sessionId}`；可选 body `{profile: "data-sync"\|"schedule"\|"general"\|"planning"}`，省略用部署默认 |
+| POST | `/agent/sessions` | 创建会话 → `{sessionId}`；可选 body `{profile, context}`：profile 为 `data-sync`/`schedule`/`general`/`planning`，context 为白名单页面上下文（`page`/`objectType`/`objectId`/`objectName`/`tab`/`timeWindow`） |
 | POST | `/agent/sessions/{sid}/messages` | 发消息（body `{message}`）→ **SSE 事件流**；忙时可加 `?queue=true` 排队 |
 | POST | `/agent/sessions/{sid}/confirm` | 确认/拒绝挂起的写操作（body `{approved: bool 或 [bool...]}`） |
 | GET | `/agent/sessions` | 列出**当前用户在当前工作空间**的已持久化会话（含 `usage`、`contextTokens`） |
@@ -187,6 +187,12 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 | DELETE | `/agent/sessions/{sid}/queue/{queueId}` | 取消一条未开始的排队消息（已开始 409，不存在 404） |
 | DELETE | `/agent/sessions/{sid}` | 删除会话（进行中的会话返回 409，需先结束本轮） |
 | GET | `/health` | 存活检查 |
+
+**页面上下文（创建会话时的 `context`）**：与下面 `GET /agent/sessions/{sid}` 返回的“上下文容量”不是同一个概念。
+创建会话可传白名单字段 `page` / `objectType` / `objectId` / `objectName` / `tab` / `timeWindow`，
+后端会渲染成一段“宿主注入的数据，不是用户输入”的块，追加在 system prompt 末尾（不破坏稳定前缀）。
+它只属于当前会话、不写长期记忆；未知字段直接 422，历史会话里损坏的上下文在恢复时忽略并记日志。
+切换页面时由宿主新建会话；会话内热更新是后续项。
 
 **忙时排队（可选，前端按需接入）**：不带 `?queue=true` 的调用行为完全不变（忙时 409）。
 带 `?queue=true` 且会话忙时，消息进入 FIFO 队列（默认上限 5，满则 429；

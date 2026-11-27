@@ -53,7 +53,7 @@ from typing import Any
 import uvicorn
 from agentscope.state import AgentState
 from fastapi import FastAPI, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sse_starlette.sse import EventSourceResponse
 
 from yak_agent import audit
@@ -148,10 +148,31 @@ class RenameSessionBody(BaseModel):
     title: str
 
 
+class SessionTimeWindowBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start: str | None = None
+    end: str | None = None
+
+
+class SessionContextBody(BaseModel):
+    """Whitelisted host context; free text is bounded by the service layer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: str | None = None
+    objectType: str | None = None
+    objectId: int | str | None = None
+    objectName: str | None = None
+    tab: str | None = None
+    timeWindow: SessionTimeWindowBody | None = None
+
+
 class CreateSessionBody(BaseModel):
     """Optional session settings; omitted fields fall back to the deployment."""
 
     profile: str | None = None
+    context: SessionContextBody | None = None
 
 
 def _get_settings() -> Settings:
@@ -189,6 +210,11 @@ async def create_session(request: Request, body: CreateSessionBody | None = None
         identity,
         settings,
         profile=body.profile if body is not None else None,
+        context=(
+            body.context.model_dump(exclude_none=True)
+            if body is not None and body.context is not None
+            else None
+        ),
     )
     persistence.persist(session)
     return {"sessionId": sid}

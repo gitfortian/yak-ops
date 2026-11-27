@@ -15,11 +15,13 @@ from agentscope.state import AgentState
 
 from yak_agent.agent.budget import ContextBudgetError
 from yak_agent.agent.builder import build_agent
+from yak_agent.agent.context import ContextError, normalize_context
 from yak_agent.config import Settings
 from yak_agent.memory import get_memory
 from yak_agent.service import persistence
 from yak_agent.service.errors import (
     ContextBudgetExceeded,
+    InvalidSessionContext,
     QueueItemNotFound,
     QueueItemStarted,
     SessionForbidden,
@@ -84,6 +86,7 @@ class Session:
     owner: str = "local"
     workspace_id: str = ""
     profile: str = ""  # tool profile chosen at creation; empty = settings.profile
+    context: dict[str, Any] | None = None  # host page context, not long-term memory
     auth: Any = None  # per-session YakAuth; refreshed in place on each request
     memory: Any = None  # YakReMeMiddleware shared by (owner, workspace)
     confirm_future: asyncio.Future | None = None
@@ -150,8 +153,13 @@ def create_session(
     identity: Identity,
     settings: Settings,
     profile: str | None = None,
+    context: dict[str, Any] | None = None,
 ) -> Session:
     profile = (profile or getattr(settings, "profile", "data-sync")).strip() or "data-sync"
+    try:
+        context = normalize_context(context)
+    except ContextError as ex:
+        raise InvalidSessionContext(str(ex)) from ex
     workspace = SessionWorkspace(persistence.SESSION_DIR / sid / "workspace")
     memory = (
         get_memory(identity.owner, identity.workspace_id, settings, _memory_scope_in_use)
@@ -168,6 +176,7 @@ def create_session(
             memory=memory,
             audit_caller=identity.owner,
             profile=profile,
+            context=context,
         )
     except ContextBudgetError as ex:
         raise ContextBudgetExceeded(str(ex)) from ex
@@ -180,6 +189,7 @@ def create_session(
         owner=identity.owner,
         workspace_id=identity.workspace_id,
         profile=profile,
+        context=context,
         auth=identity.auth,
         memory=memory,
         persistent=identity.persistent,
@@ -218,6 +228,12 @@ def load_session(sid: str, identity: Identity, settings: Settings | None) -> Ses
         raise SessionStateInvalid() from ex
     workspace = SessionWorkspace(persistence.SESSION_DIR / sid / "workspace")
     profile = str(meta.get("profile") or getattr(settings, "profile", "data-sync"))
+    try:
+        context = normalize_context(meta.get("pageContext"))
+    except ContextError as ex:
+        # A malformed stored context must not block resuming the session.
+        _LOGGER.warning("session %s context ignored: %s", sid, ex)
+        context = None
     memory = (
         get_memory(identity.owner, identity.workspace_id, settings, _memory_scope_in_use)
         if identity.persistent and settings is not None
@@ -233,6 +249,7 @@ def load_session(sid: str, identity: Identity, settings: Settings | None) -> Ses
             memory=memory,
             audit_caller=identity.owner,
             profile=profile,
+            context=context,
         )
     except ContextBudgetError as ex:
         raise ContextBudgetExceeded(str(ex)) from ex
@@ -248,6 +265,7 @@ def load_session(sid: str, identity: Identity, settings: Settings | None) -> Ses
         owner=identity.owner,
         workspace_id=identity.workspace_id,
         profile=profile,
+        context=context,
         auth=identity.auth,
         memory=memory,
         title=str(meta.get("title", "")),

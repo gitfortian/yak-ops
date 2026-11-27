@@ -73,6 +73,9 @@ def persist(session: Any) -> bool:
                 for key, value in (getattr(session, "raw_usage", None) or {}).items()
             },
         }
+        page_context = getattr(session, "context", None) or existing.get("pageContext")
+        if page_context:
+            meta["pageContext"] = page_context
         snapshot = getattr(session, "context_snapshot", None)
         if isinstance(snapshot, dict) and snapshot:
             meta["context"] = snapshot

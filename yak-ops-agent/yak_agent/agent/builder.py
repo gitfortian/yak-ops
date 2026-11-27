@@ -20,6 +20,7 @@ from yak_agent.agent.budget import (
     enforce_context_budget,
     estimate_value_tokens,
 )
+from yak_agent.agent.context import render_context
 from yak_agent.agent.prompt import compose_system_prompt, select_domain_fragments
 from yak_agent.config import PLATFORM_TIMEZONE, Settings
 from yak_agent.domain_profiles import load_domain_profiles
@@ -66,6 +67,7 @@ def build_agent(
     memory: Any | None = None,
     audit_caller: str = "",
     profile: str | None = None,
+    context: dict[str, Any] | None = None,
 ) -> Agent:
     """Assemble the agent for the active tool profile."""
     model = OpenAIChatModel(
@@ -104,6 +106,7 @@ def build_agent(
         include_ptc=any(tool.name == "run_analysis_script" for tool in surface.all_tools()),
         include_workspace=workspace is not None,
         profile=memory_profile,
+        context_block=render_context(context, project_code=project_code),
     )
 
     report = check_context_budget(
