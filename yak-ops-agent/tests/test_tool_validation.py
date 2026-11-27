@@ -161,6 +161,7 @@ class PtcToolResultTests(unittest.TestCase):
             yak_ops_token="",
             ptc_enabled=True,
             ptc_allow_unsafe=True,
+            analysis_group_enabled=False,
         )
 
     def _run(self, exit_code: int) -> ToolChunk:

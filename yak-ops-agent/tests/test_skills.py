@@ -27,7 +27,7 @@ class SkillLayoutTests(unittest.TestCase):
     def test_skills_are_grouped_by_domain(self) -> None:
         paths = _skill_paths()
 
-        self.assertEqual(paths["data-sync-create"], "data-sync/create")
+        self.assertEqual(paths["data-sync-create-task"], "data-sync/create-task")
         self.assertEqual(paths["data-sync-troubleshooting"], "data-sync/troubleshooting")
         self.assertEqual(paths["current-time"], "platform/current-time")
 
@@ -37,7 +37,7 @@ class CreateTaskSkillTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         loader = LocalSkillLoader(directory=str(_SKILLS_DIR), scan_subdir=True)
         skills = {skill.name: skill for skill in asyncio.run(loader.list_skills())}
-        cls.skill = skills["data-sync-create"]
+        cls.skill = skills["data-sync-create-task"]
 
     def test_description_is_discoverable(self) -> None:
         self.assertIn("新建或修改同步任务", self.skill.description)
@@ -75,7 +75,7 @@ class CreateTaskSkillTests(unittest.TestCase):
         self.assertIn(r'"source-table": "ecommerce_demo.\\.*"', self.skill.markdown)
 
     def test_system_prompt_points_to_the_create_skill(self) -> None:
-        self.assertIn("data-sync-create", compose_system_prompt(["data-sync"]))
+        self.assertIn("data-sync-create-task", compose_system_prompt(["data-sync"]))
 
 
 if __name__ == "__main__":

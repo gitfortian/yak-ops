@@ -34,13 +34,20 @@ prompts/
 
 | 能力 | 说明 |
 | --- | --- |
-| **Skill（技能）** | `yak_agent/skills/` 按领域分层：`data-sync/create` 创建/修改任务的参数骨架与校验规则（`data-sync-create`）；`data-sync/troubleshooting` 数据同步排障知识（`data-sync-troubleshooting`）；`platform/current-time` 服务器时间口径（`current-time`，配合 `get_current_time` 工具）。模型按需加载 |
+| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。场景技能 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview` 常驻 `basic`；`platform/current-time` 提供时间口径。模型按需加载正文，脚本在 analysis 组执行 |
 | **审计留痕** | 每次工具调用落 JSONL（`logs/audit/YYYY-MM-DD.jsonl`，`YAK_AGENT_AUDIT_DIR` 可改）：时间、工具、脱敏参数、成功与否、耗时——`parameters_json` 类参数只记占位符，不落盘数据源凭据 |
 | **短期记忆** | Agent 内部 context：同一会话内后续问题复用已取数据（省 token） |
 | **长期记忆** | ReMe 跨会话记忆（`daily/` + `digest/`）加一条常驻 profile：用户显式设定的称呼/偏好随 system prompt 注入，默认 300 token，「你是谁」类问题首轮即可用，无需先检索。详见下节 |
 | **Middleware** | `CacheAwareReplyBudgetControlMiddleware`：单回复加权 token 预算（只计非缓存输入 + 输出 ×2，`YAK_AGENT_REPLY_TOKEN_BUDGET` 默认 25000），避免长会话把缓存命中的上下文重复计费；超限后收敛不再调工具——长回合的成本/时延护栏；`TracingMiddleware`：OpenTelemetry 全链路追踪，未配置 TracerProvider 时零开销，配置 collector（OTLP）后输出完整 span 树（reply/model_call/tool 层级含 token 计数与 HITL 状态） |
 | **PTC（程序化工具调用）** | `run_analysis_script`：**默认关闭**（`YAK_AGENT_PTC_ENABLED=true` 才注册），开启后每次运行仍需人工确认。模型写 Python 脚本在受限执行器里跑，脚本经生成的只读 `yak_agent_sdk` 调 yak-ops API（含 `download_task_log` 全量日志），**只有结论进上下文**；SDK 不含任何凭据（宿主代理按每次运行的临时 token 注入身份），写操作在 SDK import 时硬禁，静态预检拒绝写符号，超时/输出截断/全量审计 |
 | **会话工作区** | 每会话持久目录（`sessions/{sid}/workspace/`）：脚本产物跨轮存活；stdout 超长时自动 offload 落盘；`read_workspace_file` / `list_workspace_files` 只读工具回读（路径逃逸防护）。执行后端可插拔：本地=cocoon 沙箱（默认）或受限子进程，生产=DockerWorkspace |
+
+### 技能标准包与分析工具组
+
+- **包结构**：每个场景一个目录，`manifest.yaml` 声明 `name/version/group/required_tools`；启动期校验名字与 `SKILL.md` frontmatter 一致、`required_tools` 必须已评审（allowlist ∪ 宿主工具），不合法直接 422。没有 manifest 的旧技能默认 `basic`，保持兼容。
+- **两个工具组**：`basic` 常驻；`analysis` 按需激活，承载 `download_task_log`、`run_skill_script`、`read_skill_resource`。多实例/全量日志/聚合时模型先 `reset_tools(analysis=True)`，再执行技能包内脚本；简单单实例问题仍走 `query_task_log`，不激活。
+- **脚本只在沙箱内跑**：`run_skill_script` 从包内 `scripts/` 读源码，在 cocoon 沙箱执行，脚本经只读 SDK 调 API，**只有 stdout 结论回上下文**；审计记录脚本名、SHA-256、参数和退出码。分组 profile 不注册 `run_analysis_script`，现场写代码不能绕过评审过的脚本。
+- **回退**：`YAK_AGENT_ANALYSIS_GROUP=false` 恢复平铺工具面（`run_analysis_script` 仍由 `YAK_AGENT_PTC_ENABLED` 单独控制）。
 
 ### 长期记忆
 
@@ -70,7 +77,12 @@ prompts/
 | `list_sync_instances` | `GET .../instances`（status/taskCode 过滤） |
 | `get_sync_instance_detail` | `GET .../instances/{id}` |
 | `query_task_log` | `GET /log/detail`（日志分页，limit≤1000） |
-| `download_task_log` | `GET /log/download-log`（完整日志文件一次下载，PTC 分析用） |
+| `download_task_log`（analysis 组） | `GET /log/download-log`（完整日志文件一次下载，仅脚本内使用） |
+
+| 技能工具（analysis 组） | 说明 |
+| --- | --- |
+| `read_skill_resource` | 读取技能包 `references/`、`scripts/`、`assets/` 下的文本资源，单文件 64KB 上限、结果 16KB 截断 |
+| `run_skill_script` | 执行技能包 `scripts/<name>.py`，`args_json` 作为 `ARGS` 注入；cocoon 沙箱内运行，只有 stdout 回上下文 |
 
 | 写工具（需人工确认） | REST 端点 |
 | --- | --- |

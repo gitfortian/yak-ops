@@ -90,6 +90,10 @@ class Settings:
     # subprocess backend (compute-only, credentials stripped). Default False —
     # without a real sandbox (cocoon/Docker) the tool is not registered.
     ptc_allow_unsafe: bool = False
+    # Tool-group profile: when True, big-result tools and the analysis skill
+    # package live in the `analysis` group and the model must activate it with
+    # `reset_tools`. False restores the flat, always-visible surface.
+    analysis_group_enabled: bool = True
     # Weighted token budget per reply (output tokens weigh 2x). When exceeded,
     # the agent is nudged to wrap up without further tool calls — the guardrail
     # against runaway multi-round turns.
@@ -163,6 +167,8 @@ class Settings:
             ptc_enabled=get("YAK_AGENT_PTC_ENABLED", "false").strip().lower()
             in ("1", "true", "yes"),
             ptc_allow_unsafe=get("YAK_AGENT_PTC_ALLOW_UNSAFE", "").strip().lower()
+            in ("1", "true", "yes"),
+            analysis_group_enabled=get("YAK_AGENT_ANALYSIS_GROUP", "true").strip().lower()
             in ("1", "true", "yes"),
             reply_token_budget=int(get("YAK_AGENT_REPLY_TOKEN_BUDGET", "25000")),
             tool_audit_enabled=get("YAK_AGENT_TOOL_AUDIT_ENABLED", "true").strip().lower()

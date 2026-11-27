@@ -1,0 +1,22 @@
+name: data-sync-troubleshooting
+display_name: 数据同步任务排查
+version: 1.0.0
+group: basic
+triggers:
+  - 失败
+  - 挂起
+  - 耗时异常
+  - 根因
+  - 全量日志
+  - 多实例
+required_tools:
+  - list_sync_instances
+  - get_sync_instance_detail
+  - query_task_log
+  - download_task_log
+  - run_skill_script
+  - read_skill_resource
+outputs:
+  - rootCause
+  - evidence
+  - recommendation

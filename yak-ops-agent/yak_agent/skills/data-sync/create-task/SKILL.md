@@ -1,5 +1,5 @@
 ---
-name: data-sync-create
+name: data-sync-create-task
 description: 数据同步任务创建/修改的参数结构——MySQL CDC 与 JDBC BATCH Source → JDBC Sink 的 Pipeline definition、单表/多表路由、Transform 复用、数据源 ID 与常见校验错误。新建或修改同步任务、项目内没有现成任务可抄时使用。
 ---
 

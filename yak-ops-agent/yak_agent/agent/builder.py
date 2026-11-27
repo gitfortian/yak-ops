@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Any
 
 from agentscope.agent import Agent, ContextConfig, InjectionConfig, ReActConfig
 from agentscope.credential import OpenAICredential
 from agentscope.middleware import TracingMiddleware
 from agentscope.model import OpenAIChatModel
-from agentscope.skill import LocalSkillLoader
+from agentscope.skill import Skill
 from agentscope.tool import Toolkit
 
 from yak_agent.agent.budget import (
@@ -24,31 +23,26 @@ from yak_agent.agent.budget import (
 from yak_agent.agent.prompt import compose_system_prompt
 from yak_agent.config import PLATFORM_TIMEZONE, Settings
 from yak_agent.memory.middleware import MEMORY_PROMPT_TOKENS, build_memory_search_tool
-from yak_agent.tools import build_tools
 from yak_agent.tools.audit_middleware import ToolAuditMiddleware
+from yak_agent.tools.builder import build_tool_surface
 from yak_agent.tools.registry import load_operations
 from yak_agent.tools.validation import check_tool_inventory, validate_tool_names
 from yak_agent.workspace import SessionWorkspace
 
-_SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
 _COMPRESSION_ENABLED = True
 _LOGGER = logging.getLogger(__name__)
-_SKILL_TEXT_SUFFIXES = frozenset({".md", ".txt", ".yaml", ".yml", ".json"})
+# Tags, boilerplate and indentation AgentScope wraps around the catalog.
+_SKILL_BLOCK_TOKENS = 60
 
 
-def _skill_prompt_tokens() -> int:
-    """Conservative estimate of the skill instructions appended per reply."""
-    total = 0
-    if _SKILLS_DIR.exists():
-        for path in _SKILLS_DIR.rglob("*"):
-            if path.is_file() and path.suffix.lower() in _SKILL_TEXT_SUFFIXES:
-                total += path.stat().st_size
-    return (total + 3) // 4
-
-
-def _skill_tool_available() -> bool:
-    """The Toolkit registers a Skill viewer only when at least one skill loads."""
-    return _SKILLS_DIR.exists() and any(_SKILLS_DIR.rglob("SKILL.md"))
+def _skill_prompt_tokens(skills: list[Skill]) -> int:
+    """Estimate the skill catalog (name/description/dir) appended per reply."""
+    total = _SKILL_BLOCK_TOKENS * len(skills) if skills else 0
+    for skill in skills:
+        total += estimate_value_tokens(skill.name)
+        total += estimate_value_tokens(skill.description)
+        total += estimate_value_tokens(skill.dir)
+    return total
 
 
 def _active_domains(tools: list[Any]) -> list[str]:
@@ -77,22 +71,27 @@ def build_agent(
         model=settings.llm_model,
         context_size=settings.llm_context_size,
     )
-    tools = build_tools(
+    surface = build_tool_surface(
         settings,
         auth=auth,
         workspace=workspace,
         project_code=project_code,
     )
+    basic_tools = list(surface.basic)
     if memory is not None:
-        tools.append(build_memory_search_tool(memory))
-    validate_tool_names(tools)
-    internal_count = (1 if _COMPRESSION_ENABLED else 0) + (1 if _skill_tool_available() else 0)
-    check_tool_inventory(tools, internal_count=internal_count, settings=settings)
+        basic_tools.append(build_memory_search_tool(memory))
+    validate_tool_names(surface.all_tools())
+    internal_count = (
+        (1 if _COMPRESSION_ENABLED else 0)
+        + (1 if surface.skills else 0)
+        + (1 if surface.groups else 0)
+    )
+    check_tool_inventory(basic_tools, internal_count=internal_count, settings=settings)
     profile = memory.profile() if memory is not None else None
     system_prompt = compose_system_prompt(
-        _active_domains(tools),
+        _active_domains(surface.all_tools()),
         prompt_dir=settings.prompt_dir,
-        include_ptc=any(tool.name == "run_analysis_script" for tool in tools),
+        include_ptc=any(tool.name == "run_analysis_script" for tool in surface.all_tools()),
         include_workspace=workspace is not None,
         profile=profile,
     )
@@ -101,11 +100,11 @@ def build_agent(
         context_size=settings.llm_context_size,
         trigger_ratio=CONTEXT_TRIGGER_RATIO,
         system_prompt=system_prompt,
-        tools=tools,
+        tools=basic_tools,
         memory_budget_tokens=settings.llm_memory_budget_tokens if memory is not None else 0,
         reserved_tool_tokens=COMPRESSION_TOOL_TOKENS if _COMPRESSION_ENABLED else 0,
         reserved_prompt_tokens=estimate_value_tokens(getattr(state, "summary", None))
-        + _skill_prompt_tokens()
+        + _skill_prompt_tokens(surface.skills)
         + (MEMORY_PROMPT_TOKENS if memory is not None else 0),
     )
     enforce_context_budget(report)
@@ -148,8 +147,9 @@ def build_agent(
         system_prompt=system_prompt,
         model=model,
         toolkit=Toolkit(
-            tools=tools,
-            skills_or_loaders=[LocalSkillLoader(directory=str(_SKILLS_DIR), scan_subdir=True)],
+            tools=basic_tools,
+            tool_groups=surface.groups,
+            skills_or_loaders=surface.skills,
         ),
         state=state,
         offloader=workspace if workspace is not None else None,

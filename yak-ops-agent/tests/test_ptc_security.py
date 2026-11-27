@@ -24,6 +24,7 @@ def _settings(**overrides) -> Settings:
         "yak_ops_base_url": "http://yak.example",
         "yak_ops_token": "",
         "ptc_allow_unsafe": True,
+        "analysis_group_enabled": False,
     }
     values.update(overrides)
     return Settings(**values)

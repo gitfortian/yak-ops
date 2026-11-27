@@ -1,0 +1,27 @@
+name: data-sync-change-task
+display_name: 数据同步任务修改与生命周期
+version: 1.0.0
+group: basic
+triggers:
+  - 修改任务
+  - 发布
+  - 下线
+  - 运行任务
+  - 删除任务
+  - 停止实例
+  - 强制成功
+required_tools:
+  - get_sync_task
+  - preview_sync_task
+  - update_sync_task
+  - publish_sync_task
+  - unpublish_sync_task
+  - run_sync_task
+  - delete_sync_task
+  - list_sync_instances
+  - stop_task_instance
+  - force_success_task_instance
+outputs:
+  - action
+  - statusBeforeAfter
+  - impact

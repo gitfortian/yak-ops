@@ -6,6 +6,11 @@ owns the cross-cutting rules — project injection, query/body/path routing,
 clamping, JSON parsing, envelope checks, truncation — so new operations are
 data, not code.
 
+The surface is split into the always-on `basic` group and the optional
+`analysis` group. The analysis group carries the big-result tools (full log
+download, sandboxed skill scripts, skill resources), so the model must activate
+it with `reset_tools` before raw data can enter the conversation.
+
 Risk levels map to the permission system:
 - readonly  -> is_read_only=True  -> auto-allowed (read-only fast path);
 - write / destructive -> is_read_only=False -> ASK -> HITL confirmation pause.
@@ -15,21 +20,56 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from agentscope.message import TextBlock, ToolResultState
-from agentscope.tool import FunctionTool, ToolChunk
+from agentscope.skill import Skill
+from agentscope.tool import FunctionTool, ToolChunk, ToolGroup
 
 from yak_agent.config import Settings
+from yak_agent.skill_packages import SkillPackageError, load_skill_packages, packages_in_group
 from yak_agent.tools.registry import is_read_only, load_allowlist, load_operations
 from yak_agent.tools.runtime import execute
 from yak_agent.tools.schema import build_schema
+from yak_agent.tools.skill_tools import build_skill_tools
 from yak_agent.tools.time_tools import build_time_tools
-from yak_agent.tools.validation import validate_registry
+from yak_agent.tools.validation import ToolConfigurationError, validate_registry
 from yak_agent.tools.workspace_tools import build_workspace_tools
 from yak_agent.yak_client import YakApiError, YakAuth
 
 _LOGGER = logging.getLogger(__name__)
+
+# `analysis` is a capability gate, not a domain grouping plan
+# (docs/commercial/tool-group-plan.md): it only hides big-result tools so raw
+# logs stay in the sandbox. Scenario skills stay in `basic`; the group carries
+# tools, not instructions. Domain groups (data-sync/modeling/...) remain a
+# separate commercial phase.
+_ANALYSIS_GROUP = "analysis"
+_ANALYSIS_OPERATION_IDS = frozenset({"download_task_log"})
+_ANALYSIS_GROUP_DESCRIPTION = (
+    "大数据量日志与跨实例分析：下载完整日志、执行技能包内置脚本、读取技能参考资料。"
+    "需要全量日志根因、跨实例聚合、耗时排序或批量统计时激活；简单状态查询不需要。"
+)
+_ANALYSIS_GROUP_INSTRUCTIONS = (
+    "全量日志/多实例分析按技能 data-sync-troubleshooting 的说明执行内置脚本"
+    "（run_skill_script，args_json 传参数），脚本在沙箱内处理全量数据、只返回结论；"
+    "概览/趋势聚合按 data-sync-overview 的说明处理；不要用 query_task_log 反复翻页"
+    "把原始日志读进上下文。"
+)
+
+
+@dataclass(frozen=True)
+class ToolSurface:
+    """The always-on tools, optional tool groups, and their skill catalog."""
+
+    basic: list[FunctionTool]
+    groups: list[ToolGroup]
+    skills: list[Skill]
+
+    def all_tools(self) -> list[FunctionTool]:
+        """Every built tool, flattened (group visibility is a runtime concern)."""
+        return [*self.basic, *(tool for group in self.groups for tool in group.tools)]
 
 
 def build_auth(settings: Settings, session_id: str = "") -> YakAuth:
@@ -41,13 +81,13 @@ def build_auth(settings: Settings, session_id: str = "") -> YakAuth:
     )
 
 
-def build_tools(
+def build_tool_surface(
     settings: Settings,
     auth: YakAuth | None = None,
     workspace: Any | None = None,
     project_code: int | None = None,
-) -> list[FunctionTool]:
-    """Materialize the registry as AgentScope tools bound to one workspace.
+) -> ToolSurface:
+    """Materialize the registry as basic tools plus optional domain groups.
 
     `project_code` is the workspace the caller is currently in; every REST
     call is scoped to it. `workspace` (a SessionWorkspace) enables the
@@ -58,40 +98,128 @@ def build_tools(
     validate_registry()
     auth = auth or build_auth(settings)
 
-    tools: list[FunctionTool] = []
+    try:
+        packages = load_skill_packages()
+    except SkillPackageError as ex:
+        raise ToolConfigurationError(str(ex)) from ex
+    basic_packages = packages_in_group(packages, "basic")
+    analysis_packages = packages_in_group(packages, "analysis")
+    # The group is a capability gate, not a skill package: scenario skills stay
+    # in `basic` and tell the model when to activate the heavy tools.
+    grouped = settings.analysis_group_enabled
+
     allowlisted = load_allowlist()
+    basic_tools: list[FunctionTool] = []
+    analysis_tools: list[FunctionTool] = []
     for op in load_operations():
         if op["id"] not in allowlisted:
             continue  # allowlist enforcement: not reviewed, not exposed
-        readonly = is_read_only(op)
-
-        async def async_runner(_op: dict[str, Any] = op, **kwargs: Any) -> str:
-            # yak_client is synchronous (it is also used inside analysis
-            # scripts); run it off the API event loop so one slow API call
-            # cannot freeze every session.
-            return await asyncio.to_thread(execute, _op, auth, kwargs, project_code)
-
-        tools.append(
-            FunctionTool(
-                async_runner,
-                name=op["id"],
-                description=f"[{op.get('domain', '')}] {op['summary']}\n\n{op.get('description', '').strip()}",
-                input_schema=build_schema(op),
-                is_read_only=readonly,
-                is_concurrency_safe=readonly,
-            )
-        )
-    tools.extend(build_time_tools())
-    if workspace is not None:
-        tools.extend(build_workspace_tools(workspace))
+        tool = _operation_tool(op, auth, project_code)
+        if grouped and op["id"] in _ANALYSIS_OPERATION_IDS:
+            analysis_tools.append(tool)
+        else:
+            basic_tools.append(tool)
+    basic_tools.extend(build_time_tools())
 
     # PTC tool: opt-in only (`YAK_AGENT_PTC_ENABLED`). Code execution is never
     # auto-approved: if enabled, the tool is registered as a non-read-only
-    # action, so every run pauses for HITL confirmation.
+    # action, so every run pauses for HITL confirmation. The grouped profile
+    # exposes only skill-shipped recipes (`run_skill_script`), so ad-hoc code
+    # cannot bypass the reviewed skill package; the flat profile keeps it.
+    if not grouped:
+        ptc_tool = _build_ptc_tool(settings, auth, workspace, project_code)
+        if ptc_tool is not None:
+            basic_tools.append(ptc_tool)
+
+    if workspace is not None:
+        basic_tools.extend(build_workspace_tools(workspace))
+
+    # Resource/script tools follow the same gate: the scenario skills are
+    # always visible, but their scripts run in the analysis group.
+    skill_tools = build_skill_tools(
+        packages,
+        settings=settings,
+        auth=auth,
+        workspace=workspace,
+        project_code=project_code,
+    )
+    if grouped:
+        analysis_tools.extend(skill_tools)
+        if not any(tool.name == "run_skill_script" for tool in analysis_tools):
+            _LOGGER.warning(
+                "analysis group is enabled but run_skill_script is unavailable "
+                "(no sandboxed backend); skill scripts cannot run until cocoon is installed"
+            )
+    else:
+        basic_tools.extend(skill_tools)
+
+    groups: list[ToolGroup] = []
+    skills = list(basic_packages)
+    if grouped:
+        groups.append(
+            ToolGroup(
+                name=_ANALYSIS_GROUP,
+                description=_ANALYSIS_GROUP_DESCRIPTION,
+                instructions=_ANALYSIS_GROUP_INSTRUCTIONS,
+                tools=analysis_tools,
+                skills_or_loaders=[package.skill for package in analysis_packages],
+            )
+        )
+    else:
+        basic_tools.extend(analysis_tools)
+        skills.extend(analysis_packages)
+
+    return ToolSurface(
+        basic=basic_tools,
+        groups=groups,
+        skills=[package.skill for package in skills],
+    )
+
+
+def build_tools(
+    settings: Settings,
+    auth: YakAuth | None = None,
+    workspace: Any | None = None,
+    project_code: int | None = None,
+) -> list[FunctionTool]:
+    """Every tool the active profile builds, flattened — kept for tests and
+    non-Agent callers. The grouped profile intentionally omits
+    `run_analysis_script`; the Agent itself uses `build_tool_surface` so
+    optional groups stay gated.
+    """
+    return build_tool_surface(settings, auth, workspace, project_code).all_tools()
+
+
+def _operation_tool(op: dict[str, Any], auth: YakAuth, project_code: int) -> FunctionTool:
+    readonly = is_read_only(op)
+
+    async def async_runner(_op: dict[str, Any] = op, **kwargs: Any) -> str:
+        # yak_client is synchronous (it is also used inside analysis
+        # scripts); run it off the API event loop so one slow API call
+        # cannot freeze every session.
+        return await asyncio.to_thread(execute, _op, auth, kwargs, project_code)
+
+    return FunctionTool(
+        async_runner,
+        name=op["id"],
+        description=f"[{op.get('domain', '')}] {op['summary']}\n\n{op.get('description', '').strip()}",
+        input_schema=build_schema(op),
+        is_read_only=readonly,
+        is_concurrency_safe=readonly,
+    )
+
+
+def _build_ptc_tool(
+    settings: Settings,
+    auth: YakAuth,
+    workspace: Any | None,
+    project_code: int,
+) -> FunctionTool | None:
     try:
         from yak_agent.ptc import runner as _ptc
 
-        ptc_ready = settings.ptc_enabled and (_ptc.cocoon_available() or settings.ptc_allow_unsafe)
+        if not (settings.ptc_enabled and (_ptc.cocoon_available() or settings.ptc_allow_unsafe)):
+            return None
 
         async def run_analysis_script(code: str, timeout_seconds: int = 60) -> ToolChunk:
             """Write and run a Python analysis script in the sandboxed executor (cocoon: host mounts read-only, process limits, per-run proxy token). The user is asked to confirm each run. Use for log root-cause analysis (download the FULL log via download_task_log, grep the Caused by chain), cross-instance aggregation, or anything too large to fit in context. The SDK functions (list_sync_tasks, get_sync_task, list_sync_instances, get_sync_instance_detail, query_task_log, download_task_log, preview_sync_task, get_sync_overview) return parsed dicts; writes are disabled inside scripts. Print conclusions — only stdout returns to you, stdout is truncated at 16 KB (the full output is offloaded to the workspace when that happens). Files you write in the current directory persist across turns.
@@ -125,15 +253,7 @@ def build_tools(
                 },
             )
 
-        if ptc_ready:
-            tools.append(
-                FunctionTool(
-                    run_analysis_script,
-                    is_read_only=False,
-                    is_concurrency_safe=False,
-                )
-            )
+        return FunctionTool(run_analysis_script, is_read_only=False, is_concurrency_safe=False)
     except Exception as ex:  # noqa: BLE001 - PTC is an enhancement; absence keeps form 1
         _LOGGER.warning("PTC tool registration skipped: %s", ex)
-
-    return tools
+        return None

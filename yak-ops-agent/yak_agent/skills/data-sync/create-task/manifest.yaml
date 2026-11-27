@@ -1,0 +1,23 @@
+name: data-sync-create-task
+display_name: 新建数据同步任务
+version: 1.0.0
+group: basic
+triggers:
+  - 新建任务
+  - 创建任务
+  - 复制任务
+  - 照着建一个
+required_tools:
+  - list_sync_tasks
+  - get_sync_task
+  - preview_sync_task
+  - create_sync_task
+  - publish_sync_task
+  - list_data_sources
+  - get_data_source
+  - list_data_source_tables
+  - list_data_source_columns
+outputs:
+  - taskCode
+  - preview
+  - nextStep
