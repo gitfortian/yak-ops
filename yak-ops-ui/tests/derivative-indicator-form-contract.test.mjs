@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const root = dirname(fileURLToPath(import.meta.url));
-const read = (path) => readFileSync(join(root, path), "utf8");
+const read = (path) => readFileSync(join(root, path), "utf8").replace(/\r\n/g, "\n");
 const form = read("../apps/web/app/data-modeling/indicators/derivative-indicator/form/derivative-indicator-editor-fields.tsx");
 
 test("derived-indicator warehouse layer select renders Chinese labels for enum values", () => {

@@ -77,9 +77,9 @@ test("Node execution resources use selectable worker groups and compatible envir
 
 test("Resource limits use the shared slider layout without narrowing numeric values", () => {
   for (const settings of [commonSettings, javaSettings]) {
-    assert.match(settings, /label="CPU 配额"[\s\S]*?sliderMax={1000}[\s\S]*?unit="%"/);
-    assert.match(settings, /label="最大内存"[\s\S]*?sliderMax={65536}[\s\S]*?unit="MB"/);
-    assert.match(settings, /max={2147483647}/);
+    assert.match(settings, /label="CPU 配额"[\s\S]*?sliderMax=\{1000\}[\s\S]*?unit="%"/);
+    assert.match(settings, /label="最大内存"[\s\S]*?sliderMax=\{65536\}[\s\S]*?unit="MB"/);
+    assert.match(settings, /max=\{2147483647\}/);
     assert.doesNotMatch(settings, /<Input[^>]*settings\.cpuQuota|<Input[^>]*settings\.memoryMax/);
   }
 

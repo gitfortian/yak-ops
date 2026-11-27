@@ -15,7 +15,7 @@
 | 上游仓库 | https://github.com/weifuwan/yak-ops |
 | 上游分支 | `upstream/main` |
 | 商业分支 | `commercial/1.4.0` |
-| 基线提交 | `5f13584ced`（2026-11-25） |
+| 基线提交 | `d8b42787b9`（2026-11-27） |
 | 产品版本 | 1.4.0 |
 | 目标产品显示名 | **Data Ops**（内部标识仍为 yak-ops） |
 
@@ -34,6 +34,7 @@
 | UC-0001 | 2026-11-25 | 治理 | 新增本追踪文档 | 记录商业版与上游差异 | `UPSTREAM-CHANGES.md` | 本分支 | 商业版保留 | 首个条目 |
 | UC-0002 | 2026-11-25 | UI / 品牌 | 产品显示名 `Yak Ops` → `Data Ops`（标题、界面文案、README） | 商业品牌统一 | `yak-ops-ui/apps/web/index.html`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx`、`app/login/LoginPanel.tsx`、`app/data-agent/**`、`app/management/tokens/page.tsx`、`README.md` | 本分支 | 商业版保留 | Agent 身份改名随 #1907 的 `AGENT.md` |
 | UC-0003 | 2026-11-25 | UI / 品牌 | 联通数科专属 logo、favicon、apple-touch-icon | 替换自有品牌资产 | `yak-ops-ui/apps/web/public/brand/**`、`public/favicon.ico`、`public/apple-touch-icon.png`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx` | 本分支 | 商业版保留 | 位图源（无 SVG）；顶栏用单 logo 反白版，横版留给文档/登录 |
+| UC-0004 | 2026-11-27 | 测试 / UI | 修正 shell 任务编辑器契约测试把 `{1000}` 等当成正则量词，以及派生指标测试的 CRLF 归一化 | 使本地（Windows / Node 24）与上游 CI 结果一致；上游 UI CI 在 `53c6ce4b2c` 已红 | `yak-ops-ui/tests/shell-task-editor-contract.test.mjs`、`yak-ops-ui/tests/derivative-indicator-form-contract.test.mjs` | 本分支 | 待提交上游 | 仅测试代码，无生产逻辑变更 |
 
 上游状态取值：
 
@@ -46,14 +47,16 @@
 
 | 来源 | 内容 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| PR #1906 | Agent 会话上下文容量与缓存命中率接口 | open | 合并后再判断是否进入商业分支 |
-| PR #1907 | 平台提示词包、技能分层、`data-sync-create` | open | 包含 `AGENT.md` 的 Data Ops 身份；合并后商业分支的 Agent 身份才生效 |
+| PR #1906 | Agent 会话上下文容量与缓存命中率接口 | 已合并上游 | 2026-11-27 随 `upstream/main` 同步进入商业分支 |
+| PR #1907 | 平台提示词包、技能分层、`data-sync-create` | 已合并上游 | 同上；`AGENT.md` 的 Data Ops 身份已生效 |
+| PR #1909 | Agent 记忆常驻 Profile（称呼 / 偏好） | 已合并上游 | 同上 |
 
 ## 上游同步记录
 
 | 日期 | 上游提交 | 操作 | 冲突/处理 | 执行人 |
 | --- | --- | --- | --- | --- |
 | 2026-11-25 | `5f13584ced` | 创建商业分支基线 | 无 | — |
+| 2026-11-27 | `d8b42787b9` | 合并 `upstream/main`（486 commits，含 #1906 / #1907 / #1909） | 无冲突；品牌差异 21 个文件保留 | — |
 
 ## 维护规则
 
