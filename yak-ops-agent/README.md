@@ -49,6 +49,13 @@ prompts/
 - **脚本只在沙箱内跑**：`run_skill_script` 从包内 `scripts/` 读源码，在 cocoon 沙箱执行，脚本经只读 SDK 调 API，**只有 stdout 结论回上下文**；审计记录脚本名、SHA-256、参数和退出码。分组 profile 不注册 `run_analysis_script`，现场写代码不能绕过评审过的脚本。
 - **回退**：`YAK_AGENT_ANALYSIS_GROUP=false` 恢复平铺工具面（`run_analysis_script` 仍由 `YAK_AGENT_PTC_ENABLED` 单独控制）。
 
+### 工具 profile 与域声明
+
+- **工具分层**：`operations.yaml` / `agent-allowlist.yaml` 的 `surface` 标注层级——`platform`（跨域原语，所有 profile 常开）、`domain`（本域读写）、`inventory`（盘点只读投影）。启动期校验两处 metadata 一致，不一致直接 422。
+- **profile 决定可见工具**：`data-sync`（默认）= platform + 本域 domain + 本域 inventory，行为与之前一致；`planning` = platform + 所有域 inventory，没有写工具、没有 analysis 组，技能只加载 `required_tools` 全部可见的那些。
+- **域声明**：`skills/<domain>/domain.yaml` 声明 prompt 片段、场景技能、工具域和 inventory 清单；校验场景 `SKILL.md`、prompt 文件、inventory 工具的 surface 与 allowlist。没有 `domain.yaml` 时按旧行为加载。
+- **选择 profile**：`YAK_AGENT_PROFILE=data-sync|planning|<domain>`。页面上下文按会话切换 profile 是后续项。
+
 ### 长期记忆
 
 - **常驻 profile**：`memory/<owner>/profile.json`（用户级，跨工作区生效）与 `memory/<owner>/w-<workspace>/profile.json`（工作区级，覆盖同名字段）。用户说「记住 / 你叫 X / 以后都…」时立即写入用户级，并随 system prompt 注入；预算 `YAK_AGENT_PROFILE_BUDGET_TOKENS`（默认 300，`0` 关闭读写）。

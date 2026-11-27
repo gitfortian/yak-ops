@@ -56,8 +56,16 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_duplicate_operation_id_fails(self) -> None:
         with (
-            patch.object(validation, "load_operations", return_value=[{"id": "a"}] * 2),
-            patch.object(validation, "load_allowlist", return_value={"a"}),
+            patch.object(
+                validation,
+                "load_operations",
+                return_value=[{"id": "a", "domain": "d", "surface": "domain"}] * 2,
+            ),
+            patch.object(
+                validation,
+                "load_allowlist_entries",
+                return_value={"a": {"tool": "a", "domain": "d", "surface": "domain"}},
+            ),
         ):
             with self.assertRaises(ToolConfigurationError) as ctx:
                 validate_registry()
@@ -65,8 +73,19 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_unknown_allowlist_entry_fails(self) -> None:
         with (
-            patch.object(validation, "load_operations", return_value=[{"id": "a"}]),
-            patch.object(validation, "load_allowlist", return_value={"a", "unknown"}),
+            patch.object(
+                validation,
+                "load_operations",
+                return_value=[{"id": "a", "domain": "d", "surface": "domain"}],
+            ),
+            patch.object(
+                validation,
+                "load_allowlist_entries",
+                return_value={
+                    "a": {"tool": "a", "domain": "d", "surface": "domain"},
+                    "unknown": {"tool": "unknown", "domain": "d", "surface": "domain"},
+                },
+            ),
         ):
             with self.assertRaises(ToolConfigurationError) as ctx:
                 validate_registry()
@@ -74,15 +93,34 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_allowlist_only_ptc_name_is_allowed(self) -> None:
         with (
-            patch.object(validation, "load_operations", return_value=[{"id": "a"}]),
-            patch.object(validation, "load_allowlist", return_value={"a", "run_analysis_script"}),
+            patch.object(
+                validation,
+                "load_operations",
+                return_value=[{"id": "a", "domain": "d", "surface": "domain"}],
+            ),
+            patch.object(
+                validation,
+                "load_allowlist_entries",
+                return_value={
+                    "a": {"tool": "a", "domain": "d", "surface": "domain"},
+                    "run_analysis_script": {"tool": "run_analysis_script", "domain": "ptc"},
+                },
+            ),
         ):
             validate_registry()
 
     def test_reserved_operation_name_fails(self) -> None:
         with (
-            patch.object(validation, "load_operations", return_value=[{"id": "Skill"}]),
-            patch.object(validation, "load_allowlist", return_value={"Skill"}),
+            patch.object(
+                validation,
+                "load_operations",
+                return_value=[{"id": "Skill", "domain": "d", "surface": "domain"}],
+            ),
+            patch.object(
+                validation,
+                "load_allowlist_entries",
+                return_value={"Skill": {"tool": "Skill", "domain": "d", "surface": "domain"}},
+            ),
         ):
             with self.assertRaises(ToolConfigurationError):
                 validate_registry()

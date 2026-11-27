@@ -20,8 +20,9 @@ from yak_agent.agent.budget import (
     enforce_context_budget,
     estimate_value_tokens,
 )
-from yak_agent.agent.prompt import compose_system_prompt
+from yak_agent.agent.prompt import compose_system_prompt, select_domain_fragments
 from yak_agent.config import PLATFORM_TIMEZONE, Settings
+from yak_agent.domain_profiles import load_domain_profiles
 from yak_agent.memory.middleware import MEMORY_PROMPT_TOKENS, build_memory_search_tool
 from yak_agent.tools.audit_middleware import ToolAuditMiddleware
 from yak_agent.tools.builder import build_tool_surface
@@ -87,13 +88,20 @@ def build_agent(
         + (1 if surface.groups else 0)
     )
     check_tool_inventory(basic_tools, internal_count=internal_count, settings=settings)
-    profile = memory.profile() if memory is not None else None
-    system_prompt = compose_system_prompt(
+    memory_profile = memory.profile() if memory is not None else None
+    declarations = load_domain_profiles()
+    prompt_domains = select_domain_fragments(
         _active_domains(surface.all_tools()),
+        profile=surface.profile,
+        owned=[declared.name for declared in declarations],
+        prompts={declared.name: declared.prompt for declared in declarations},
+    )
+    system_prompt = compose_system_prompt(
+        prompt_domains,
         prompt_dir=settings.prompt_dir,
         include_ptc=any(tool.name == "run_analysis_script" for tool in surface.all_tools()),
         include_workspace=workspace is not None,
-        profile=profile,
+        profile=memory_profile,
     )
 
     report = check_context_budget(
@@ -114,7 +122,7 @@ def build_agent(
         report.used,
         report.available,
         settings.llm_memory_budget_tokens if memory is not None else 0,
-        len(profile or ""),
+        len(memory_profile or ""),
     )
 
     middlewares: list[Any] = [

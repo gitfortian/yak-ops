@@ -27,6 +27,7 @@ operations:
 
   - id: list_sync_tasks
     domain: data-sync
+    surface: inventory
     risk: readonly
     method: GET
     path: /projects/{project_code}/data-sync/tasks
@@ -42,6 +43,7 @@ operations:
 
   - id: get_sync_task
     domain: data-sync
+    surface: inventory
     risk: readonly
     method: GET
     path: /projects/{project_code}/data-sync/tasks/{task_code}
@@ -55,6 +57,7 @@ operations:
 
   - id: preview_sync_task
     domain: data-sync
+    surface: domain
     risk: readonly
     method: POST
     path: /projects/{project_code}/data-sync/tasks/preview
@@ -70,6 +73,7 @@ operations:
 
   - id: get_sync_overview
     domain: data-sync
+    surface: domain
     risk: readonly
     method: GET
     path: /projects/{project_code}/data-sync/overview
@@ -79,6 +83,7 @@ operations:
 
   - id: list_sync_instances
     domain: data-sync
+    surface: inventory
     risk: readonly
     method: GET
     path: /projects/{project_code}/data-sync/instances
@@ -94,6 +99,7 @@ operations:
 
   - id: get_sync_instance_detail
     domain: data-sync
+    surface: domain
     risk: readonly
     method: GET
     path: /projects/{project_code}/data-sync/instances/{instance_id}
@@ -104,6 +110,7 @@ operations:
 
   - id: query_task_log
     domain: data-sync
+    surface: platform
     risk: readonly
     method: GET
     path: /log/detail
@@ -119,6 +126,7 @@ operations:
 
   - id: download_task_log
     domain: task-log
+    surface: platform
     risk: readonly
     method: GET
     path: /log/download-log
@@ -136,6 +144,7 @@ operations:
 
   - id: list_data_sources
     domain: datasource
+    surface: platform
     risk: readonly
     method: GET
     path: /projects/{project_code}/datasources
@@ -152,6 +161,7 @@ operations:
 
   - id: get_data_source
     domain: datasource
+    surface: platform
     risk: readonly
     method: GET
     path: /projects/{project_code}/datasources/{data_source_id}
@@ -164,6 +174,7 @@ operations:
 
   - id: list_data_source_tables
     domain: datasource
+    surface: platform
     risk: readonly
     method: GET
     path: /projects/{project_code}/datasources/tables
@@ -180,6 +191,7 @@ operations:
 
   - id: list_data_source_columns
     domain: datasource
+    surface: platform
     risk: readonly
     method: GET
     path: /projects/{project_code}/datasources/tableColumns
@@ -196,6 +208,7 @@ operations:
 
   - id: create_sync_task
     domain: data-sync
+    surface: domain
     risk: write
     method: POST
     path: /projects/{project_code}/data-sync/tasks
@@ -214,6 +227,7 @@ operations:
 
   - id: update_sync_task
     domain: data-sync
+    surface: domain
     risk: write
     method: PUT
     path: /projects/{project_code}/data-sync/tasks/{task_code}
@@ -231,6 +245,7 @@ operations:
 
   - id: publish_sync_task
     domain: data-sync
+    surface: domain
     risk: write
     method: POST
     path: /projects/{project_code}/data-sync/tasks/{task_code}/publish
@@ -243,6 +258,7 @@ operations:
 
   - id: unpublish_sync_task
     domain: data-sync
+    surface: domain
     risk: write
     method: POST
     path: /projects/{project_code}/data-sync/tasks/{task_code}/unpublish
@@ -253,6 +269,7 @@ operations:
 
   - id: run_sync_task
     domain: data-sync
+    surface: domain
     risk: write
     method: POST
     path: /projects/{project_code}/executors/start-workflow-instance
@@ -277,6 +294,7 @@ operations:
 
   - id: delete_sync_task
     domain: data-sync
+    surface: domain
     risk: destructive
     method: DELETE
     path: /projects/{project_code}/data-sync/tasks/{task_code}
@@ -287,6 +305,7 @@ operations:
 
   - id: stop_task_instance
     domain: data-sync
+    surface: domain
     risk: destructive
     method: POST
     path: /projects/{project_code}/task-instances/{instance_id}/stop
@@ -297,6 +316,7 @@ operations:
 
   - id: force_success_task_instance
     domain: data-sync
+    surface: domain
     risk: destructive
     method: POST
     path: /projects/{project_code}/task-instances/{instance_id}/force-success

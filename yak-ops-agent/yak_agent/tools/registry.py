@@ -13,6 +13,11 @@ _REGISTRY_PATH = Path(__file__).resolve().parent.parent / "operations.yaml"
 _ALLOWLIST_PATH = Path(__file__).resolve().parent.parent / "agent-allowlist.yaml"
 
 RISK_LEVELS = frozenset({"readonly", "write", "destructive"})
+# Tool layering (docs/commercial/agent-business-integration-plan.md §5.3):
+# platform primitives are cross-domain, domain operations belong to one
+# profile, inventory projections are the minimal read-only subset used by the
+# planning profile.
+SURFACES = frozenset({"platform", "domain", "inventory"})
 
 
 def operation_risk(op: dict[str, Any]) -> str:
@@ -24,6 +29,17 @@ def operation_risk(op: dict[str, Any]) -> str:
             f"expected one of {sorted(RISK_LEVELS)}"
         )
     return risk
+
+
+def operation_surface(op: dict[str, Any]) -> str:
+    """Return the validated tool surface; unknown values fail closed."""
+    surface = op.get("surface")
+    if surface not in SURFACES:
+        raise YakApiError(
+            f"operation {op.get('id')!r} has unsupported surface {surface!r}; "
+            f"expected one of {sorted(SURFACES)}"
+        )
+    return surface
 
 
 def is_read_only(op: dict[str, Any]) -> bool:
@@ -38,16 +54,27 @@ def load_operations() -> list[dict[str, Any]]:
         raise YakApiError(f"operation registry is empty: {_REGISTRY_PATH}")
     for op in operations:
         operation_risk(op)
+        operation_surface(op)
     return operations
 
 
-def load_allowlist() -> set[str]:
-    """Tool ids the reviewed allowlist exposes.
+def load_allowlist_entries() -> dict[str, dict[str, Any]]:
+    """Reviewed allowlist entries keyed by tool name.
 
     Runtime registration is strictly limited to this set — the allowlist is an
-    enforcement boundary, not documentation. This file is the single source of
-    truth.
+    enforcement boundary, not documentation. The entry metadata (domain,
+    surface) must match `operations.yaml`; the startup check enforces it.
     """
     with _ALLOWLIST_PATH.open(encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
-    return {entry["tool"] for entry in data.get("entries", [])}
+    entries: dict[str, dict[str, Any]] = {}
+    for entry in data.get("entries", []):
+        tool = str(entry.get("tool") or "")
+        if tool:
+            entries[tool] = entry
+    return entries
+
+
+def load_allowlist() -> set[str]:
+    """Tool ids the reviewed allowlist exposes."""
+    return set(load_allowlist_entries())

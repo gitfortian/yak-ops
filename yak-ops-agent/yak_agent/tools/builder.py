@@ -28,8 +28,13 @@ from agentscope.skill import Skill
 from agentscope.tool import FunctionTool, ToolChunk, ToolGroup
 
 from yak_agent.config import Settings
+from yak_agent.domain_profiles import (
+    DomainProfileError,
+    load_domain_profiles,
+    validate_domain_profiles,
+)
 from yak_agent.skill_packages import SkillPackageError, load_skill_packages, packages_in_group
-from yak_agent.tools.registry import is_read_only, load_allowlist, load_operations
+from yak_agent.tools.registry import is_read_only, load_allowlist_entries, load_operations
 from yak_agent.tools.runtime import execute
 from yak_agent.tools.schema import build_schema
 from yak_agent.tools.skill_tools import build_skill_tools
@@ -66,10 +71,44 @@ class ToolSurface:
     basic: list[FunctionTool]
     groups: list[ToolGroup]
     skills: list[Skill]
+    profile: str
 
     def all_tools(self) -> list[FunctionTool]:
         """Every built tool, flattened (group visibility is a runtime concern)."""
         return [*self.basic, *(tool for group in self.groups for tool in group.tools)]
+
+
+def _visible(op: dict[str, Any], profile: str, planning: bool) -> bool:
+    """Tool visibility by surface (agent-business-integration-plan §5.3)."""
+    surface = op["surface"]
+    if surface == "platform":
+        return True
+    if surface == "inventory":
+        # The planning profile inventories every domain; a domain profile only
+        # needs its own projection (otherwise listings would be duplicated).
+        return planning or op["domain"] == profile
+    return op["domain"] == profile
+
+
+def _resolve_profile(settings: Settings, profile: str | None) -> str:
+    """Validate the requested profile against the declared domain profiles."""
+    profile = profile or settings.profile
+    try:
+        profiles = load_domain_profiles()
+        validate_domain_profiles(
+            profiles,
+            load_operations(),
+            load_allowlist_entries(),
+            prompt_dir=settings.prompt_dir,
+        )
+    except DomainProfileError as ex:
+        raise ToolConfigurationError(str(ex)) from ex
+    names = {declared.name for declared in profiles}
+    if profile != "planning" and profile not in names:
+        raise ToolConfigurationError(
+            f"unknown agent profile {profile!r}; expected 'planning' or one of {sorted(names)}"
+        )
+    return profile
 
 
 def build_auth(settings: Settings, session_id: str = "") -> YakAuth:
@@ -86,39 +125,49 @@ def build_tool_surface(
     auth: YakAuth | None = None,
     workspace: Any | None = None,
     project_code: int | None = None,
+    profile: str | None = None,
 ) -> ToolSurface:
     """Materialize the registry as basic tools plus optional domain groups.
 
     `project_code` is the workspace the caller is currently in; every REST
     call is scoped to it. `workspace` (a SessionWorkspace) enables the
     persistent PTC working directory and the read/list workspace tools.
+    `profile` selects the tool surface: a declared domain (default from
+    settings) or `planning`, which only exposes platform primitives and every
+    domain's inventory projection.
     """
     if not project_code:
         raise YakApiError("project_code is required; refusing to build tools without a workspace")
     validate_registry()
+    profile = _resolve_profile(settings, profile)
+    planning = profile == "planning"
     auth = auth or build_auth(settings)
 
     try:
         packages = load_skill_packages()
     except SkillPackageError as ex:
         raise ToolConfigurationError(str(ex)) from ex
-    basic_packages = packages_in_group(packages, "basic")
-    analysis_packages = packages_in_group(packages, "analysis")
     # The group is a capability gate, not a skill package: scenario skills stay
-    # in `basic` and tell the model when to activate the heavy tools.
-    grouped = settings.analysis_group_enabled
+    # in `basic` and tell the model when to activate the heavy tools. The
+    # planning profile has no analysis group at all.
+    grouped = settings.analysis_group_enabled and not planning
 
-    allowlisted = load_allowlist()
+    allowlisted = load_allowlist_entries()
     basic_tools: list[FunctionTool] = []
     analysis_tools: list[FunctionTool] = []
     for op in load_operations():
         if op["id"] not in allowlisted:
             continue  # allowlist enforcement: not reviewed, not exposed
+        if not _visible(op, profile, planning):
+            continue
         tool = _operation_tool(op, auth, project_code)
-        if grouped and op["id"] in _ANALYSIS_OPERATION_IDS:
-            analysis_tools.append(tool)
-        else:
-            basic_tools.append(tool)
+        if op["id"] in _ANALYSIS_OPERATION_IDS:
+            if grouped:
+                analysis_tools.append(tool)
+            elif not planning:
+                basic_tools.append(tool)
+            continue
+        basic_tools.append(tool)
     basic_tools.extend(build_time_tools())
 
     # PTC tool: opt-in only (`YAK_AGENT_PTC_ENABLED`). Code execution is never
@@ -126,7 +175,7 @@ def build_tool_surface(
     # action, so every run pauses for HITL confirmation. The grouped profile
     # exposes only skill-shipped recipes (`run_skill_script`), so ad-hoc code
     # cannot bypass the reviewed skill package; the flat profile keeps it.
-    if not grouped:
+    if not grouped and not planning:
         ptc_tool = _build_ptc_tool(settings, auth, workspace, project_code)
         if ptc_tool is not None:
             basic_tools.append(ptc_tool)
@@ -134,15 +183,30 @@ def build_tool_surface(
     if workspace is not None:
         basic_tools.extend(build_workspace_tools(workspace))
 
+    # A planning skill is only loaded when every tool it declares is visible;
+    # this keeps write-oriented scenarios out of the read-only profile.
+    if planning:
+        available = {tool.name for tool in basic_tools} | {"memory_search"}
+        packages = [
+            package
+            for package in packages
+            if all(tool in available for tool in (package.manifest.get("required_tools") or []))
+        ]
+    basic_packages = packages_in_group(packages, "basic")
+    analysis_packages = packages_in_group(packages, "analysis")
+
     # Resource/script tools follow the same gate: the scenario skills are
     # always visible, but their scripts run in the analysis group.
-    skill_tools = build_skill_tools(
-        packages,
-        settings=settings,
-        auth=auth,
-        workspace=workspace,
-        project_code=project_code,
-    )
+    if planning:
+        skill_tools: list[FunctionTool] = []
+    else:
+        skill_tools = build_skill_tools(
+            packages,
+            settings=settings,
+            auth=auth,
+            workspace=workspace,
+            project_code=project_code,
+        )
     if grouped:
         analysis_tools.extend(skill_tools)
         if not any(tool.name == "run_skill_script" for tool in analysis_tools):
@@ -173,6 +237,7 @@ def build_tool_surface(
         basic=basic_tools,
         groups=groups,
         skills=[package.skill for package in skills],
+        profile=profile,
     )
 
 
@@ -181,13 +246,14 @@ def build_tools(
     auth: YakAuth | None = None,
     workspace: Any | None = None,
     project_code: int | None = None,
+    profile: str | None = None,
 ) -> list[FunctionTool]:
     """Every tool the active profile builds, flattened — kept for tests and
     non-Agent callers. The grouped profile intentionally omits
     `run_analysis_script`; the Agent itself uses `build_tool_surface` so
     optional groups stay gated.
     """
-    return build_tool_surface(settings, auth, workspace, project_code).all_tools()
+    return build_tool_surface(settings, auth, workspace, project_code, profile).all_tools()
 
 
 def _operation_tool(op: dict[str, Any], auth: YakAuth, project_code: int) -> FunctionTool:

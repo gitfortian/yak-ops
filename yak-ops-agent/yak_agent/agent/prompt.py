@@ -61,6 +61,32 @@ def compose_system_prompt(
     return "\n\n".join(parts)
 
 
+def select_domain_fragments(
+    domains: Iterable[str],
+    *,
+    profile: str,
+    owned: Iterable[str],
+    prompts: dict[str, str] | None = None,
+) -> list[str]:
+    """Choose prompt fragments for the active profile.
+
+    A declared domain's operational fragment loads only in that domain's own
+    profile; the planning profile replaces it with the planning fragment while
+    keeping cross-domain fragments such as datasource/task-log. `prompts` maps
+    a declared domain to its fragment name when it differs from the domain.
+    """
+    owned = set(owned)
+    prompts = prompts or {}
+    selected = [
+        prompts.get(domain, domain)
+        for domain in domains
+        if domain not in owned or domain == profile
+    ]
+    if profile == "planning":
+        selected = ["planning", *selected]
+    return selected
+
+
 def validate_prompt_bundle(prompt_dir: Path, domains: Iterable[str]) -> None:
     """Fail fast at startup when the configured bundle is incomplete."""
     load_core_prompt(prompt_dir)

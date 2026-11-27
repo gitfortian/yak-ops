@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from yak_agent.agent.budget import tool_schema_tokens
-from yak_agent.tools.registry import load_allowlist, load_operations
+from yak_agent.tools.registry import load_allowlist_entries, load_operations
 from yak_agent.yak_client import YakApiError
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,16 +35,34 @@ def validate_registry() -> None:
     """Validate the static operation registry and reviewed allowlist."""
     try:
         operations = load_operations()
-        allowlist = load_allowlist()
+        entries = load_allowlist_entries()
     except YakApiError as ex:
         # Registry loading itself validates risk levels; surface those as the
         # same tool-configuration contract (422) instead of a bare 500.
         raise ToolConfigurationError(str(ex)) from ex
+    allowlist = set(entries)
     ids = [str(op.get("id", "")) for op in operations]
     missing = [identifier for identifier in ids if not identifier]
     duplicates = sorted({identifier for identifier in ids if ids.count(identifier) > 1})
     unknown = sorted(allowlist - set(ids) - ALLOWLIST_ONLY_NAMES)
     reserved = sorted(set(ids) & RESERVED_TOOL_NAMES)
+    registry = {str(op.get("id", "")): op for op in operations}
+    missing_meta = []
+    mismatched = []
+    for tool, entry in entries.items():
+        op = registry.get(tool)
+        if op is None:
+            continue  # allowlist-only tools are handled by `unknown`
+        domain = entry.get("domain")
+        surface = entry.get("surface")
+        if not domain or not surface:
+            missing_meta.append(tool)
+            continue
+        if domain != op.get("domain") or surface != op.get("surface"):
+            mismatched.append(
+                f"{tool}: registry={op.get('domain')}/{op.get('surface')} "
+                f"allowlist={domain}/{surface}"
+            )
     problems = []
     if missing:
         problems.append("operations without an id")
@@ -54,6 +72,12 @@ def validate_registry() -> None:
         problems.append(f"allowlist entries without a tool: {', '.join(unknown)}")
     if reserved:
         problems.append(f"operations use reserved tool names: {', '.join(reserved)}")
+    if missing_meta:
+        problems.append(
+            "allowlist entries missing domain/surface: " + ", ".join(sorted(missing_meta))
+        )
+    if mismatched:
+        problems.append("allowlist/registry metadata mismatch: " + "; ".join(sorted(mismatched)))
     if problems:
         raise ToolConfigurationError("; ".join(problems))
 

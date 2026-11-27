@@ -155,6 +155,12 @@ class SettingsLoadTests(unittest.TestCase):
         self.assertTrue(settings.memory_enabled)
         self.assertEqual(settings.memory_top_k, 5)
         self.assertEqual(settings.memory_dir.name, "memory")
+        self.assertEqual(settings.profile, "data-sync")
+
+    def test_profile_env_override(self) -> None:
+        settings = self._load(YAK_AGENT_PROFILE="planning")
+
+        self.assertEqual(settings.profile, "planning")
 
     def test_context_and_confirmation_env_overrides(self) -> None:
         settings = self._load(

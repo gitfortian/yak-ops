@@ -59,6 +59,10 @@ class Settings:
     # System prompt bundle: AGENT.md + domains/*.md + sections/*.md. A
     # deployment can point this at its own identity/rules without code changes.
     prompt_dir: Path = _PACKAGE_DIR / "prompts"
+    # Active tool profile: a declared domain (`skills/<domain>/domain.yaml`)
+    # or `planning`, which exposes only platform primitives and every domain's
+    # inventory projection. Defaults to the legacy single-domain behaviour.
+    profile: str = "data-sync"
     # How long a HITL confirmation may stay pending. On timeout every pending
     # call is denied, audited and the turn continues instead of hanging.
     confirm_timeout_seconds: int = 600
@@ -146,6 +150,7 @@ class Settings:
             prompt_dir=Path(
                 get("YAK_AGENT_PROMPT_DIR", str(_PACKAGE_DIR / "prompts"))
             ).expanduser(),
+            profile=get("YAK_AGENT_PROFILE", "data-sync").strip() or "data-sync",
             confirm_timeout_seconds=int(get("YAK_AGENT_CONFIRM_TIMEOUT_SECONDS", "600")),
             history_max_messages=int(get("YAK_AGENT_HISTORY_MAX_MESSAGES", "200")),
             history_tool_chars=int(get("YAK_AGENT_HISTORY_TOOL_CHARS", "2000")),
