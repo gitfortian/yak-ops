@@ -15,7 +15,7 @@
 | 上游仓库 | https://github.com/weifuwan/yak-ops |
 | 上游分支 | `upstream/main` |
 | 商业分支 | `commercial/1.4.0` |
-| 基线提交 | `d8b42787b9`（2026-11-27） |
+| 基线提交 | `c62348866b`（2026-11-27） |
 | 产品版本 | 1.4.0 |
 | 目标产品显示名 | **Data Ops**（内部标识仍为 yak-ops） |
 
@@ -34,14 +34,15 @@
 | UC-0001 | 2026-11-25 | 治理 | 新增本追踪文档 | 记录商业版与上游差异 | `UPSTREAM-CHANGES.md` | 本分支 | 商业版保留 | 首个条目 |
 | UC-0002 | 2026-11-25 | UI / 品牌 | 产品显示名 `Yak Ops` → `Data Ops`（标题、界面文案、README） | 商业品牌统一 | `yak-ops-ui/apps/web/index.html`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx`、`app/login/LoginPanel.tsx`、`app/data-agent/**`、`app/management/tokens/page.tsx`、`README.md` | 本分支 | 商业版保留 | Agent 身份改名随 #1907 的 `AGENT.md` |
 | UC-0003 | 2026-11-25 | UI / 品牌 | 联通数科专属 logo、favicon、apple-touch-icon | 替换自有品牌资产 | `yak-ops-ui/apps/web/public/brand/**`、`public/favicon.ico`、`public/apple-touch-icon.png`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx` | 本分支 | 商业版保留 | 位图源（无 SVG）；顶栏用单 logo 反白版，横版留给文档/登录 |
-| UC-0004 | 2026-11-27 | 测试 / UI | 修正 shell 任务编辑器契约测试把 `{1000}` 等当成正则量词，以及派生指标测试的 CRLF 归一化 | 使本地（Windows / Node 24）与上游 CI 结果一致；上游 UI CI 在 `53c6ce4b2c` 已红 | `yak-ops-ui/tests/shell-task-editor-contract.test.mjs`、`yak-ops-ui/tests/derivative-indicator-form-contract.test.mjs` | 本分支 | 待提交上游 | 仅测试代码，无生产逻辑变更 |
+| UC-0004 | 2026-11-27 | 测试 / UI | 修正 shell 任务编辑器契约测试把 `{1000}` 等当成正则量词，以及派生指标测试的 CRLF 归一化 | 使本地（Windows / Node 24）与上游 CI 结果一致；上游 UI CI 在 `53c6ce4b2c` 已红 | `yak-ops-ui/tests/shell-task-editor-contract.test.mjs`、`yak-ops-ui/tests/derivative-indicator-form-contract.test.mjs` | 本分支 | 已失效 | 上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，同步后改动不再存在 |
 
 上游状态取值：
 
 - `商业版保留`：只服务商业版，不计划回馈；
 - `待提交上游`：通用改进，后续抽 PR；
 - `已提交上游`：已开 PR，等待合并；
-- `已合并上游`：上游已包含，下次同步时删除商业版对应实现。
+- `已合并上游`：上游已包含，下次同步时删除商业版对应实现；
+- `已失效`：上游已删除对应代码，商业版改动不再存在。
 
 ## 尚未合入商业分支的候选
 
@@ -57,6 +58,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-11-25 | `5f13584ced` | 创建商业分支基线 | 无 | — |
 | 2026-11-27 | `d8b42787b9` | 合并 `upstream/main`（486 commits，含 #1906 / #1907 / #1909） | 无冲突；品牌差异 21 个文件保留 | — |
+| 2026-11-27 | `c62348866b` | 合并 `upstream/main`（273 commits） | 3 个 UI 测试文件 modify/delete 冲突：上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，接受上游删除（UC-0004 随之失效） | — |
 
 ## 维护规则
 
