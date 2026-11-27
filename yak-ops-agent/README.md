@@ -1,25 +1,53 @@
 # yak-ops-agent（AgentScope Python harness）
 
-数据同步页面的完整功能 agent（查询 + 创建/修改/发布/下线/删除 + 实例停止/强制成功），基于 AgentScope 构建。
+Data Ops 平台级智能助手（当前已接入数据同步任务/实例/日志与数据源目录；能力随工具领域扩展），基于 AgentScope 构建。
 平台侧契约与安全边界见 `yak-ops-openapi/`（契约基线与 agent 白名单）。
 
 ## 定位
 
+- 身份：`yak_agent/prompts/AGENT.md` 定义平台级助手身份与全局规则；具体能力由本次会话已接入的工具领域决定，未接入的模块不承诺操作；
 - 消费方形态：外部 agent 进程（Python），通过 yak-ops REST API 接入；
 - 编排：AgentScope `Agent`（ReAct 循环）开箱即用；本仓库零自定义框架代码；
 - 安全模型：读工具自动执行（只读快路径）；写工具一律走 **HITL 人工确认**（`RequireUserConfirmEvent`），非交互模式默认拒绝写操作；
 - PTC 对齐：`ContextConfig.tool_result_limit` 与客户端 16KB 截断保证中间结果不撑爆上下文。
 
+## 系统提示词（文件化，不写死在代码里）
+
+`yak_agent/prompts/` 按角色拆分，`build_agent` 按当前注册的工具领域自动组合：
+
+```
+prompts/
+├── AGENT.md               # 平台身份 + 全局工作规范 + 能力边界
+├── domains/
+│   ├── data-sync.md       # 数据同步领域规则（创建/发布/实例/日志）
+│   └── datasource.md      # 数据源目录规则
+└── sections/
+    ├── ptc.md             # 分析脚本（启用 PTC 时注入）
+    └── workspace.md       # 工作区回读（有会话工作区时注入）
+```
+
+- 新增工具领域 = 在 `operations.yaml` 加 `domain` + 新增 `prompts/domains/<domain>.md`，无需改 Python 代码；
+- 缺文件启动即失败（`main()` 会校验），部署可用 `YAK_AGENT_PROMPT_DIR` 指向自定义身份/规则目录；
+- AgentScope 2.0 本身只接收 `system_prompt` 字符串（另有 `on_system_prompt` middleware），没有内置 agent.md 约定，因此这里用「文件 + 组合」的方式实现。
+
 ## 内置能力
 
 | 能力 | 说明 |
 | --- | --- |
-| **Skill（技能）** | `yak_agent/skills/`：`data-sync-troubleshooting` 数据同步排障知识（状态语义、排查步骤、常见根因、耗时口径、高危红线）；`current-time` 服务器时间口径（平台时区 / UTC / 相对窗口换算），配合 `get_current_time` 工具使用，模型按需加载 |
+| **Skill（技能）** | `yak_agent/skills/` 按领域分层：`data-sync/create` 创建/修改任务的参数骨架与校验规则（`data-sync-create`）；`data-sync/troubleshooting` 数据同步排障知识（`data-sync-troubleshooting`）；`platform/current-time` 服务器时间口径（`current-time`，配合 `get_current_time` 工具）。模型按需加载 |
 | **审计留痕** | 每次工具调用落 JSONL（`logs/audit/YYYY-MM-DD.jsonl`，`YAK_AGENT_AUDIT_DIR` 可改）：时间、工具、脱敏参数、成功与否、耗时——`parameters_json` 类参数只记占位符，不落盘数据源凭据 |
 | **短期记忆** | Agent 内部 context：同一会话内后续问题复用已取数据（省 token） |
+| **长期记忆** | ReMe 跨会话记忆（`daily/` + `digest/`）加一条常驻 profile：用户显式设定的称呼/偏好随 system prompt 注入，默认 300 token，「你是谁」类问题首轮即可用，无需先检索。详见下节 |
 | **Middleware** | `CacheAwareReplyBudgetControlMiddleware`：单回复加权 token 预算（只计非缓存输入 + 输出 ×2，`YAK_AGENT_REPLY_TOKEN_BUDGET` 默认 25000），避免长会话把缓存命中的上下文重复计费；超限后收敛不再调工具——长回合的成本/时延护栏；`TracingMiddleware`：OpenTelemetry 全链路追踪，未配置 TracerProvider 时零开销，配置 collector（OTLP）后输出完整 span 树（reply/model_call/tool 层级含 token 计数与 HITL 状态） |
 | **PTC（程序化工具调用）** | `run_analysis_script`：**默认关闭**（`YAK_AGENT_PTC_ENABLED=true` 才注册），开启后每次运行仍需人工确认。模型写 Python 脚本在受限执行器里跑，脚本经生成的只读 `yak_agent_sdk` 调 yak-ops API（含 `download_task_log` 全量日志），**只有结论进上下文**；SDK 不含任何凭据（宿主代理按每次运行的临时 token 注入身份），写操作在 SDK import 时硬禁，静态预检拒绝写符号，超时/输出截断/全量审计 |
 | **会话工作区** | 每会话持久目录（`sessions/{sid}/workspace/`）：脚本产物跨轮存活；stdout 超长时自动 offload 落盘；`read_workspace_file` / `list_workspace_files` 只读工具回读（路径逃逸防护）。执行后端可插拔：本地=cocoon 沙箱（默认）或受限子进程，生产=DockerWorkspace |
+
+### 长期记忆
+
+- **常驻 profile**：`memory/<owner>/profile.json`（用户级，跨工作区生效）与 `memory/<owner>/w-<workspace>/profile.json`（工作区级，覆盖同名字段）。用户说「记住 / 你叫 X / 以后都…」时立即写入用户级，并随 system prompt 注入；预算 `YAK_AGENT_PROFILE_BUDGET_TOKENS`（默认 300，`0` 关闭读写）。
+- **检索记忆**：ReMe 的 `daily/` 与 `digest/`（dream 每天 23:00 合并）；每轮按用户消息注入 hint（`YAK_AGENT_MEMORY_BUDGET_TOKENS`，默认 1500），`memory_search` 负责长尾检索。
+- **存量兼容**：结构化 profile 为空时，用 `digest/personal/*.md` 的 `description` 作为初始化摘要。
+- **删除语义**：`DELETE /agent/memory` 只清当前工作区；`?all=true` 才删除用户级 profile。
 
 ## 工具（数据同步 8 读 + 8 写，数据源目录 4 读）
 
@@ -127,7 +155,8 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 | POST | `/agent/sessions` | 创建会话 → `{sessionId}` |
 | POST | `/agent/sessions/{sid}/messages` | 发消息（body `{message}`）→ **SSE 事件流**；忙时可加 `?queue=true` 排队 |
 | POST | `/agent/sessions/{sid}/confirm` | 确认/拒绝挂起的写操作（body `{approved: bool 或 [bool...]}`） |
-| GET | `/agent/sessions` | 列出**当前用户在当前工作空间**的已持久化会话 |
+| GET | `/agent/sessions` | 列出**当前用户在当前工作空间**的已持久化会话（含 `usage`、`contextTokens`） |
+| GET | `/agent/sessions/{sid}` | 会话状态、`usage` 与 `context` 上下文容量（见下） |
 | GET | `/agent/sessions/{sid}/queue` | 当前排队消息 `items[]`（`queueId`/`position`/`createdAt`/`messagePreview`）与 `max` |
 | DELETE | `/agent/sessions/{sid}/queue/{queueId}` | 取消一条未开始的排队消息（已开始 409，不存在 404） |
 | DELETE | `/agent/sessions/{sid}` | 删除会话（进行中的会话返回 409，需先结束本轮） |
@@ -140,6 +169,32 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 收到 `queue_started` 与后续正常事件；取消则收到 `queue_cancelled`
 （`reason`：`cancelled` / `session_deleted` / `start_failed`）。队列只在
 进程内存中：重启后未开始的消息丢失，前端应提示用户重发。
+
+**上下文容量（`context`）**：`GET /agent/sessions/{sid}` 返回最近一次模型调用的真实上下文占用，
+历史会话返回最后一次落盘的快照：
+
+```json
+{
+  "usedTokens": 356000,
+  "limitTokens": 1000000,
+  "triggerTokens": 700000,
+  "ratio": 0.356,
+  "averageCacheHitRate": 0.985,
+  "compressed": false,
+  "breakdown": [
+    {"key": "messages", "label": "消息", "tokens": 298000, "ratio": 0.837},
+    {"key": "tools", "label": "系统工具", "tokens": 35000, "ratio": 0.099},
+    {"key": "skills", "label": "技能", "tokens": 4300, "ratio": 0.012},
+    {"key": "systemPrompt", "label": "系统提示词", "tokens": 1400, "ratio": 0.004},
+    {"key": "other", "label": "其他", "tokens": 17300, "ratio": 0.048}
+  ]
+}
+```
+
+- `usedTokens` 是**原始**输入 token（含缓存读取），不是计费口径；`usage` 仍是计费口径（缓存读取不计费），两者不要相加。
+- `breakdown` 按组件估算后归一化到 `usedTokens`，合计恒等于 `usedTokens`；`other` 含压缩摘要与格式开销。
+- `averageCacheHitRate` = 累计 `cacheInputTokens / inputTokens`；`limitTokens` 取 `LLM_CONTEXT_SIZE`，`triggerTokens` 为 70% 压缩阈值。
+- `GET /agent/sessions` 列表额外返回 `contextTokens`，便于会话列表展示。
 
 **鉴权两层**：
 
@@ -158,7 +213,7 @@ SSE 事件类型：
 | `tool_call_delta` | 工具入参 JSON 片段（`delta`） |
 | `tool_result_delta` | 工具结果文本片段（`delta`） |
 | `tool_result` | 工具调用结束（`state`：success/error/denied/interrupted） |
-| `usage` | 单次模型调用 token 用量（含 cache 计数） |
+| `usage` | 单次模型调用 token 用量（含 cache 计数；`contextTokens` 为本次调用的真实上下文大小） |
 | `reply_end` | 一轮回复结束（`finishedReason`：completed/interrupted/exceed_max_iters/error，含 `error`） |
 | `confirm_required` | 写操作待确认，含 `toolCalls[]` |
 | `queue_waiting` | 消息已排队（`queueId`/`position`/`messagePreview`，每 15s 心跳；仅 `?queue=true` 请求，不参与断线重放） |

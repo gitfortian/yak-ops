@@ -68,7 +68,6 @@ export function DataAgentConversationList({
   const [renameTitle, setRenameTitle] = useState("");
   const [dialogPending, setDialogPending] = useState(false);
   const [dialogError, setDialogError] = useState("");
-
   const groups = useMemo<ConversationGroup[]>(() => {
     const definitions: ConversationGroup[] = [
       { id: "today", label: "Today", conversations: [] },
@@ -168,7 +167,10 @@ export function DataAgentConversationList({
                     const active = conversation.id === activeConversationId;
                     const menuOpen = openMenuId === conversation.id;
                     return (
-                      <div key={conversation.id} className="group relative">
+                      <div
+                        key={conversation.id}
+                        className="group relative"
+                      >
                         <button
                           type="button"
                           title={conversation.title}
@@ -182,7 +184,7 @@ export function DataAgentConversationList({
                             " disabled:cursor-not-allowed disabled:opacity-50"
                           }
                           onClick={() => {
-                            setOpenMenuId(null);
+                                                    setOpenMenuId(null);
                             onSelectConversation(conversation.id);
                           }}
                         >
@@ -194,7 +196,9 @@ export function DataAgentConversationList({
 
                         <DropdownMenu
                           open={menuOpen}
-                          onOpenChange={(open) => setOpenMenuId(open ? conversation.id : null)}
+                          onOpenChange={(open) => {
+                            setOpenMenuId(open ? conversation.id : null);
+                          }}
                         >
                           <DropdownMenuTrigger
                             type="button"

@@ -2,6 +2,7 @@ package io.yak.ops.modeling.application.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,9 +28,16 @@ import io.yak.ops.dao.repository.modeling.DimensionTableFieldDao;
 import io.yak.ops.dao.repository.modeling.VersionManagementDao;
 import io.yak.ops.modeling.api.dto.dimension.DimensionDorisPublishDTO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionDorisPublishVO;
-import io.yak.ops.modeling.ddl.doris.DorisDataSourceAdapter;
-import io.yak.ops.modeling.ddl.doris.DorisDataSourceContext;
-import io.yak.ops.modeling.ddl.doris.DorisDdlEngine;
+import io.yak.ops.modeling.ddl.api.DdlEngine;
+import io.yak.ops.modeling.ddl.api.DdlSessionFactory;
+import io.yak.ops.modeling.ddl.session.DdlConnectionInfo;
+import io.yak.ops.modeling.ddl.session.DdlSession;
+import io.yak.ops.modeling.ddl.model.DdlRequest;
+import io.yak.ops.modeling.ddl.model.DdlFieldTypeOption;
+import io.yak.ops.modeling.ddl.doris.model.DorisOptions;
+import io.yak.ops.modeling.ddl.doris.model.DorisTableModel;
+
+import io.yak.ops.modeling.ddl.doris.SchemaVerificationException;
 import io.yak.ops.modeling.ddl.model.DdlPlan;
 import io.yak.ops.spi.enums.DbType;
 import java.sql.Connection;
@@ -53,8 +61,8 @@ class DimensionDorisServiceImplTest {
     @Mock private DimensionTableFieldDao dimensionTableFieldDao;
     @Mock private DimensionDorisPublishDao dimensionDorisPublishDao;
     @Mock private VersionManagementDao versionManagementDao;
-    @Mock private DorisDdlEngine ddlEngine;
-    @Mock private DorisDataSourceAdapter dataSourceAdapter;
+    @Mock private DdlEngine ddlEngine;
+    @Mock private DdlSessionFactory sessionFactory;
     @Mock private DimensionDorisPublishRecordService publishRecordService;
     @Mock private Connection connection;
     @Mock private DataSourceCatalog catalog;
@@ -68,9 +76,9 @@ class DimensionDorisServiceImplTest {
         when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.singletonList(
                 field("customer_id", DimensionDataTypeEnum.BIGINT)));
         when(dimensionDorisPublishDao.queryList(any())).thenReturn(Collections.emptyList());
-        when(dataSourceAdapter.open(any(DataSource.class)))
-                .thenReturn(new DorisDataSourceContext(connection, catalog, "warehouse"));
-        when(ddlEngine.plan(any(Connection.class), any(DataSourceCatalog.class), any()))
+        when(sessionFactory.open(any(DdlConnectionInfo.class)))
+                .thenReturn(new DdlSession("DORIS", connection, catalog, "warehouse"));
+        when(ddlEngine.plan(any(DdlSession.class), any(DdlRequest.class)))
                 .thenReturn(new DdlPlan("CREATE TABLE ddl", Collections.singletonList("CREATE TABLE ddl"),
                         false, Collections.singletonList("customer_id")));
 
@@ -120,7 +128,7 @@ class DimensionDorisServiceImplTest {
                 () -> service.publish("table-id", dto, dorisDatasource(), "tester"));
 
         assertTrue(error.getMessage().contains("删除重建需要二次确认"));
-        verify(dataSourceAdapter, never()).open(any(DataSource.class));
+        verify(sessionFactory, never()).open(any(DdlConnectionInfo.class));
     }
 
     @Test
@@ -130,9 +138,9 @@ class DimensionDorisServiceImplTest {
                 field("customer_id", DimensionDataTypeEnum.BIGINT)));
         when(versionManagementDao.queryList(any())).thenReturn(Collections.emptyList());
         when(dimensionDorisPublishDao.queryList(any())).thenReturn(Collections.emptyList());
-        when(dataSourceAdapter.open(any(DataSource.class)))
-                .thenReturn(new DorisDataSourceContext(connection, catalog, "warehouse"));
-        when(ddlEngine.plan(any(Connection.class), any(DataSourceCatalog.class), any()))
+        when(sessionFactory.open(any(DdlConnectionInfo.class)))
+                .thenReturn(new DdlSession("DORIS", connection, catalog, "warehouse"));
+        when(ddlEngine.plan(any(DdlSession.class), any(DdlRequest.class)))
                 .thenReturn(new DdlPlan(
                         "CREATE TABLE ddl", Collections.singletonList("CREATE TABLE ddl"),
                         false, Collections.singletonList("customer_id")));
@@ -145,6 +153,9 @@ class DimensionDorisServiceImplTest {
                     return record;
                 });
         when(dimensionDorisPublishDao.queryById(anyString())).thenReturn(null);
+        when(ddlEngine.execute(
+                any(DdlSession.class), any(DdlRequest.class), any(DdlPlan.class), anyString()))
+                .thenReturn("CREATE TABLE `warehouse`.`dwd_order_detail` (...)");
 
         DimensionDorisPublishVO published =
                 service.publish("table-id", request(), dorisDatasource(), "tester");
@@ -154,16 +165,160 @@ class DimensionDorisServiceImplTest {
         assertEquals(DorisPublishModeEnum.INCREMENTAL, published.getPublishMode());
         verify(publishRecordService).createRunning(
                 eq("table-id"), any(DimensionDorisPublishPO.class), any());
+        verify(publishRecordService).updatePhysicalSchema(
+                anyString(), eq("CREATE TABLE `warehouse`.`dwd_order_detail` (...)"), eq("tester"));
         verify(publishRecordService).updateStatus(
                 anyString(), eq(DorisPublishStatusEnum.SUCCESS), eq(null), any(), any(), any(), eq("tester"));
         verify(ddlEngine).execute(
-                any(Connection.class), any(DataSourceCatalog.class), any(), any(DdlPlan.class), anyString());
+                any(DdlSession.class), any(DdlRequest.class), any(DdlPlan.class), anyString());
+    }
+
+    @Test
+    void shouldPersistVerificationFailureSeparatelyAndKeepObservedPhysicalSchema() throws Exception {
+        when(dimensionTableDao.queryById("table-id")).thenReturn(table());
+        when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.singletonList(
+                field("customer_id", DimensionDataTypeEnum.BIGINT)));
+        when(versionManagementDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(dimensionDorisPublishDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(sessionFactory.open(any(DdlConnectionInfo.class)))
+                .thenReturn(new DdlSession("DORIS", connection, catalog, "warehouse"));
+        when(ddlEngine.plan(any(DdlSession.class), any(DdlRequest.class)))
+                .thenReturn(new DdlPlan(
+                        "CREATE TABLE ddl", Collections.singletonList("CREATE TABLE ddl"),
+                        false, Collections.singletonList("customer_id")));
+        when(publishRecordService.createRunning(
+                eq("table-id"), any(DimensionDorisPublishPO.class), any()))
+                .thenAnswer(invocation -> {
+                    DimensionDorisPublishPO record = (DimensionDorisPublishPO) invocation.getArguments()[1];
+                    record.setStatus(DorisPublishStatusEnum.RUNNING);
+                    record.setStartedAt((java.util.Date) invocation.getArguments()[2]);
+                    return record;
+                });
+        when(dimensionDorisPublishDao.queryById(anyString())).thenReturn(null);
+        when(ddlEngine.execute(
+                any(DdlSession.class), any(DdlRequest.class), any(DdlPlan.class), anyString()))
+                .thenThrow(new SchemaVerificationException(
+                        "Doris DDL 已执行，但物理结构校验未通过：字段类型不一致",
+                        "CREATE TABLE warehouse.dwd_order_detail (...)"));
+
+        DimensionDorisPublishVO published =
+                service.publish("table-id", request(), dorisDatasource(), "tester");
+
+        assertEquals(DorisPublishStatusEnum.VERIFY_FAILED, published.getStatus());
+        assertEquals("CREATE TABLE warehouse.dwd_order_detail (...)", published.getPhysicalSchema());
+        verify(publishRecordService).updatePhysicalSchema(
+                anyString(),
+                eq("CREATE TABLE warehouse.dwd_order_detail (...)"),
+                eq("tester"));
+        verify(publishRecordService).updateStatus(
+                anyString(),
+                eq(DorisPublishStatusEnum.VERIFY_FAILED),
+                anyString(),
+                any(),
+                any(),
+                any(),
+                eq("tester"));
+    }
+
+    @Test
+    void shouldNotLoadHistoricalBaselineForDropRecreatePreview() throws Exception {
+        DimensionDorisPublishDTO dto = request();
+        dto.setPublishMode(DorisPublishModeEnum.DROP_RECREATE);
+        when(dimensionTableDao.queryById("table-id")).thenReturn(table());
+        when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.singletonList(
+                field("customer_id", DimensionDataTypeEnum.BIGINT)));
+        when(sessionFactory.open(any(DdlConnectionInfo.class)))
+                .thenReturn(new DdlSession("DORIS", connection, catalog, "warehouse"));
+        when(ddlEngine.plan(any(DdlSession.class), any(DdlRequest.class)))
+                .thenAnswer(invocation -> {
+                    DdlRequest ddlRequest = (DdlRequest) invocation.getArguments()[1];
+                    DorisOptions options = ddlRequest.getOptions(DorisOptions.class);
+                    assertNull(options.getPreviousTableModel());
+                    assertTrue(options.getPreviousKeyFields().isEmpty());
+                    assertNull(options.getPreviousPhysicalSchema());
+                    return new DdlPlan(
+                            "DROP TABLE IF EXISTS ...; CREATE TABLE ...",
+                            Arrays.asList("DROP TABLE IF EXISTS ...", "CREATE TABLE ..."),
+                            false,
+                            Collections.singletonList("customer_id"));
+                });
+
+        service.preview("table-id", dto, dorisDatasource());
+
+        verify(dimensionDorisPublishDao, never()).queryList(any());
+    }
+
+    @Test
+    void shouldRequireExplicitConfirmationBeforeDroppingPhysicalColumns() throws Exception {
+        when(dimensionTableDao.queryById("table-id")).thenReturn(table());
+        when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.singletonList(
+                field("customer_id", DimensionDataTypeEnum.BIGINT)));
+        when(versionManagementDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(dimensionDorisPublishDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(sessionFactory.open(any(DdlConnectionInfo.class)))
+                .thenReturn(new DdlSession("DORIS", connection, catalog, "warehouse"));
+        when(ddlEngine.plan(any(DdlSession.class), any(DdlRequest.class)))
+                .thenReturn(new DdlPlan(
+                        "ALTER TABLE ... DROP COLUMN `legacy_note`",
+                        Collections.singletonList("ALTER TABLE ... DROP COLUMN `legacy_note`"),
+                        false,
+                        Collections.singletonList("customer_id"),
+                        true,
+                        Collections.<String>emptyList(),
+                        Collections.singletonList("legacy_note"),
+                        true,
+                        false,
+                        "SHOW CREATE TABLE ...",
+                        null));
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.publish("table-id", request(), dorisDatasource(), "tester"));
+
+        assertTrue(error.getMessage().contains("需要二次确认"));
+        verify(publishRecordService, never()).createRunning(
+                eq("table-id"), any(DimensionDorisPublishPO.class), any());
+    }
+
+    @Test
+    void shouldRejectStaleDdlHashForDestructiveColumnConfirmation() throws Exception {
+        DimensionDorisPublishDTO dto = request();
+        dto.setConfirmDropColumns(Boolean.TRUE);
+        dto.setConfirmedDdlHash("stale-preview-hash");
+        when(dimensionTableDao.queryById("table-id")).thenReturn(table());
+        when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.singletonList(
+                field("customer_id", DimensionDataTypeEnum.BIGINT)));
+        when(versionManagementDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(dimensionDorisPublishDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(sessionFactory.open(any(DdlConnectionInfo.class)))
+                .thenReturn(new DdlSession("DORIS", connection, catalog, "warehouse"));
+        when(ddlEngine.plan(any(DdlSession.class), any(DdlRequest.class)))
+                .thenReturn(new DdlPlan(
+                        "ALTER TABLE ... DROP COLUMN `legacy_note`",
+                        Collections.singletonList("ALTER TABLE ... DROP COLUMN `legacy_note`"),
+                        false,
+                        Collections.singletonList("customer_id"),
+                        true,
+                        Collections.<String>emptyList(),
+                        Collections.singletonList("legacy_note"),
+                        true,
+                        false,
+                        "SHOW CREATE TABLE ...",
+                        null));
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.publish("table-id", dto, dorisDatasource(), "tester"));
+
+        assertTrue(error.getMessage().contains("物理表结构已变化"));
+        verify(publishRecordService, never()).createRunning(
+                eq("table-id"), any(DimensionDorisPublishPO.class), any());
     }
 
     @Test
     void shouldExposeDorisFieldTypeOptions() {
-        when(ddlEngine.getFieldTypeOptions()).thenReturn(Arrays.asList(
-                new io.yak.ops.modeling.ddl.model.DorisFieldTypeOption(
+        when(ddlEngine.getFieldTypeOptions("DORIS")).thenReturn(Arrays.asList(
+                new io.yak.ops.modeling.ddl.model.DdlFieldTypeOption(
                         "DECIMAL", "DECIMAL", "DECIMAL", null, 38, 38)));
 
         assertEquals("DECIMAL", service.getFieldTypeOptions().get(0).getCode());

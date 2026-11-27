@@ -15,8 +15,17 @@ const executionActions = readFileSync(
   join(root, "../detail/use-execution-actions.ts"),
   "utf8",
 );
+const detailPage = readFileSync(join(root, "../detail/index.tsx"), "utf8");
+const executionTabs = readFileSync(join(root, "../detail/execution-tabs.tsx"), "utf8");
+const executionDetail = readFileSync(join(root, "../execution/execution-detail.tsx"), "utf8");
+const taskSummary = readFileSync(join(root, "../detail/task-summary.tsx"), "utf8");
+const executionLifecycle = readFileSync(
+  join(root, "../../../service/data-sync/execution.ts"),
+  "utf8",
+);
 const page = readFileSync(join(root, "page.tsx"), "utf8");
 const lifecycle = readFileSync(join(root, "task-lifecycle.tsx"), "utf8");
+const taskTable = readFileSync(join(root, "task-table.tsx"), "utf8");
 const actions = readFileSync(join(root, "use-task-actions.ts"), "utf8");
 const app = readFileSync(join(root, "../../App.tsx"), "utf8");
 const workflow = readFileSync(
@@ -98,4 +107,88 @@ test("detail and run actions evaluate active state after fetching the latest ins
   assert.match(executionActions, /latestInstances\.some\(\(instance\) => isTaskInstanceActive\(instance\.status\)\)/);
   assert.doesNotMatch(detailActiveInstance, /listLatestDataSyncTaskInstances\(\[taskId!\], true/);
   assert.doesNotMatch(executionActions, /listLatestDataSyncTaskInstances\(\[taskId\], true/);
+});
+
+
+test("data-sync detail exposes one task-level stop action and never cancels selected history", () => {
+  assert.match(
+    executionLifecycle,
+    /export const getCancelableDataSyncWorkflowInstanceId/,
+  );
+  assert.match(
+    executionLifecycle,
+    /if \(workflow\) return canStopWorkflow\(workflow\.state\) \? workflow\.id : undefined;/,
+  );
+  assert.match(
+    executionLifecycle,
+    /canCancelTaskInstance\(activeInstance\.status\)/,
+  );
+  assert.match(
+    detailPage,
+    /getCancelableDataSyncWorkflowInstanceId\(workflow, activeInstance\)/,
+  );
+  assert.match(detailPage, /cancelWorkflowInstanceId \? \(/);
+  assert.match(
+    detailPage,
+    /dataSyncInstanceStatusMeta\(activeInstance\.status, realtime\)\.label/,
+  );
+  assert.doesNotMatch(executionTabs, /canCancelTaskInstance|onCancel|canceling|停止/);
+  assert.doesNotMatch(detailPage, /canceling=\{canceling\}|onCancel=/);
+  assert.match(
+    executionActions,
+    /getCancelableDataSyncWorkflowInstanceId\(workflow, activeInstance\)/,
+  );
+  assert.doesNotMatch(executionActions, /selectedInstance/);
+});
+
+
+test("execution progress card removes duplicated task summary and preserves its height", () => {
+  const start = executionDetail.indexOf("function ExecutionProgressCard");
+  const end = executionDetail.indexOf("export function DataSyncExecutionDetailSkeleton", start);
+  const progressCard = executionDetail.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(progressCard, /scopeLabel|modeLabel|taskVersion|dataSyncTriggerText/);
+  assert.match(progressCard, /min-h-28/);
+  assert.match(progressCard, /place-items-center/);
+});
+
+test("switching instances uses a layout-matched skeleton in the execution status tab", () => {
+  const statusPanel = executionTabs.match(
+    /<TabsPanel value="status"[\s\S]*?<\/TabsPanel>/,
+  )?.[0] ?? "";
+  assert.match(executionDetail, /export function DataSyncExecutionDetailSkeleton/);
+  assert.match(executionDetail, /aria-label="加载执行详情"/);
+  assert.ok(executionDetail.includes("min-w-[1180px]"));
+  assert.ok(statusPanel.includes("selectedLoading ? ("));
+  assert.ok(statusPanel.includes("<DataSyncExecutionDetailSkeleton controls={controls} />"));
+  assert.doesNotMatch(statusPanel, /Spinner/);
+});
+
+
+test("task detail sync plan removes datasource prefix and highlights scope without a dot separator", () => {
+  assert.ok(!taskSummary.includes("MySQL ·"));
+  assert.ok(taskSummary.includes("bg-[#344054] px-2 py-0.5 text-xs font-medium text-white"));
+  assert.ok(taskSummary.includes("{scopeLabel}"));
+  assert.ok(taskSummary.includes("<span>{modeLabel}</span>"));
+  assert.ok(!taskSummary.includes("{scopeLabel} ·"));
+});
+
+
+test("task list avoids repeating an identical published version", () => {
+  assert.match(taskTable, /function taskVersionText\(/);
+  assert.match(
+    taskTable,
+    /if \(!publishedVersion\) return `V\$\{definitionVersion\} · 未发布`;/,
+  );
+  assert.match(
+    taskTable,
+    /if \(publishedVersion === definitionVersion\) return `V\$\{definitionVersion\}`;/,
+  );
+  assert.match(taskTable, /最新 V\$\{definitionVersion\} · 已发布 V\$\{publishedVersion\}/);
+  assert.match(taskTable, /\{taskVersionText\(record\)\}/);
+});
+
+test("online status uses the requested green and a 10px status dot", () => {
+  assert.match(lifecycle, /dotClassName: "bg-\[#26A24A\]"/);
+  assert.match(lifecycle, /h-2\.5 w-2\.5 shrink-0 rounded-full/);
 });

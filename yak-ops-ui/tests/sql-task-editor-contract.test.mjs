@@ -14,6 +14,7 @@ const editor = read("../apps/web/app/data-development/task-editor/sql/index.tsx"
 const router = read("../apps/web/app/data-development/task-editor/task-editor.tsx");
 const workflowStore = read("../apps/web/app/data-development/workflow-editor/store/workflow-store.tsx");
 const codeEditor = read("../apps/web/app/data-development/task-editor/sql/sql-code-editor.tsx");
+const workbench = read("../apps/web/app/data-development/workbench.tsx");
 const dorisPublishModal = read("../apps/web/app/data-modeling/models/dimension-modeling/workbench/components/doris-publish-modal.tsx");
 
 const treeSelect = read("../packages/yak-ui/src/tree-select/TreeSelect.tsx");
@@ -153,6 +154,30 @@ test("SQL task editor uses datasource, resource, local params, common settings a
   assert.ok(editor.includes("legacyDatasourceId > 0"));
 });
 
+test("SQL script section does not repeat the selected source mode as a header badge", () => {
+  assert.match(editor, /id="sql-script"\s+title="SQL 脚本"/);
+  assert.doesNotMatch(editor, /extra=\{<span[^>]*>\{form\.sqlSource === "SCRIPT" \? "SCRIPT" : "FILE"\}<\/span>\}/);
+  assert.match(editor, /items=\{\{ SCRIPT: "自定义 SQL", FILE: "资源文件" \}\}/);
+});
+
+test("SQL editor keeps space input native to Monaco and preserves database type for the backend", () => {
+  assert.match(codeEditor, /className="nokey h-full/);
+  assert.match(codeEditor, /className="nokey flex/);
+  assert.doesNotMatch(codeEditor, /renderWhitespace:\s*"all"/);
+  assert.match(codeEditor, /onChangeRef\.current\(editor\.getValue\(\)\)/);
+  assert.doesNotMatch(editor, /<SqlField label="数据库类型"/);
+  assert.doesNotMatch(editor, /getDataSourceTypeLabel/);
+
+  const adapter = read("../apps/web/app/data-development/task-editor/sql/adapter.ts");
+  assert.match(adapter, /type: toSqlTaskDbType\(form\.type\)/);
+  assert.equal(
+    buildSqlTaskParams(
+      parseSqlTaskForm({ type: "MYSQL", datasource: 12, sql: "select 1" }),
+    ).type,
+    "MYSQL",
+  );
+});
+
 test("TreeSelect search autofocus does not move the surrounding page", () => {
   assert.match(treeSelect, /searchInputRef\.current\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(treeSelect, /ref=\{searchInputRef\}/);
@@ -165,6 +190,8 @@ test("SQL Monaco editor registers SQL syntax highlighting and supports read-only
   assert.match(codeEditor, /setMonarchTokensProvider/);
   assert.match(codeEditor, /language: "sql"/);
   assert.match(codeEditor, /automaticLayout: true/);
+  assert.match(codeEditor, /fixedOverflowWidgets: true/);
+  assert.match(workbench, /readOnly=\{tab\.releaseState\.toUpperCase\(\) === "ONLINE"\}/);
   assert.match(codeEditor, /updateOptions\(\{ readOnly \}\)/);
   assert.match(codeEditor, /resizable\?: SqlCodeEditorResizeOptions/);
   assert.match(codeEditor, /setPointerCapture/);

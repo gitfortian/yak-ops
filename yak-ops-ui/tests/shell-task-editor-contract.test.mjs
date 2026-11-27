@@ -18,6 +18,10 @@ const taskEditor = read("../apps/web/app/data-development/task-editor/task-edito
 const frame = read("../apps/web/app/data-development/task-editor/node-editor-frame.tsx");
 const commonPanel = read("../apps/web/app/data-development/task-editor/common/node-resource-params/panel.tsx");
 const commonSettings = read("../apps/web/app/data-development/task-editor/task-common-settings-section.tsx");
+const javaSettings = read("../apps/web/app/data-development/task-editor/java-run-config-panel.tsx");
+const executionResourceFields = read("../apps/web/app/data-development/task-editor/execution-resource-fields.tsx");
+const environmentService = read("../apps/web/service/environment/index.ts");
+const sliderInput = read("../packages/yak-ui/src/slider/SliderInput.tsx");
 const panelResizer = read("../apps/web/app/data-development/layout/panel-resizer.tsx");
 
 test("Shell serialization keeps DolphinScheduler resourceList and localParams contract", () => {
@@ -53,6 +57,38 @@ test("Shell uses the shared script editor and shared execution hook", () => {
   assert.match(commonSettings, /title="资源限制"/);
 });
 
+test("Node execution resources use selectable worker groups and compatible environments", () => {
+  for (const settings of [commonSettings, javaSettings]) {
+    assert.match(settings, /ExecutionResourceFields/);
+    assert.doesNotMatch(settings, /label="Worker Group"|label="Environment Code"/);
+    assert.doesNotMatch(settings, /Environment Code 填/);
+  }
+
+  assert.match(executionResourceFields, /label="Worker 分组"/);
+  assert.match(executionResourceFields, /label="执行环境"/);
+  assert.match(executionResourceFields, /listWorkerGroupNames/);
+  assert.match(executionResourceFields, /listAllEnvironments/);
+  assert.match(executionResourceFields, /environment\.workerGroups/);
+  assert.match(executionResourceFields, /isEnvironmentAvailableForWorkerGroup/);
+  assert.match(executionResourceFields, /workerGroups\.length\s*>\s*0\s*&&\s*workerGroups\.includes\(workerGroup\)/);
+  assert.match(executionResourceFields, /onChange\(nextWorkerGroup, nextEnvironmentCode\)/);
+  assert.match(environmentService, /query-environment-list/);
+});
+
+test("Resource limits use the shared slider layout without narrowing numeric values", () => {
+  for (const settings of [commonSettings, javaSettings]) {
+    assert.match(settings, /label="CPU 配额"[\s\S]*?sliderMax={1000}[\s\S]*?unit="%"/);
+    assert.match(settings, /label="最大内存"[\s\S]*?sliderMax={65536}[\s\S]*?unit="MB"/);
+    assert.match(settings, /max={2147483647}/);
+    assert.doesNotMatch(settings, /<Input[^>]*settings\.cpuQuota|<Input[^>]*settings\.memoryMax/);
+  }
+
+  assert.match(sliderInput, /sliderMax\?: number/);
+  assert.match(sliderInput, /max={sliderUpperBound}/);
+  assert.match(sliderInput, /max={max}/);
+  assert.match(sliderInput, /onBlur=\{\(\) => setInputValue\(displayValue\)\}/);
+});
+
 test("Shared script editor registers both languages with their own indentation defaults", () => {
   assert.match(scriptCodeEditor, /monaco-editor\/editor/);
   assert.match(scriptCodeEditor, /monaco-editor\/features\/register\.all/);
@@ -60,6 +96,7 @@ test("Shared script editor registers both languages with their own indentation d
   assert.match(scriptCodeEditor, /monaco-editor\/languages\/definitions\/python\/register/);
   assert.match(scriptCodeEditor, /language === "python" \? 4 : 2/);
   assert.match(scriptCodeEditor, /automaticLayout: true/);
+  assert.ok(scriptCodeEditor.includes('className="nokey h-full min-h-[240px]'));
   assert.doesNotMatch(scriptPanel, /Ctrl \+ F 查找/);
   assert.doesNotMatch(scriptPanel, /清空脚本/);
   assert.doesNotMatch(scriptPanel, /FileCode2|Search/);

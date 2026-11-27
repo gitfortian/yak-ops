@@ -7,6 +7,7 @@ import {
 } from "@yak-ops/yak-ui";
 
 import { useWorkspace } from "@/hooks/use-workspace";
+import { ExecutionResourceFields } from "./execution-resource-fields";
 import {
   isTaskGroupEnabled, listTaskGroupsByProjectCode, type TaskGroupRecord,
 } from "@/service/task-group";
@@ -91,7 +92,7 @@ export function normalizeJavaRunConfig(settings: JavaRunConfig): WorkflowTaskCom
   const taskGroupId = parseInteger(String(settings.taskGroupId), "TaskGroup", 0);
   return {
     workerGroup: settings.workerGroup.trim() || "default",
-    environmentCode: parseInteger(settings.environmentCode || "-1", "Environment Code", -1),
+    environmentCode: parseInteger(settings.environmentCode || "-1", "执行环境", -1),
     taskPriority: settings.taskPriority,
     failRetryTimes: parseInteger(settings.failRetryTimes, "失败重试次数", 0),
     failRetryInterval: parseInteger(settings.failRetryInterval, "重试间隔", 1),
@@ -222,14 +223,14 @@ export function JavaRunConfigPanel({
         contentClassName="space-y-3 pt-3"
       >
         <div className={fieldGridClass}>
-          <SettingField label="Worker Group">
-            <Input size="small" variant="outlined" value={settings.workerGroup} disabled={disabled}
-              onChange={event => update("workerGroup", event.target.value)} placeholder="default" className="w-full min-w-0" />
-          </SettingField>
-          <SettingField label="Environment Code">
-            <Input size="small" variant="outlined" type="number" value={settings.environmentCode} disabled={disabled}
-              onChange={event => update("environmentCode", event.target.value)} placeholder="-1" className="w-full min-w-0" />
-          </SettingField>
+          <ExecutionResourceFields
+            workerGroup={settings.workerGroup}
+            environmentCode={settings.environmentCode}
+            disabled={disabled}
+            onChange={(workerGroup, environmentCode) =>
+              onChange({ ...settings, workerGroup, environmentCode })
+            }
+          />
           <SettingField label="TaskGroup">
             <div className="space-y-1">
               <SettingsSelect value={String(settings.taskGroupId)} options={taskGroupOptions}
@@ -346,17 +347,43 @@ export function JavaRunConfigPanel({
       >
         <div className={fieldGridClass}>
           <SettingField label="CPU 配额">
-            <Input size="small" variant="outlined" type="number" min={-1} step={1} value={settings.cpuQuota}
-              disabled={disabled} onChange={event => update("cpuQuota", event.target.value)} className="w-full min-w-0" />
+            <SliderInput
+              label="CPU 配额"
+              value={
+                Number.isFinite(Number(settings.cpuQuota))
+                  ? Number(settings.cpuQuota)
+                  : -1
+              }
+              min={-1}
+              max={2147483647}
+              sliderMax={1000}
+              step={1}
+              unit="%"
+              disabled={disabled}
+              onValueChange={value => update("cpuQuota", String(value))}
+            />
           </SettingField>
           <SettingField label="最大内存">
-            <Input size="small" variant="outlined" type="number" min={-1} step={1} value={settings.memoryMax}
-              disabled={disabled} onChange={event => update("memoryMax", event.target.value)} className="w-full min-w-0" />
+            <SliderInput
+              label="最大内存"
+              value={
+                Number.isFinite(Number(settings.memoryMax))
+                  ? Number(settings.memoryMax)
+                  : -1
+              }
+              min={-1}
+              max={2147483647}
+              sliderMax={65536}
+              step={1}
+              unit="MB"
+              disabled={disabled}
+              onValueChange={value => update("memoryMax", String(value))}
+            />
           </SettingField>
         </div>
         {!compact ? (
           <p className="text-[11px] leading-5 text-[var(--yak-components-muted-text)]">
-            CPU 配额和最大内存填写 -1 表示不限制；Environment Code 填 -1 表示使用默认环境。
+            CPU 配额和最大内存填写 -1 表示不限制。
           </p>
         ) : null}
       </CollapseSection>

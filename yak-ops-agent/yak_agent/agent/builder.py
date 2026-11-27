@@ -15,21 +15,22 @@ from agentscope.tool import Toolkit
 
 from yak_agent.agent.budget import (
     COMPRESSION_TOOL_TOKENS,
+    CONTEXT_TRIGGER_RATIO,
     CacheAwareReplyBudgetControlMiddleware,
     check_context_budget,
     enforce_context_budget,
     estimate_value_tokens,
 )
-from yak_agent.agent.prompt import OFFLOAD_INSTRUCTIONS, PTC_INSTRUCTIONS, SYSTEM_PROMPT
+from yak_agent.agent.prompt import compose_system_prompt
 from yak_agent.config import PLATFORM_TIMEZONE, Settings
 from yak_agent.memory.middleware import MEMORY_PROMPT_TOKENS, build_memory_search_tool
 from yak_agent.tools import build_tools
 from yak_agent.tools.audit_middleware import ToolAuditMiddleware
+from yak_agent.tools.registry import load_operations
 from yak_agent.tools.validation import check_tool_inventory, validate_tool_names
 from yak_agent.workspace import SessionWorkspace
 
 _SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
-_TRIGGER_RATIO = 0.7
 _COMPRESSION_ENABLED = True
 _LOGGER = logging.getLogger(__name__)
 _SKILL_TEXT_SUFFIXES = frozenset({".md", ".txt", ".yaml", ".yml", ".json"})
@@ -48,6 +49,17 @@ def _skill_prompt_tokens() -> int:
 def _skill_tool_available() -> bool:
     """The Toolkit registers a Skill viewer only when at least one skill loads."""
     return _SKILLS_DIR.exists() and any(_SKILLS_DIR.rglob("SKILL.md"))
+
+
+def _active_domains(tools: list[Any]) -> list[str]:
+    """Tool domains actually registered for this session, in registry order."""
+    names = {tool.name for tool in tools}
+    domains: list[str] = []
+    for op in load_operations():
+        domain = op.get("domain")
+        if op.get("id") in names and domain and domain not in domains:
+            domains.append(domain)
+    return domains
 
 
 def build_agent(
@@ -76,15 +88,18 @@ def build_agent(
     validate_tool_names(tools)
     internal_count = (1 if _COMPRESSION_ENABLED else 0) + (1 if _skill_tool_available() else 0)
     check_tool_inventory(tools, internal_count=internal_count, settings=settings)
-    system_prompt = SYSTEM_PROMPT
-    if any(tool.name == "run_analysis_script" for tool in tools):
-        system_prompt += f"\n\n{PTC_INSTRUCTIONS}"
-    if workspace is not None:
-        system_prompt += f"\n\n{OFFLOAD_INSTRUCTIONS}"
+    profile = memory.profile() if memory is not None else None
+    system_prompt = compose_system_prompt(
+        _active_domains(tools),
+        prompt_dir=settings.prompt_dir,
+        include_ptc=any(tool.name == "run_analysis_script" for tool in tools),
+        include_workspace=workspace is not None,
+        profile=profile,
+    )
 
     report = check_context_budget(
         context_size=settings.llm_context_size,
-        trigger_ratio=_TRIGGER_RATIO,
+        trigger_ratio=CONTEXT_TRIGGER_RATIO,
         system_prompt=system_prompt,
         tools=tools,
         memory_budget_tokens=settings.llm_memory_budget_tokens if memory is not None else 0,
@@ -95,11 +110,12 @@ def build_agent(
     )
     enforce_context_budget(report)
     _LOGGER.info(
-        "context budget: threshold=%d used=%d available=%d memory=%d",
+        "context budget: threshold=%d used=%d available=%d memory=%d profile_chars=%d",
         report.threshold,
         report.used,
         report.available,
         settings.llm_memory_budget_tokens if memory is not None else 0,
+        len(profile or ""),
     )
 
     middlewares: list[Any] = [
@@ -143,7 +159,7 @@ def build_agent(
         ),
         injection_config=InjectionConfig(timezone=PLATFORM_TIMEZONE),
         context_config=ContextConfig(
-            trigger_ratio=_TRIGGER_RATIO,
+            trigger_ratio=CONTEXT_TRIGGER_RATIO,
             reserve_ratio=0.2,
             context_buffer_ratio=0.2,
             tool_result_limit=4000,

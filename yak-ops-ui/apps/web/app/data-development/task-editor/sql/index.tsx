@@ -22,7 +22,6 @@ import {
 import { Plus, Trash2 } from "lucide-react";
 
 import DatabaseIcons from "@/app/datasource/icons/DatabaseIcons";
-import { getDataSourceTypeLabel } from "@/app/datasource/constants";
 import { DataSyncSearchableSelect } from "@/app/data-sync/components/searchable-select";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
@@ -283,13 +282,6 @@ function SqlTaskWorkspace({
             </div>
           </SqlField>
 
-          <SqlField label="数据库类型">
-            <div className="flex h-8 items-center gap-2 text-xs text-[#475467]">
-              {form.type ? <DatabaseIcons dbType={form.type} width="16px" height="16px" /> : null}
-              <span>{form.type ? getDataSourceTypeLabel(form.type) : "选择数据源后自动识别"}</span>
-            </div>
-          </SqlField>
-
           <SqlField label="SQL 来源" required>
             <Select<string>
               size="small"
@@ -337,7 +329,6 @@ function SqlTaskWorkspace({
         <CollapseSection
           id="sql-script"
           title="SQL 脚本"
-          extra={<span className="text-[11px] text-[var(--yak-components-muted-text)]">{form.sqlSource === "SCRIPT" ? "SCRIPT" : "FILE"}</span>}
           triggerClassName="!h-8 rounded-sm px-3"
           contentClassName="space-y-3 pt-3"
         >

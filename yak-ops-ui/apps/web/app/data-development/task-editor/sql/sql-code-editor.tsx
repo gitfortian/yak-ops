@@ -109,6 +109,7 @@ export function SqlCodeEditor({
       theme: "vs",
       readOnly,
       automaticLayout: true,
+      fixedOverflowWidgets: true,
       minimap: { enabled: false },
       fontSize: 13,
       lineHeight: 22,
@@ -153,7 +154,7 @@ export function SqlCodeEditor({
   }, [readOnly]);
 
   if (!resizable) {
-    return <div ref={containerRef} className="h-full min-h-[280px] min-w-0 w-full" />;
+    return <div ref={containerRef} className="nokey h-full min-h-[280px] min-w-0 w-full" />;
   }
 
   const clampHeight = (height: number) =>
@@ -187,7 +188,7 @@ export function SqlCodeEditor({
 
   return (
     <div
-      className="flex w-full min-w-0 flex-col"
+      className="nokey flex w-full min-w-0 flex-col"
       style={{
         height: editorHeight,
         minHeight: resizable.minHeight,

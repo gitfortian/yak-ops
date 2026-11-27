@@ -11,11 +11,13 @@ import {
   SelectTrigger,
   SelectValue,
   Table,
+  Switch,
   toast,
   type TableColumns,
 } from "@yak-ops/yak-ui";
 
 import { useWorkspace } from "@/hooks/use-workspace";
+import { ExecutionStatusIndicator } from "@/app/components/execution-status-indicator";
 import {
   cancelDataSyncInstance,
   listDataSyncInstances,
@@ -41,7 +43,9 @@ function OperationsDataSyncInstancesPage({ syncType }: { syncType: DataSyncType 
   const scope = currentWorkspace?.id ?? "";
   const [status, setStatus] = useState<DataSyncInstanceStatus | "ALL">("ALL");
   const [pageNo, setPageNo] = useState(1);
+  const [autoRefresh, setAutoRefresh] = useState(true);
 
+  const refreshSeconds = syncType === "REALTIME" ? 3 : 5;
   const query = useQuery({
     queryKey: ["operations", "data-sync-instances", scope, syncType, pageNo, status],
     queryFn: () =>
@@ -52,7 +56,7 @@ function OperationsDataSyncInstancesPage({ syncType }: { syncType: DataSyncType 
         status: status === "ALL" ? undefined : status,
       }),
     enabled: Boolean(scope),
-    refetchInterval: syncType === "REALTIME" ? 3000 : 5000,
+    refetchInterval: autoRefresh ? refreshSeconds * 1000 : false,
   });
 
   const stopMutation = useMutation({
@@ -68,40 +72,78 @@ function OperationsDataSyncInstancesPage({ syncType }: { syncType: DataSyncType 
     {
       key: "task",
       title: "任务 / 实例",
-      minWidth: 230,
+      width: "30%",
       render: (_v, r) => (
-        <div>
-          <div className="font-medium">{r.taskName || `同步任务 #${r.taskId}`}</div>
-          <div className="mt-0.5 text-xs text-[var(--yak-components-muted-text)]">实例 #{r.id} · 任务 #{r.taskId}</div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="truncate text-sm font-medium text-[var(--yak-components-panel-text)]">
+            {r.taskName || `同步任务 #${r.taskId}`}
+          </div>
+          <div className="truncate text-xs leading-4 text-[var(--yak-components-muted-text)]">
+            <span>实例 #{r.id}</span>
+            <span className="mx-1.5">·</span>
+            <span>任务 #{r.taskId}</span>
+          </div>
         </div>
       ),
     },
-    { key: "trigger", title: "触发方式", width: 110, render: (_v, r) => triggerText(r.triggerType) },
-    { key: "status", title: "执行状态", width: 110, render: (_v, r) => instanceStatusText(r.status) },
-    ...(syncType === "REALTIME"
-      ? [{
-          key: "runtime",
-          title: "运行引擎",
-          width: 120,
-          render: () => "FLINK",
-        } as const]
-      : []),
-    { key: "startTime", title: "开始时间", width: 180, render: (_v, r) => r.startTime || r.createTime || "-" },
-    { key: "finishTime", title: "结束时间", width: 180, render: (_v, r) => r.finishTime || "-" },
-    { key: "duration", title: "运行时长", width: 120, render: (_v, r) => durationText(r.startTime || r.createTime, r.finishTime) },
+    {
+      key: "trigger",
+      title: "触发方式",
+      width: "10%",
+      render: (_v, r) => (
+        <span className="whitespace-nowrap text-xs">{triggerText(r.triggerType)}</span>
+      ),
+    },
+    {
+      key: "status",
+      title: "执行状态",
+      width: "11%",
+      render: (_v, r) => <ExecutionStatusIndicator status={r.status} label={instanceStatusText(r.status)} />,
+    },
+    {
+      key: "startTime",
+      title: "开始时间",
+      width: "15%",
+      render: (_v, r) => (
+        <span className="whitespace-nowrap text-xs tabular-nums">
+          {r.startTime || r.createTime || "-"}
+        </span>
+      ),
+    },
+    {
+      key: "finishTime",
+      title: "结束时间",
+      width: "15%",
+      render: (_v, r) => (
+        <span className="whitespace-nowrap text-xs tabular-nums">
+          {r.finishTime || "-"}
+        </span>
+      ),
+    },
+    {
+      key: "duration",
+      title: "运行时长",
+      width: "9%",
+      render: (_v, r) => (
+        <span className="whitespace-nowrap text-xs font-medium tabular-nums">
+          {durationText(r.startTime || r.createTime, r.finishTime)}
+        </span>
+      ),
+    },
     {
       key: "actions",
       title: "操作",
-      width: 150,
+      width: "10%",
       fixed: "right",
       align: "center",
       render: (_v, r) => {
         const active = ACTIVE_INSTANCE_STATES.has(r.status);
         return (
-          <div className="flex items-center justify-center gap-1">
+          <div className="flex items-center justify-center gap-1 whitespace-nowrap">
             <Button
               size="sm"
               variant="ghost"
+              className="px-2 text-xs font-medium !text-[var(--yak-color-primary)] hover:!text-[var(--yak-color-primary)]"
               onClick={() => navigate(`/data-sync/${r.taskId}/detail?executionId=${r.id}`)}
             >
               详情
@@ -110,7 +152,7 @@ function OperationsDataSyncInstancesPage({ syncType }: { syncType: DataSyncType 
               <Button
                 size="sm"
                 variant="ghost"
-                className="text-[var(--yak-color-danger)]"
+                className="px-2 text-xs !text-[var(--yak-color-danger)] hover:!text-[var(--yak-color-danger)]"
                 isPending={stopMutation.isPending}
                 onClick={() => stopMutation.mutate(r.workflowInstanceId!)}
               >
@@ -128,39 +170,53 @@ function OperationsDataSyncInstancesPage({ syncType }: { syncType: DataSyncType 
       title={syncType === "REALTIME" ? "实时实例" : "离线实例"}
       extra={<Button size="sm" variant="secondary" onClick={() => void query.refetch()}>刷新</Button>}
     >
-      <div className="mb-4 flex items-center gap-2">
-        <div className="w-[160px]">
-          <Select
-            size="small"
-            items={INSTANCE_STATUS_ITEMS}
-            value={status}
-            onValueChange={(value) => {
-              setStatus(String(value ?? "ALL") as DataSyncInstanceStatus | "ALL");
-              setPageNo(1);
-            }}
-          >
-            <SelectTrigger variant="outlined"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {Object.entries(INSTANCE_STATUS_ITEMS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  <SelectItemText>{label}</SelectItemText>
-                  <SelectItemIndicator />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="w-[160px]">
+            <Select
+              size="small"
+              items={INSTANCE_STATUS_ITEMS}
+              value={status}
+              onValueChange={(value) => {
+                setStatus(String(value ?? "ALL") as DataSyncInstanceStatus | "ALL");
+                setPageNo(1);
+              }}
+            >
+              <SelectTrigger variant="outlined"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(INSTANCE_STATUS_ITEMS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    <SelectItemText>{label}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
+
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--yak-components-muted-text)]">
+          <span>自动刷新</span>
+          <Switch
+            size="small"
+            checked={autoRefresh}
+            onCheckedChange={setAutoRefresh}
+            aria-label="自动刷新"
+          />
+          {autoRefresh ? <span>每 {refreshSeconds} 秒</span> : null}
+        </label>
       </div>
+
       <div className="min-h-0 flex-1">
         <Table<DataSyncInstanceSummary>
-          className="min-h-full [&_td]:!text-xs"
+          className="min-h-full [&_th]:!text-[var(--yak-components-muted-text)]"
           columns={columns}
           dataSource={query.data?.totalList ?? []}
           rowKey="id"
           bordered
           size="medium"
-          loading={query.isPending || query.isFetching}
-          scroll={{ x: syncType === "REALTIME" ? 1160 : 1040 }}
+          loading={query.isPending}
+          scroll={{ x: 1080 }}
           emptyText={query.isError ? "实例列表加载失败" : syncType === "REALTIME" ? "暂无实时实例" : "暂无离线实例"}
           pagination={
             (query.data?.total ?? 0) > 0
