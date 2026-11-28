@@ -55,6 +55,7 @@ def _emit(payload, list_keys):
         while items and len(json.dumps(payload, ensure_ascii=False)) > _MAX_OUTPUT_CHARS:
             items.pop()
             payload["truncated"] = True
+            payload["itemsTruncated"] = True
     print(json.dumps(payload, ensure_ascii=False))
 
 
@@ -343,14 +344,15 @@ summary["total"] = {
     key: summary["dataSync"][key] + summary["schedule"][key] for key in ("healthy", "watch", "risk")
 }
 
-truncated = sync_scanned >= _MAX_INSTANCES or workflow_capped
-if sync_total is not None and sync_total > sync_scanned:
-    truncated = True
+sync_complete = not (
+    sync_scanned >= _MAX_INSTANCES or (sync_total is not None and sync_total > sync_scanned)
+)
+schedule_complete = not workflow_capped
+truncated = not sync_complete or not schedule_complete
 
 items = sorted(sync_items + workflow_items, key=lambda item: (item["score"], item["name"] or ""))
-if len(items) > limit:
-    truncated = True
-if len(items) > limit:
+items_truncated = len(items) > limit
+if items_truncated:
     truncated = True
 
 _emit(
@@ -363,6 +365,12 @@ _emit(
             "dataSync": sync_scanned,
             "schedule": workflow_scanned,
         },
+        "coverage": {
+            "dataSync": {"scanned": sync_scanned, "complete": sync_complete},
+            "schedule": {"scanned": workflow_scanned, "complete": schedule_complete},
+        },
+        "overlapRisk": not sync_complete,
+        "itemsTruncated": items_truncated,
         "truncated": truncated,
         "summary": summary,
         "items": items[:limit],

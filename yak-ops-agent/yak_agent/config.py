@@ -127,13 +127,17 @@ class Settings:
     session_evict_interval_seconds: int = 60
 
     @classmethod
-    def load(cls) -> Settings:
+    def load(cls, *, require_llm: bool = True) -> Settings:
         file_vars = _load_env_file()
 
         def get(key: str, default: str = "") -> str:
             return os.environ.get(key, file_vars.get(key, default))
 
-        missing = [k for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL") if not get(k)]
+        missing = (
+            [k for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL") if not get(k)]
+            if require_llm
+            else []
+        )
         if missing:
             raise SystemExit(
                 "Missing required settings: "

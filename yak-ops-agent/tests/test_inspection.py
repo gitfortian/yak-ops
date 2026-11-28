@@ -150,6 +150,15 @@ class HealthyDomainTests(unittest.TestCase):
         workflow_item = _item(payload, "schedule", "2001")
         self.assertEqual(workflow_item["name"], "日终调度")
         self.assertEqual(workflow_item["score"], 100)
+        self.assertEqual(
+            payload["coverage"],
+            {
+                "dataSync": {"scanned": 5, "complete": True},
+                "schedule": {"scanned": 5, "complete": True},
+            },
+        )
+        self.assertFalse(payload["overlapRisk"])
+        self.assertFalse(payload["itemsTruncated"])
 
 
 class SyncDomainTests(unittest.TestCase):
@@ -250,6 +259,17 @@ class PaginationAndBudgetTests(unittest.TestCase):
 
         self.assertEqual(payload["scanned"]["schedule"], 500)
         self.assertTrue(payload["truncated"])
+        self.assertFalse(payload["coverage"]["schedule"]["complete"])
+        self.assertTrue(payload["coverage"]["dataSync"]["complete"])
+        self.assertFalse(payload["overlapRisk"])
+
+    def test_incomplete_sync_scan_flags_overlap_risk(self) -> None:
+        sync = [_sync_row("1001", "SUCCESS", 120 + index, 60) for index in range(520)]
+
+        payload = _run({"days": 7}, sync=sync)
+
+        self.assertEqual(payload["coverage"]["dataSync"], {"scanned": 500, "complete": False})
+        self.assertTrue(payload["overlapRisk"])
 
     def test_limit_and_output_budget(self) -> None:
         sync = []

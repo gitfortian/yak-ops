@@ -168,11 +168,21 @@ coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性�
 .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId>
 # 单问（非交互，写操作自动拒绝）
 .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> "现在有哪些同步实例在运行？"
-# 只读跨域健康巡检（general profile；外部 cron 可直接调用；--days 默认 7）
+# 确定性跨域巡检（不经过模型；外部 cron 可直接调用；--days 默认 7）
 .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> --inspect --days 7
+# 同一份检测交给模型解释（可选的叙述层）
+.venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> --inspect-ai --days 7
 # HTTP 服务（给前端消费；默认 127.0.0.1:8090）
 .venv/Scripts/python -m yak_agent.server
 ```
+
+巡检报告：
+
+- `--inspect` 直接运行 `project-inspection/project_health.py`，写 `reports/inspection/inspection-<UTC>.json` 和 `.md`；只要求 Yak Ops 地址/令牌与 cocoon 沙箱，不要求 LLM 配置；
+- `state.json` 记录每个 finding 的 firstSeen/lastSeen，报告区分「新增 / 持续 / 已恢复 / 待确认」；
+- 同步或调度扫描不完整时，不把缺失项判为已恢复；
+- 报告默认保留最近 90 份；`--report-dir` 可改目录；`--fail-on-high` 在存在新增/持续 high 时以退出码 1 结束；
+- 报告不主动推送，也不包含 owner（实例接口未返回负责人）。
 
 ## HTTP 接口（前端对接）
 

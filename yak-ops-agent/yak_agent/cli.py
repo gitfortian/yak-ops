@@ -28,6 +28,7 @@ from agentscope.message import UserMsg
 
 from yak_agent.agent.builder import build_agent
 from yak_agent.config import Settings
+from yak_agent.inspection import InspectionError, render_markdown, run_and_report
 from yak_agent.tools import build_auth
 from yak_agent.workspace import SessionWorkspace
 
@@ -105,32 +106,74 @@ def main() -> None:
     parser.add_argument(
         "--inspect",
         action="store_true",
-        help="run a read-only data-sync health inspection for the project",
+        help="run a deterministic read-only health inspection and write a report",
+    )
+    parser.add_argument(
+        "--inspect-ai",
+        action="store_true",
+        help="run the inspection through the model and print a narrative",
     )
     parser.add_argument(
         "--days",
         type=int,
         default=7,
-        help="inspection window in days (used with --inspect)",
+        help="inspection window in days (used with --inspect/--inspect-ai)",
+    )
+    parser.add_argument(
+        "--report-dir",
+        default="reports/inspection",
+        help="directory for inspection JSON/Markdown artifacts",
+    )
+    parser.add_argument(
+        "--fail-on-high",
+        action="store_true",
+        help="exit 1 when the deterministic report has new/ongoing high findings",
     )
     args = parser.parse_args()
+    if args.inspect and args.inspect_ai:
+        parser.error("--inspect and --inspect-ai are mutually exclusive")
 
-    settings = Settings.load()
+    settings = Settings.load(require_llm=not args.inspect)
     auth = build_auth(settings, session_id=args.session_id)
     if not auth.token and not auth.session_id:
         raise SystemExit("CLI requires --session-id or YAK_OPS_TOKEN.")
+    project_code = int(args.project_code)
     workspace = SessionWorkspace(
         Path(__file__).resolve().parent.parent / "sessions" / "default" / "workspace"
     )
+
+    if args.inspect:  # deterministic: no model, artifacts are reproducible
+        days = max(1, min(30, args.days))
+        try:
+            _, report, paths = run_and_report(
+                auth=auth,
+                project_code=project_code,
+                days=days,
+                report_dir=Path(args.report_dir),
+                workspace=workspace,
+            )
+        except InspectionError as ex:
+            raise SystemExit(f"巡检失败：{ex}") from None
+        print(render_markdown(report))
+        print(f"\n报告已写入：{paths['markdown']}\nJSON：{paths['json']}")
+        high = sum(
+            1
+            for entry in (report.get("new") or []) + (report.get("ongoing") or [])
+            if entry.get("severity") == "high"
+        )
+        if args.fail_on_high and high:
+            raise SystemExit(1)
+        return
+
     agent = build_agent(
         settings,
         workspace=workspace,
         auth=auth,
-        project_code=int(args.project_code),
-        profile="general" if args.inspect else None,
+        project_code=project_code,
+        profile="general" if args.inspect_ai else None,
     )
 
-    if args.inspect:  # read-only cross-domain health inspection for external cron
+    if args.inspect_ai:
         days = max(1, min(30, args.days))
         prompt = (
             f"请对项目最近 {days} 天的数据同步和调度任务做一次健康巡检："

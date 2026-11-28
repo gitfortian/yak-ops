@@ -162,6 +162,16 @@ class SettingsLoadTests(unittest.TestCase):
 
         self.assertEqual(settings.profile, "planning")
 
+    def test_deterministic_mode_does_not_require_llm(self) -> None:
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(config, "_load_env_file", return_value={}),
+        ):
+            settings = Settings.load(require_llm=False)
+
+        self.assertEqual(settings.llm_model, "")
+        self.assertEqual(settings.profile, "data-sync")
+
     def test_context_and_confirmation_env_overrides(self) -> None:
         settings = self._load(
             LLM_CONTEXT_SIZE="64000",
