@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -17,6 +18,7 @@ from typing import Any
 ALERT_FORMATS = frozenset({"generic", "wecom", "dingtalk"})
 _SEVERITY_RANK = {"medium": 1, "high": 2}
 _MAX_TEXT_BYTES = 3800
+_MAX_FIELD_CHARS = 120
 
 
 class AlertError(RuntimeError):
@@ -53,9 +55,8 @@ def select_findings(
     selected: list[dict[str, Any]] = []
     for status in ("new", "ongoing"):
         for entry in report.get(status) or []:
-            if _SEVERITY_RANK.get(str(entry.get("severity"))) is None:
-                continue
-            if _SEVERITY_RANK[str(entry["severity"])] < threshold:
+            rank = _SEVERITY_RANK.get(str(entry.get("severity") or ""))
+            if rank is None or rank < threshold:
                 continue
             if status == "ongoing":
                 last = _parse_time(entry.get("lastAlertedAt"))
@@ -96,6 +97,20 @@ def _evidence(entry: dict[str, Any]) -> str:
 
 
 _CAVEAT_FINDINGS = frozenset({"LOW_SAMPLE"})
+
+
+def _safe(value: Any, limit: int = _MAX_FIELD_CHARS) -> str:
+    """Collapse whitespace and neutralize markdown/HTML in backend-provided names."""
+    text = " ".join(str(value or "").split())
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("[", "(")
+        .replace("]", ")")
+    )
 
 
 def _group_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -198,12 +213,12 @@ def render_text(payload: dict[str, Any]) -> str:
         lines.append("⚠️ 异常条目超过上限，缺失项未判定为已恢复")
     lines.append("")
     for item in payload.get("findings") or []:
-        owner = f"负责人 {item['owner']}" if item.get("owner") else "负责人未提供"
+        owner = f"负责人 {_safe(item['owner'])}" if item.get("owner") else "负责人未提供"
         evidence = f" · {item['evidenceText']}" if item.get("evidenceText") else ""
         lines.append(
-            f"- [{item.get('severity')}][{item.get('status')}] "
-            f"{item.get('domain')} · {item.get('name')} ({item.get('objectId')}) · "
-            f"{item.get('finding')} · {owner}{evidence}"
+            f"- [{_safe(item.get('severity'))}][{_safe(item.get('status'))}] "
+            f"{_safe(item.get('domain'))} · {_safe(item.get('name'))} "
+            f"({_safe(item.get('objectId'))}) · {_safe(item.get('finding'))} · {owner}{evidence}"
         )
     omitted = int(payload.get("objectsOmitted") or 0)
     if omitted:
@@ -233,6 +248,10 @@ def send_alert(
     timeout: int = 10,
 ) -> str:
     """Post the alert; return the response body (truncated) on success."""
+    parsed = urllib.parse.urlparse(str(webhook or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise AlertError("alert webhook must be an http(s) URL")
+    webhook = parsed.geturl()
     body = build_request_body(payload, fmt)
     request = urllib.request.Request(
         webhook,

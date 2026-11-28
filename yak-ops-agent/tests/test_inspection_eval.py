@@ -98,6 +98,16 @@ class ReportLoadingTests(unittest.TestCase):
 
         self.assertEqual(loaded["summary"], {"new": 0})
 
+    def test_example_label_template_loads(self) -> None:
+        template = (
+            Path(__file__).resolve().parent.parent
+            / "docs"
+            / "agent"
+            / "inspection-labels.example.yaml"
+        )
+
+        self.assertEqual(load_labels(template), {})
+
     def test_rejects_non_report_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"

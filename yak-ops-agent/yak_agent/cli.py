@@ -134,8 +134,11 @@ def _send_inspection_alert(
         raise AlertError("未配置 YAK_AGENT_ALERT_WEBHOOK 或 --alert-webhook")
     send_alert(webhook, payload, fmt=fmt)
     mark_alerted(state, findings)
-    write_state(report_dir, project_code, state)
-    print(f"告警已发送：{len(findings)} 条（{fmt}）")
+    try:
+        write_state(report_dir, project_code, state)
+    except OSError as ex:
+        raise AlertError(f"告警已发送，但 state 写入失败：{ex}") from ex
+    print(f"告警已发送：{payload['objectsTotal']} 个对象 / {len(findings)} 条 finding（{fmt}）")
 
 
 def main() -> None:

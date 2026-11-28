@@ -111,6 +111,18 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(payload["objectsTotal"], 5)
         self.assertEqual(payload["objectsOmitted"], 3)
 
+    def test_markdown_fields_are_sanitized(self) -> None:
+        report = {"projectCode": 7, "summary": {}, "coverage": {}}
+        entry = _entry("a", name="任务\n[click](https://evil)<b>", owner="a&b")
+
+        payload = alerting.build_payload(report, [entry])
+        text = alerting.render_text(payload)
+
+        self.assertNotIn("<b>", text)
+        self.assertNotIn("\n[click]", text)
+        self.assertIn("&lt;b&gt;", text)
+        self.assertIn("a&amp;b", text)
+
     def test_findings_on_one_object_are_grouped(self) -> None:
         report = {"projectCode": 7, "summary": {}, "coverage": {}}
         findings = [
@@ -172,6 +184,10 @@ class SendAlertTests(unittest.TestCase):
                 alerting.send_alert("https://example.test/hook", self._payload(), fmt="wecom")
 
         self.assertIn("errcode=40001", str(ctx.exception))
+
+    def test_non_http_webhook_is_rejected(self) -> None:
+        with self.assertRaises(alerting.AlertError):
+            alerting.send_alert("file:///tmp/hook", self._payload())
 
     def test_http_error_is_wrapped(self) -> None:
         error = urllib.error.HTTPError(
