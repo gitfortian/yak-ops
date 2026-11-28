@@ -55,7 +55,7 @@ prompts/
 - **profile 决定可见工具**：
   - `data-sync`（默认）= platform + 同步域 domain/inventory；
   - `schedule` = platform + 调度域 domain/inventory；
-  - `general`（运维/巡检视图）= platform + 所有域 inventory + analysis，**没有写工具**；
+  - `general`（运维/巡检视图）= platform + 所有域 inventory + 各域**只读**域工具（概览/详情/preview）+ analysis，**没有写工具**；
   - `planning` = platform + 所有域 inventory，没有 analysis、没有写工具。
 - **技能过滤**：按所属域和 `required_tools` 可见性加载，写侧场景不会出现在只读 profile 里。
 - **域声明**：`skills/<domain>/domain.yaml` 声明 prompt 片段、场景技能、工具域和 inventory 清单；校验场景 `SKILL.md`、prompt 文件、inventory 工具的 surface 与 allowlist。没有 `domain.yaml` 时按旧行为加载。

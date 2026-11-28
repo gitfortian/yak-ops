@@ -63,6 +63,13 @@ _PLANNING_BASIC = {
     "list_task_instances",
 }
 
+# The ops view adds read-only domain tools so it can drill into any domain.
+_GENERAL_BASIC = _PLANNING_BASIC | {
+    "preview_sync_task",
+    "get_sync_overview",
+    "get_sync_instance_detail",
+}
+
 
 def _settings(profile: str | None = None, **overrides) -> Settings:
     values = dict(_BASE)
@@ -119,7 +126,7 @@ class PlanningProfileTests(unittest.TestCase):
     def test_planning_profile_only_loads_read_only_skills(self) -> None:
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
-            ["current-time", "schedule-overview", "schedule-troubleshooting"],
+            ["current-time", "schedule-overview"],
         )
 
     def test_unknown_profile_fails_fast(self) -> None:
@@ -130,13 +137,18 @@ class PlanningProfileTests(unittest.TestCase):
 
 
 class GeneralProfileTests(unittest.TestCase):
-    """The cross-domain ops view: platform + every inventory, analysis, no writes."""
+    """The cross-domain ops view: platform + inventories + read-only domain
+    tools + analysis, never writes."""
 
     def setUp(self) -> None:
         self.surface = _surface(_settings("general"))
 
-    def test_general_sees_platform_and_every_inventory(self) -> None:
-        self.assertEqual({tool.name for tool in self.surface.basic}, _PLANNING_BASIC)
+    def test_general_sees_platform_inventory_and_read_only_domain_tools(self) -> None:
+        self.assertEqual({tool.name for tool in self.surface.basic}, _GENERAL_BASIC)
+        names = {tool.name for tool in self.surface.basic}
+        for expected in ("preview_sync_task", "get_sync_overview", "get_sync_instance_detail"):
+            with self.subTest(tool=expected):
+                self.assertIn(expected, names)
 
     def test_general_has_analysis_but_no_write_tools(self) -> None:
         self.assertEqual([group.name for group in self.surface.groups], ["analysis"])
@@ -145,8 +157,8 @@ class GeneralProfileTests(unittest.TestCase):
             "create_sync_task",
             "publish_sync_task",
             "delete_sync_task",
-            "preview_sync_task",
             "stop_task_instance",
+            "force_success_task_instance",
         ):
             with self.subTest(tool=hidden):
                 self.assertNotIn(hidden, names)
@@ -155,6 +167,9 @@ class GeneralProfileTests(unittest.TestCase):
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
             [
+                "data-sync-overview",
+                "data-sync-troubleshooting",
+                "data-sync-verify-change",
                 "current-time",
                 "project-inspection",
                 "schedule-overview",

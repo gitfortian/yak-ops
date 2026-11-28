@@ -90,6 +90,10 @@ def _visible(op: dict[str, Any], profile: str, broad: bool) -> bool:
         # `planning` and `general` inventory every domain; a domain profile only
         # needs its own projection (otherwise listings would be duplicated).
         return broad or op["domain"] == profile
+    if profile == "general":
+        # The ops view may use read-only domain tools (overview/detail/preview)
+        # so it can drill into any domain, but never domain writes.
+        return op.get("risk") == "readonly"
     return op["domain"] == profile
 
 
