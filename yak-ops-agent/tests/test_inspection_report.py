@@ -197,7 +197,7 @@ class ArtifactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = _result([_item()])
             report, state = inspection.build_report(result, {})
-            paths = inspection.write_report(result, report, state, Path(tmp))
+            paths = inspection.write_report(result, report, state, Path(tmp), project_code=1)
 
             self.assertTrue(Path(paths["json"]).exists())
             self.assertTrue(Path(paths["markdown"]).exists())

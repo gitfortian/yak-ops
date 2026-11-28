@@ -18,7 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 _SCRIPT_SKILL = "project-inspection"
 _SCRIPT_NAME = "project_health.py"
 _REPORT_RETENTION = 90
-_STATE_FILE = "state.json"
+_STATE_TEMPLATE = "state-{project}.json"
 # Item domains vs. coverage keys in the health payload.
 _COVERAGE_KEYS = {"data-sync": "dataSync", "schedule": "schedule"}
 
@@ -213,7 +213,11 @@ def _table(entries: list[dict[str, Any]]) -> list[str]:
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for entry in entries:
-        name = str(entry.get("name") or entry.get("objectId") or "").replace("|", "\\|")
+        name = (
+            str(entry.get("name") or entry.get("objectId") or "")
+            .replace("|", "\\|")
+            .replace("\n", " ")
+        )
         evidence = _evidence_text(entry).replace("|", "\\|")
         lines.append(
             f"| {entry.get('domain')} | {name} ({entry.get('objectId')}) | "
@@ -229,6 +233,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines = [
         f"# 巡检报告 {report.get('generatedAt', '')}",
         "",
+        f"- 项目：{report.get('projectCode')}",
         f"- 窗口：最近 {report.get('windowDays')} 天（{report.get('since')} 起，基线自 {report.get('baselineSince')}）",
         f"- 新增 {report['summary']['new']} / 持续 {report['summary']['ongoing']} / "
         f"恢复 {report['summary']['resolved']} / 待确认 {report['summary']['unknown']}",
@@ -277,8 +282,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def read_state(report_dir: Path) -> dict[str, dict[str, Any]]:
-    path = Path(report_dir) / _STATE_FILE
+def read_state(report_dir: Path, project_code: int) -> dict[str, dict[str, Any]]:
+    path = Path(report_dir) / _STATE_TEMPLATE.format(project=project_code)
     if not path.exists():
         return {}
     try:
@@ -305,26 +310,28 @@ def write_report(
     state: dict[str, dict[str, Any]],
     report_dir: Path,
     *,
+    project_code: int,
     now: datetime | None = None,
 ) -> dict[str, str]:
     """Write JSON + Markdown artifacts and the dedupe state atomically."""
     now = now or datetime.now(UTC)
     directory = Path(report_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    stem = f"inspection-{now.strftime('%Y%m%dT%H%M%SZ')}"
+    stem = f"inspection-{project_code}-{now.strftime('%Y%m%dT%H%M%S%fZ')}"
     json_path = directory / f"{stem}.json"
     md_path = directory / f"{stem}.md"
+    state_path = directory / _STATE_TEMPLATE.format(project=project_code)
     persistence.write_atomic(
         json_path,
         json.dumps({"result": result, "report": report}, ensure_ascii=False, indent=2),
     )
     persistence.write_atomic(md_path, render_markdown(report))
     persistence.write_atomic(
-        directory / _STATE_FILE,
+        state_path,
         json.dumps({"updatedAt": now.isoformat(), "findings": state}, ensure_ascii=False, indent=2),
     )
     _prune_reports(directory)
-    return {"json": str(json_path), "markdown": str(md_path), "state": str(directory / _STATE_FILE)}
+    return {"json": str(json_path), "markdown": str(md_path), "state": str(state_path)}
 
 
 def run_and_report(
@@ -337,7 +344,8 @@ def run_and_report(
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
     """Run, dedupe against the previous state and write the artifacts."""
     result = run_inspection(auth, project_code, days, workspace=workspace)
-    previous = read_state(Path(report_dir))
+    previous = read_state(Path(report_dir), project_code)
     report, state = build_report(result, previous)
-    paths = write_report(result, report, state, Path(report_dir))
+    report["projectCode"] = project_code
+    paths = write_report(result, report, state, Path(report_dir), project_code=project_code)
     return result, report, paths
