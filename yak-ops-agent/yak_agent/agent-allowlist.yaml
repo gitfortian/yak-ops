@@ -193,3 +193,53 @@ entries:
     surface: platform
     risk: readonly
     note: 通用任务实例查询
+
+  # ---------------- modeling inventory (read) ----------------
+  - operationId: listBusinessProcesses
+    tool: list_business_processes
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 建模业务过程盘点
+
+  - operationId: listDwLayers
+    tool: list_dw_layers
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 数仓分层盘点
+
+  - operationId: pageDimensions
+    tool: list_dimensions
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 维度模型盘点
+
+  - operationId: listDimensionFields
+    tool: get_dimension_fields
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 维度字段详情
+
+  - operationId: listAtomIndicators
+    tool: list_atom_indicators
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 原子指标盘点
+
+  - operationId: listDerivedIndicators
+    tool: list_derived_indicators
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 派生指标盘点
+
+  - operationId: listCompositeIndicators
+    tool: list_composite_indicators
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 复合指标盘点

@@ -267,3 +267,30 @@ models/<design-id>/
 | [DataHub Features](https://docs.datahub.com/docs/features) | 搜索、lineage、ownership、contracts、quality；统一目录 |
 
 说明：Dataphin/DataWorks 的“智能建模”细文档未完全公开，本文以产品概述页为准；Huawei DataArts 的公开页未检索到可引用内容，暂不纳入结论。
+
+## 7. v0 实施落地（2026-11-28）
+
+按 review 后的范围实现：
+
+- **Profile**：复用 `planning`（跨域只读），不新增 `modeling` profile；planning 可见 7 个建模盘点工具
+  （业务过程、分层、维度、维度字段、原子/派生/复合指标）+ `save_model_design`。
+- **盘点工具**：数据源/表/字段、同步任务、建模资产均为只读；建模盘点操作使用 `surface: inventory`，
+  只在 planning/general 暴露。
+- **产物**：`models/<id>.json`（requirement/inventory/dimensions/facts/metrics/physical_tables/
+  mappings/quality_rules/assumptions/open_questions/validation_warnings）+ `models/<id>.md`。
+- **DDL**：由 host 从 `physical_tables` 生成 Doris 草案（不发布、不执行）；模型不手写 DDL。
+- **校验**：schema、Doris 类型、主键、`existing_ref` 必须存在于 inventory 为硬校验；缺失物理表、
+  未定义维度、空 evidence 等跨引用问题记为 `validation_warnings`，随设计保存，避免一次校验失败
+  就丢掉 draft。provenance 由模型声明，仍需人工抽查。
+- **边界**：不创建同步任务/调度/平台对象；不写平台表；不做 handoff/执行。
+- **评估**：M1 订单销售模型、M2 商品畅销榜模型、M3 退款缺口模型；断言必须盘点、必须成功保存、
+  禁止任务写工具；`require_tool_success` 保证 save 失败会让用例失败，允许中间重试。
+- **回合预算**：planning profile `max_iters=30`（其他 profile 12）；建模需要盘点 + 设计 + 校验，
+  后续按基线收紧。
+
+已知限制：
+
+- 没有数据画像（行数/distinct/空值率），主键/粒度是元数据假设，必须标 `assumptions`；
+- 建模资产的字段/口径详情只覆盖维度字段，指标详情依赖 list 字段；
+- DDL 是草案，未做 Doris 语法解析；分区语句以注释提示，需人工确认；
+- owner 取已有资产 `director`/定义负责人，不是值班人。

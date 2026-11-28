@@ -43,6 +43,7 @@ HOST_TOOLS = frozenset(
         "read_workspace_file",
         "list_workspace_files",
         "memory_search",
+        "save_model_design",
     }
 )
 

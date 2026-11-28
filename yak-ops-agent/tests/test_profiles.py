@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from yak_agent.agent.prompt import compose_system_prompt, select_domain_fragments
 from yak_agent.config import Settings
 from yak_agent.tools.builder import build_tool_surface
 from yak_agent.tools.validation import ToolConfigurationError
+from yak_agent.workspace import SessionWorkspace
 from yak_agent.yak_client import YakAuth
 
 _BASE = {
@@ -59,6 +62,13 @@ _PLANNING_BASIC = {
     "get_workflow_instance",
     "list_workflow_instance_tasks",
     "list_task_instances",
+    "list_business_processes",
+    "list_dw_layers",
+    "list_dimensions",
+    "get_dimension_fields",
+    "list_atom_indicators",
+    "list_derived_indicators",
+    "list_composite_indicators",
 }
 
 # The ops view adds read-only domain tools so it can drill into any domain.
@@ -125,6 +135,18 @@ class PlanningProfileTests(unittest.TestCase):
             [skill.name for skill in self.surface.skills],
             ["current-time", "schedule-overview"],
         )
+
+    def test_planning_profile_loads_modeling_skill_with_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            surface = build_tool_surface(
+                _settings("planning"),
+                auth=YakAuth(base_url="http://yak.example", token="test-token"),
+                workspace=SessionWorkspace(Path(tmp) / "workspace"),
+                project_code=1,
+            )
+
+        self.assertIn("intelligent-modeling", [skill.name for skill in surface.skills])
+        self.assertIn("save_model_design", {tool.name for tool in surface.basic})
 
     def test_unknown_profile_fails_fast(self) -> None:
         with self.assertRaises(ToolConfigurationError) as ctx:

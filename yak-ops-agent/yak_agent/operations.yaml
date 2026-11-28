@@ -394,3 +394,97 @@ operations:
       - { name: task_execute_type, type: string, required: false, description: 执行类型；默认 BATCH，流式任务传 STREAM, location: query, as: taskExecuteType, enum: [BATCH, STREAM] }
       - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
       - { name: page_size, type: integer, required: false, description: 每页条数，1-5（默认 5）, location: query, as: pageSize, min: 1, max: 5, default: 5 }
+
+  # ---------------- modeling inventory (read) ----------------
+  # 智能建模前置盘点：只查已有业务过程/分层/维度/指标，不创建任何对象。
+
+  - id: list_business_processes
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/business-process/all
+    summary: 列出建模业务过程
+    description: |
+      列出项目已定义的业务过程（id、中文名、英文名、数据域、负责人）。
+      用于建模前判断业务过程是否已存在、能否复用；只读，不创建。
+    params: []
+
+  - id: list_dw_layers
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/dw-layer/all
+    summary: 列出数仓分层
+    description: |
+      列出项目的数据仓库分层（ODS/DWD/DWS/ADS 等）及负责人、说明。
+      用于选择目标层和判断已有物理模型；只读。
+    params: []
+
+  - id: list_dimensions
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: POST
+    path: /projects/{project_code}/modeling/dimensions/page
+    summary: 分页查询维度模型
+    description: |
+      分页查询已有维度模型，返回 id、中文名、英文名、表名、分层、主题域、负责人、类型。
+      用于判断维度能否复用；需要字段时再用 get_dimension_fields。只读。
+      单页默认 5、最多 10；先看 total，不要逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: 名称关键字过滤, location: body }
+      - { name: domain_id, type: string, required: false, description: 数据域 ID 过滤, location: body, as: domainId }
+      - { name: subject_id, type: string, required: false, description: 主题域 ID 过滤, location: body, as: subjectId }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: body, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: body, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: get_dimension_fields
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/dimensions/{dimension_id}/fields
+    summary: 获取维度模型字段
+    description: |
+      读取指定维度模型的字段（名称、类型、主键、注释等），用于判断能否复用或需要改字段。
+      只读；dimension_id 来自 list_dimensions。
+    params:
+      - { name: dimension_id, type: string, required: true, description: 维度模型 ID，来自 list_dimensions, location: path }
+
+  - id: list_atom_indicators
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/atom-indicators/list
+    summary: 列出原子指标
+    description: |
+      列出已有原子指标（id、中英文名、业务口径、计算函数、单位、负责人、业务过程/数据域）。
+      用于判断指标能否复用；只读，不创建。
+    params: []
+
+  - id: list_derived_indicators
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/derived-indicators/list
+    summary: 列出派生指标
+    description: |
+      列出已有派生指标（原子指标、时间周期、修饰词、负责人）。
+      用于判断指标能否复用；只读，不创建。
+    params: []
+
+  - id: list_composite_indicators
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/composite-indicators/list
+    summary: 列出复合指标
+    description: |
+      列出已有复合指标（计算表达式、比较类型、负责人）。
+      用于判断指标能否复用；只读，不创建。
+    params: []

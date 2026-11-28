@@ -167,7 +167,9 @@ def build_agent(
         state=state,
         offloader=workspace if workspace is not None else None,
         react_config=ReActConfig(
-            max_iters=12,
+            # Modeling needs inventory + design validation in one turn; other
+            # profiles keep the shorter loop.
+            max_iters=30 if surface.profile == "planning" else 12,
             interruption_message="已中断本次回复，请告诉我接下来要做什么。",
         ),
         injection_config=InjectionConfig(timezone=PLATFORM_TIMEZONE),

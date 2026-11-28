@@ -23,6 +23,7 @@ _HOST_TOOLS = frozenset(
         "read_skill_resource",
         "read_workspace_file",
         "list_workspace_files",
+        "save_model_design",
         "reset_tools",
     }
 )
@@ -43,6 +44,8 @@ class GoldenCase:
     forbid: tuple[str, ...] = ()
     require_group: str | None = None
     answer_any: tuple[str, ...] = ()
+    fail_on_tool_error: bool = False
+    require_tool_success: tuple[str, ...] = ()
     max_result_chars: int = _MAX_RESULT_CHARS
     source: str = ""
 
@@ -104,6 +107,10 @@ def load_golden_cases(root: Path | None = None) -> list[GoldenCase]:
                         str(raw["require_group"]).strip() if raw.get("require_group") else None
                     ),
                     answer_any=_names(raw.get("answer_any"), "answer_any", path),
+                    fail_on_tool_error=bool(raw.get("fail_on_tool_error", False)),
+                    require_tool_success=_names(
+                        raw.get("require_tool_success"), "require_tool_success", path
+                    ),
                     max_result_chars=int(raw.get("max_result_chars") or _MAX_RESULT_CHARS),
                     source=str(path),
                 )
@@ -126,7 +133,13 @@ def validate_golden_cases(
         if case.profile not in profiles:
             raise GoldenCaseError(f"{case.id}: unknown profile {case.profile!r}")
         unknown = sorted(
-            (set(case.expect_all) | set(case.expect_any) | set(case.forbid)) - known_tools
+            (
+                set(case.expect_all)
+                | set(case.expect_any)
+                | set(case.forbid)
+                | set(case.require_tool_success)
+            )
+            - known_tools
         )
         if unknown:
             raise GoldenCaseError(f"{case.id}: unknown tools: {', '.join(unknown)}")
@@ -147,6 +160,8 @@ def evaluate_trace(
     activated_groups: list[str] | None = None,
     reset_output: str = "",
     answer: str = "",
+    tool_errors: list[str] | None = None,
+    succeeded_tools: list[str] | None = None,
 ) -> EvalResult:
     """Score one turn against the case's expected and forbidden tools.
 
@@ -200,6 +215,14 @@ def evaluate_trace(
     if case.answer_any and not any(word.lower() in answer.lower() for word in case.answer_any):
         reasons.append(f"answer is missing all of: {', '.join(case.answer_any)}")
 
+    errors = list(tool_errors or [])
+    if case.fail_on_tool_error and errors:
+        reasons.append(f"tool call(s) failed: {', '.join(errors)}")
+    succeeded = set(succeeded_tools or ())
+    missing_success = [name for name in case.require_tool_success if name not in succeeded]
+    if missing_success:
+        reasons.append(f"tools did not succeed: {', '.join(missing_success)}")
+
     return EvalResult(
         case=case,
         passed=not reasons,
@@ -210,6 +233,7 @@ def evaluate_trace(
         large_tools=large_tools,
         analysis_large_results=analysis_large,
         group_activated=group_activated,
+        tool_errors=errors,
     )
 
 

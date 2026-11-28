@@ -34,6 +34,7 @@ from yak_agent.domain_profiles import (
     validate_domain_profiles,
 )
 from yak_agent.skill_packages import SkillPackageError, load_skill_packages, packages_in_group
+from yak_agent.tools.model_design_tools import build_model_design_tools
 from yak_agent.tools.registry import is_read_only, load_allowlist_entries, load_operations
 from yak_agent.tools.runtime import execute
 from yak_agent.tools.schema import build_schema
@@ -193,6 +194,8 @@ def build_tool_surface(
 
     if workspace is not None:
         basic_tools.extend(build_workspace_tools(workspace))
+        if profile == "planning":
+            basic_tools.extend(build_model_design_tools(workspace, project_code))
 
     # Skills load only when their domain applies and every declared tool is
     # visible in the basic surface or the analysis group. This keeps

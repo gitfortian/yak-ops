@@ -34,7 +34,7 @@ prompts/
 
 | 能力 | 说明 |
 | --- | --- |
-| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`；平台技能 `current-time`、`project-inspection`（跨域巡检）。模型按需加载正文，脚本在 analysis 组执行 |
+| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`；建模技能 `intelligent-modeling`（需求 → 完整模型设计，planning profile）；平台技能 `current-time`、`project-inspection`（跨域巡检）。模型按需加载正文，脚本在 analysis 组执行 |
 | **审计留痕** | 每次工具调用落 JSONL（`logs/audit/YYYY-MM-DD.jsonl`，`YAK_AGENT_AUDIT_DIR` 可改）：时间、工具、脱敏参数、成功与否、耗时——`parameters_json` 类参数只记占位符，不落盘数据源凭据 |
 | **短期记忆** | Agent 内部 context：同一会话内后续问题复用已取数据（省 token） |
 | **长期记忆** | ReMe 跨会话记忆（`daily/` + `digest/`）加一条常驻 profile：用户显式设定的称呼/偏好随 system prompt 注入，默认 300 token，「你是谁」类问题首轮即可用，无需先检索。详见下节 |
@@ -213,6 +213,20 @@ workflow，本分支以本地检查为门禁，提交前必须全部通过：
 - 报告默认保留最近 90 份；`--report-dir` 可改目录；`--fail-on-high` 在存在新增/持续 high 时以退出码 1 结束；
 - 报告包含工作流定义负责人（`userName`，定义负责人而非值班人）；定义缺失时显示“未提供”；
 - `--alert` 可推送 webhook（`generic`/`wecom`/`dingtalk`），默认只发 high，持续异常按冷却窗口抑制；`--alert-dry-run` 只预览不发送。
+
+## 智能建模（v0）
+
+从业务需求走到**完整模型设计**，不创建同步任务、调度或任何平台对象：
+
+```bash
+YAK_AGENT_PROFILE=planning .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> "给电商订单做每日销售分析模型：粒度商品-日，销售额=order_items.price 求和，目标层 DWS"
+```
+
+- 只读盘点：数据源/表/字段、已有同步任务、业务过程、分层、维度、原子/派生/复合指标；
+- 设计产物：`models/<id>.json`（结构化模型：需求/盘点/总线矩阵/维度/事实/指标/物理表/映射/质量/假设）+ `models/<id>.md`；
+- DDL：host 根据物理模型生成 **Doris DDL 草案**，不发布、不执行；
+- 校验：schema、类型、对象引用 provenance、主外键、指标依赖；跨引用缺口以 `validation_warnings` 返回；
+- 边界：模型设计通过 `save_model_design` 保存；建表、建同步、配调度都不在本能力内。
 
 ## HTTP 接口（前端对接）
 

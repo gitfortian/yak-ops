@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import quote
 
 from yak_agent.yak_client import (
     YakApiError,
@@ -26,7 +27,8 @@ def render_path(op: dict[str, Any], project_code: int, values: dict[str, Any]) -
         if name in path:
             if values.get(name) is None:
                 raise YakApiError(f"missing required path parameter '{name}' for {op['id']}")
-            path = path.replace("{" + name + "}", str(int(values[name])))
+            value = int(values[name]) if p.get("type") == "integer" else str(values[name])
+            path = path.replace("{" + name + "}", quote(str(value), safe=""))
     return path
 
 

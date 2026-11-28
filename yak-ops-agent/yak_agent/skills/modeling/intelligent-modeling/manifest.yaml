@@ -1,0 +1,32 @@
+name: intelligent-modeling
+display_name: 智能建模
+version: 0.1.0
+group: basic
+triggers:
+  - 建模
+  - 模型设计
+  - 数仓模型
+  - 维度表
+  - 事实表
+  - 指标口径
+  - 表设计
+  - DDL
+required_tools:
+  - get_current_time
+  - list_data_sources
+  - list_data_source_tables
+  - list_data_source_columns
+  - list_sync_tasks
+  - get_sync_task
+  - list_business_processes
+  - list_dw_layers
+  - list_dimensions
+  - get_dimension_fields
+  - list_atom_indicators
+  - list_derived_indicators
+  - list_composite_indicators
+  - save_model_design
+outputs:
+  - modelDesign
+  - assumptions
+  - gaps

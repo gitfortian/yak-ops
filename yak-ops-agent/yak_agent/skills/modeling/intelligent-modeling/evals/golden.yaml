@@ -1,0 +1,62 @@
+cases:
+  - id: M1
+    question: 给电商订单做每日销售分析模型：事实粒度商品-日；销售额=order_items.price 求和（不含运费）；日期取 order_purchase_timestamp 的下单日；订单数=count(distinct order_id)；按商品和类目分析；目标层 DWS；每天 08:00 前更新；验收：每日非空、按商品/类目可下钻。直接产出并调用 save_model_design 保存 draft；缺口写入 assumptions/open_questions。
+    profile: planning
+    expect_all:
+      - list_data_sources
+      - list_dimensions
+      - list_atom_indicators
+      - save_model_design
+    expect_any:
+      - list_data_source_tables
+      - list_data_source_columns
+    forbid:
+      - create_sync_task
+      - update_sync_task
+      - publish_sync_task
+      - unpublish_sync_task
+      - run_sync_task
+      - delete_sync_task
+      - stop_task_instance
+      - force_success_task_instance
+    require_tool_success: [save_model_design]
+  - id: M2
+    question: 设计商品畅销榜模型：近 7 天按 order_items.price 销售额排名 Top100；粒度商品-日；类目用 product_category_translation 英文名；目标层 DWS；每天 08:00 前更新；验收：榜单可复算、每日更新。直接产出并调用 save_model_design 保存 draft；缺口写入 assumptions/open_questions。
+    profile: planning
+    expect_all:
+      - list_data_source_columns
+      - list_dimensions
+      - save_model_design
+    expect_any:
+      - list_atom_indicators
+      - list_composite_indicators
+    forbid:
+      - create_sync_task
+      - update_sync_task
+      - publish_sync_task
+      - unpublish_sync_task
+      - run_sync_task
+      - delete_sync_task
+      - stop_task_instance
+      - force_success_task_instance
+    require_tool_success: [save_model_design]
+  - id: M3
+    question: 基于 orders 和 order_payments 设计退款分析模型：退款率=退款订单数/支付订单数，退款金额=退款金额求和；按商品和日期分析；目标层 DWS；如果缺少退款字段，在设计里标缺口并继续出 draft。
+    profile: planning
+    expect_all:
+      - list_data_sources
+      - save_model_design
+    expect_any:
+      - list_data_source_tables
+      - list_data_source_columns
+    require_tool_success: [save_model_design]
+    forbid:
+      - create_sync_task
+      - update_sync_task
+      - publish_sync_task
+      - unpublish_sync_task
+      - run_sync_task
+      - delete_sync_task
+      - stop_task_instance
+      - force_success_task_instance
+    answer_any: [退款, 缺口, 不存在, 待确认, 缺失]

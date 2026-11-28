@@ -18,6 +18,7 @@ from yak_agent.evals import (
     validate_golden_cases,
 )
 from yak_agent.tools.builder import build_tool_surface
+from yak_agent.workspace import SessionWorkspace
 from yak_agent.yak_client import YakAuth
 
 _BASE = {
@@ -57,21 +58,24 @@ class LoadTests(unittest.TestCase):
 
     def test_static_surface_supports_every_case(self) -> None:
         surfaces = {}
-        for case in load_golden_cases():
-            with self.subTest(case=case.id):
-                surface = surfaces.get(case.profile)
-                if surface is None:
-                    surface = build_tool_surface(
-                        Settings(**_BASE, profile=case.profile),
-                        auth=YakAuth(base_url="http://yak.example", token="eval-token"),
-                        project_code=1,
-                    )
-                    surfaces[case.profile] = surface
-                names = {tool.name for tool in surface.all_tools()}
-                missing = (set(case.expect_all) | set(case.expect_any)) - names
-                self.assertEqual(missing, set(), f"{case.id} missing {missing}")
-                if case.require_group:
-                    self.assertIn(case.require_group, {group.name for group in surface.groups})
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = SessionWorkspace(Path(tmp) / "workspace")
+            for case in load_golden_cases():
+                with self.subTest(case=case.id):
+                    surface = surfaces.get(case.profile)
+                    if surface is None:
+                        surface = build_tool_surface(
+                            Settings(**_BASE, profile=case.profile),
+                            auth=YakAuth(base_url="http://yak.example", token="eval-token"),
+                            workspace=workspace if case.profile == "planning" else None,
+                            project_code=1,
+                        )
+                        surfaces[case.profile] = surface
+                    names = {tool.name for tool in surface.all_tools()}
+                    missing = (set(case.expect_all) | set(case.expect_any)) - names
+                    self.assertEqual(missing, set(), f"{case.id} missing {missing}")
+                    if case.require_group:
+                        self.assertIn(case.require_group, {group.name for group in surface.groups})
 
 
 class ValidationTests(unittest.TestCase):
@@ -143,6 +147,35 @@ class EvaluateTests(unittest.TestCase):
 
         self.assertFalse(result.passed)
         self.assertIn("exceed", " ".join(result.reasons))
+
+    def test_tool_errors_fail_only_when_requested(self) -> None:
+        strict = evaluate_trace(
+            _case(fail_on_tool_error=True),
+            tools=["list_sync_instances", "get_sync_overview"],
+            tool_errors=["save_model_design: invalid design"],
+        )
+        lenient = evaluate_trace(
+            _case(),
+            tools=["list_sync_instances", "get_sync_overview"],
+            tool_errors=["save_model_design: invalid design"],
+        )
+
+        self.assertFalse(strict.passed)
+        self.assertIn("tool call(s) failed", " ".join(strict.reasons))
+        self.assertTrue(lenient.passed)
+
+    def test_required_tool_success(self) -> None:
+        case = _case(require_tool_success=("save_model_design",))
+        missing = evaluate_trace(case, tools=["list_sync_instances"], succeeded_tools=[])
+        passed = evaluate_trace(
+            case,
+            tools=["list_sync_instances", "get_sync_overview", "save_model_design"],
+            succeeded_tools=["save_model_design"],
+        )
+
+        self.assertFalse(missing.passed)
+        self.assertIn("did not succeed", " ".join(missing.reasons))
+        self.assertTrue(passed.passed, passed.reasons)
 
     def test_analysis_tool_results_have_their_own_budget(self) -> None:
         result = evaluate_trace(

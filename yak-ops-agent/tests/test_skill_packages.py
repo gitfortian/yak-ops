@@ -48,6 +48,7 @@ class InstalledPackageTests(unittest.TestCase):
                 "project-inspection",
                 "schedule-overview",
                 "schedule-troubleshooting",
+                "intelligent-modeling",
             },
         )
         for package in packages.values():

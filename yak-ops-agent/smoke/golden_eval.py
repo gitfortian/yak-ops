@@ -63,24 +63,27 @@ def run_static(cases: list[GoldenCase]) -> int:
     failures = 0
     surfaces = {}
     print("== 静态检查（工具面）==")
-    for case in cases:
-        surface = surfaces.get(case.profile)
-        if surface is None:
-            surface = build_tool_surface(
-                _static_settings(case),
-                auth=YakAuth(base_url="http://yak.example", token="eval-token"),
-                project_code=1,
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = SessionWorkspace(Path(tmp) / "workspace")
+        for case in cases:
+            surface = surfaces.get(case.profile)
+            if surface is None:
+                surface = build_tool_surface(
+                    _static_settings(case),
+                    auth=YakAuth(base_url="http://yak.example", token="eval-token"),
+                    workspace=workspace if case.profile == "planning" else None,
+                    project_code=1,
+                )
+                surfaces[case.profile] = surface
+            names = {tool.name for tool in surface.all_tools()}
+            missing = sorted((set(case.expect_all) | set(case.expect_any)) - names)
+            group_ok = case.require_group is None or any(
+                group.name == case.require_group for group in surface.groups
             )
-            surfaces[case.profile] = surface
-        names = {tool.name for tool in surface.all_tools()}
-        missing = sorted((set(case.expect_all) | set(case.expect_any)) - names)
-        group_ok = case.require_group is None or any(
-            group.name == case.require_group for group in surface.groups
-        )
-        ok = not missing and group_ok
-        failures += 0 if ok else 1
-        detail = "OK" if ok else f"missing tools={missing} group={group_ok}"
-        print(f"  [{'PASS' if ok else 'FAIL'}] {case.id} ({case.profile}) {detail}")
+            ok = not missing and group_ok
+            failures += 0 if ok else 1
+            detail = "OK" if ok else f"missing tools={missing} group={group_ok}"
+            print(f"  [{'PASS' if ok else 'FAIL'}] {case.id} ({case.profile}) {detail}")
     print(f"\n案例 {len(cases)}，失败 {failures}")
     return 0 if failures == 0 else 1
 
@@ -100,6 +103,7 @@ async def _run_turn(agent, question: str) -> dict:
     names: dict[str, str] = {}
     result_text: dict[str, str] = {}
     tool_state: dict[str, str] = {}
+    succeeded: set[str] = set()
     activated: set[str] = set()
     text: list[str] = []
     pending = UserMsg(name="user", content=question)
@@ -121,6 +125,8 @@ async def _run_turn(agent, question: str) -> dict:
                 )
             elif isinstance(event, ToolResultEndEvent):
                 tool_state[event.tool_call_id] = event.state
+                if event.state == "success" and event.tool_call_id in names:
+                    succeeded.add(names[event.tool_call_id])
             elif isinstance(event, TextBlockDeltaEvent):
                 text.append(event.delta)
             elif isinstance(event, RequireUserConfirmEvent):
@@ -151,6 +157,7 @@ async def _run_turn(agent, question: str) -> dict:
         "answer": "".join(text).strip(),
         "activated_groups": sorted(activated),
         "tool_errors": tool_errors,
+        "succeeded_tools": sorted(succeeded),
     }
 
 
@@ -195,8 +202,9 @@ async def _run_cases(
                 activated_groups=turn["activated_groups"],
                 reset_output=turn["reset_output"],
                 answer=turn["answer"],
+                tool_errors=turn["tool_errors"],
+                succeeded_tools=turn["succeeded_tools"],
             )
-            result.tool_errors = turn["tool_errors"]
         except Exception as ex:  # noqa: BLE001 - one failed case must not stop the suite
             result = evaluate_trace(case, tools=[], answer="")
             result.reasons.append(f"run failed: {ex}")
