@@ -95,6 +95,46 @@ def _evidence(entry: dict[str, Any]) -> str:
     return " / ".join(parts)
 
 
+_CAVEAT_FINDINGS = frozenset({"LOW_SAMPLE"})
+
+
+def _group_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse multiple findings on one object into a single alert item."""
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for entry in findings:
+        object_key = (str(entry.get("domain") or ""), str(entry.get("objectId") or ""))
+        group = groups.get(object_key)
+        if group is None:
+            group = {
+                "domain": entry.get("domain"),
+                "objectId": entry.get("objectId"),
+                "name": entry.get("name"),
+                "owner": entry.get("owner"),
+                "severity": entry.get("severity"),
+                "status": entry.get("status"),
+                "firstSeen": entry.get("firstSeen"),
+                "evidence": entry.get("evidence") or {},
+                "findings": [],
+            }
+            groups[object_key] = group
+        finding = str(entry.get("finding") or "")
+        if finding and finding not in group["findings"]:
+            group["findings"].append(finding)
+        if _SEVERITY_RANK.get(str(entry.get("severity")), 0) > _SEVERITY_RANK.get(
+            str(group.get("severity")), 0
+        ):
+            group["severity"] = entry.get("severity")
+            group["evidence"] = entry.get("evidence") or {}
+        if entry.get("status") == "new":
+            group["status"] = "new"
+        if not group.get("owner") and entry.get("owner"):
+            group["owner"] = entry.get("owner")
+        first = entry.get("firstSeen")
+        if first and (not group.get("firstSeen") or first < group["firstSeen"]):
+            group["firstSeen"] = first
+    return list(groups.values())
+
+
 def build_payload(
     report: dict[str, Any],
     findings: list[dict[str, Any]],
@@ -102,7 +142,8 @@ def build_payload(
     max_items: int = 10,
 ) -> dict[str, Any]:
     limit = max(1, int(max_items))
-    items = findings[:limit]
+    groups = _group_findings(findings)
+    items = groups[:limit]
     return {
         "projectCode": report.get("projectCode"),
         "generatedAt": report.get("generatedAt"),
@@ -113,7 +154,8 @@ def build_payload(
         "overlapRisk": bool(report.get("overlapRisk")),
         "itemsTruncated": bool(report.get("itemsTruncated")),
         "findingsTotal": len(findings),
-        "findingsOmitted": max(0, len(findings) - len(items)),
+        "objectsTotal": len(groups),
+        "objectsOmitted": max(0, len(groups) - len(items)),
         "findings": [
             {
                 "status": entry.get("status"),
@@ -121,7 +163,10 @@ def build_payload(
                 "domain": entry.get("domain"),
                 "name": entry.get("name"),
                 "objectId": entry.get("objectId"),
-                "finding": entry.get("finding"),
+                "finding": ", ".join(
+                    [name for name in entry["findings"] if name not in _CAVEAT_FINDINGS]
+                    or entry["findings"]
+                ),
                 "owner": entry.get("owner"),
                 "evidence": entry.get("evidence") or {},
                 "evidenceText": _evidence(entry),
@@ -160,9 +205,9 @@ def render_text(payload: dict[str, Any]) -> str:
             f"{item.get('domain')} · {item.get('name')} ({item.get('objectId')}) · "
             f"{item.get('finding')} · {owner}{evidence}"
         )
-    omitted = int(payload.get("findingsOmitted") or 0)
+    omitted = int(payload.get("objectsOmitted") or 0)
     if omitted:
-        lines.append(f"- 另有 {omitted} 条未在告警中展开，见巡检报告")
+        lines.append(f"- 另有 {omitted} 个对象未在告警中展开，见巡检报告")
     return _fit_bytes("\n".join(lines))
 
 

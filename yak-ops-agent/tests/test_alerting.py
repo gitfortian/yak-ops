@@ -102,13 +102,30 @@ class PayloadTests(unittest.TestCase):
         self.assertIn("负责人 admin", text)
         self.assertIn("STUCK", text)
 
-    def test_payload_reports_omitted_items(self) -> None:
+    def test_payload_reports_omitted_objects(self) -> None:
         report = {"projectCode": 7, "summary": {}, "coverage": {}}
 
         payload = alerting.build_payload(report, [_entry(str(i)) for i in range(5)], max_items=2)
 
         self.assertEqual(len(payload["findings"]), 2)
-        self.assertEqual(payload["findingsOmitted"], 3)
+        self.assertEqual(payload["objectsTotal"], 5)
+        self.assertEqual(payload["objectsOmitted"], 3)
+
+    def test_findings_on_one_object_are_grouped(self) -> None:
+        report = {"projectCode": 7, "summary": {}, "coverage": {}}
+        findings = [
+            _entry("a", finding="FAILURE_RATE"),
+            _entry("a", finding="LOW_SAMPLE"),
+            _entry("a", finding="NO_SUCCESS"),
+        ]
+
+        payload = alerting.build_payload(report, findings)
+        text = alerting.render_text(payload)
+
+        self.assertEqual(payload["findingsTotal"], 3)
+        self.assertEqual(payload["objectsTotal"], 1)
+        self.assertEqual(payload["findings"][0]["finding"], "FAILURE_RATE, NO_SUCCESS")
+        self.assertEqual(text.count("task-a"), 1)
 
 
 class SendAlertTests(unittest.TestCase):

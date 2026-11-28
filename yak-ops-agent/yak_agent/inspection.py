@@ -53,7 +53,13 @@ def run_inspection(
     except (KeyError, OSError, ValueError, SkillPackageError) as ex:
         raise InspectionUnavailable(f"inspection script is unavailable: {ex}") from ex
 
-    args = {"days": max(1, min(30, int(days))), "limit": 50, "stuckMinutes": 60}
+    args = {
+        "days": max(1, min(30, int(days))),
+        "limit": 50,
+        "stuckMinutes": 60,
+        # The host writes full artifacts; the model-facing script keeps 4000.
+        "maxOutputChars": 12000,
+    }
     code = f"ARGS = {args!r}\n{source}"
     started = time.monotonic()
     result = ptc_runner.run_analysis(

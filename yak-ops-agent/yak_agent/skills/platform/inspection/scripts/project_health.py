@@ -16,7 +16,7 @@ ARGS = globals().get("ARGS", {})
 
 _UTC = UTC
 _CST = timezone(timedelta(hours=8))
-_MAX_INSTANCES = 500
+_MAX_INSTANCES = 2000
 _PAGE_SIZE = 50
 _MAX_OUTPUT_CHARS = 4000
 _SHORT_FAILURE_SECONDS = 60
@@ -330,6 +330,8 @@ def _items(current, baseline, *, domain, kind, now, names=None, owners=None):
 days = _bounded(ARGS.get("days"), 7, 1, 30)
 limit = _bounded(ARGS.get("limit"), 20, 1, 50)
 stuck_minutes = _bounded(ARGS.get("stuckMinutes"), 60, 1, 10080)
+_MAX_INSTANCES = _bounded(ARGS.get("maxInstances"), _MAX_INSTANCES, 100, 5000)
+_MAX_OUTPUT_CHARS = _bounded(ARGS.get("maxOutputChars"), _MAX_OUTPUT_CHARS, 2000, 16000)
 
 now = datetime.now(_UTC)
 current_since = now - timedelta(days=days)

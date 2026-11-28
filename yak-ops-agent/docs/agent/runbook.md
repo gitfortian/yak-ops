@@ -97,7 +97,7 @@ schtasks /Create /SC DAILY /TN "YakOpsInspection" /ST 08:00 /TR "D:\yak-ops\yak-
 | --- | --- |
 | 退出码 2，提示 cocoon | 安装/修复 cocoon 沙箱；确定性模式没有降级路径 |
 | 退出码 2，HTTP 401/403 | 检查 `YAK_OPS_TOKEN` / `--session-id` 与项目权限 |
-| `overlapRisk=true` | 同步扫描达到 500 上限，调度段可能仍含未排除的同步工作流；总计不是精确值，需缩小窗口或提高上限（后续项） |
+| `overlapRisk=true` | 同步扫描达到上限（默认 2000），调度段可能仍含未排除的同步工作流；总计不是精确值，需缩小窗口或提高上限 |
 | `itemsTruncated=true` | 异常条目超过上限；本次不判 `resolved`，需要缩小窗口 |
 | `coverage.<domain>.complete=false` | 该域样本不完整，报告中的缺失项只是“未知”，不是“已恢复” |
 | 报告 owner 为 `—` | 该任务/实例对应的 workflow 定义已不存在（孤儿），无法解析定义负责人 |

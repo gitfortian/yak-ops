@@ -280,7 +280,7 @@ class PaginationAndBudgetTests(unittest.TestCase):
     def test_scan_cap_marks_truncated(self) -> None:
         workflows = [_workflow_row("2001", "SUCCESS", 120 + index, 60) for index in range(520)]
 
-        payload = _run({"days": 7}, workflows=workflows)
+        payload = _run({"days": 7, "maxInstances": 500}, workflows=workflows)
 
         self.assertEqual(payload["scanned"]["schedule"], 500)
         self.assertTrue(payload["truncated"])
@@ -291,7 +291,7 @@ class PaginationAndBudgetTests(unittest.TestCase):
     def test_incomplete_sync_scan_flags_overlap_risk(self) -> None:
         sync = [_sync_row("1001", "SUCCESS", 120 + index, 60) for index in range(520)]
 
-        payload = _run({"days": 7}, sync=sync)
+        payload = _run({"days": 7, "maxInstances": 500}, sync=sync)
 
         self.assertEqual(payload["coverage"]["dataSync"], {"scanned": 500, "complete": False})
         self.assertTrue(payload["overlapRisk"])
