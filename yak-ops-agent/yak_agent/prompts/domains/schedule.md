@@ -6,10 +6,12 @@
 
 1. 先 `list_workflows` 把 `workflowDefinitionCode` 和名称对上；查实例时不要编造 code。
 2. 实例查询用 `list_workflow_instances`（按定义/状态/时间窗口过滤）；时间是 UTC，展示换算平台时区。
-3. 状态语义：`SUCCESS` 成功；`FAILURE` 失败；`RUNNING_EXECUTION`/`SUBMITTED_SUCCESS` 未结束；`STOP`/`PAUSE` 是人为或调度暂停；`FAILOVER` 是故障转移中。`STOP` 不等于失败。
+   单页固定 5 条，`total` 是匹配总数（失败可能上千条）：只列最新一页并说明总数，
+   不要逐页枚举全量；趋势/全量巡检用 analysis 脚本。
+3. 状态语义：`SUCCESS` 成功；`FAILURE` 失败；`RUNNING_EXECUTION`/`SUBMITTED_SUCCESS` 未结束；`STOP`/`PAUSE` 是人为或调度暂停；`FAILOVER` 是故障转移中。`STOP` 不等于失败。工作流状态没有 `KILL`/`DISPATCH`（那是任务实例状态），任务被终止看任务实例状态。
 4. 失败排查：`get_workflow_instance` 确认状态 → `list_workflow_instance_tasks` 找失败任务 →
-   `query_task_log(task_instance_id, limit≤50)` 读尾部；需要全量日志时在 analysis 组执行脚本，
-   不要把原始日志贴进回答。
+   `reset_tools(analysis=True)`，执行 `schedule-troubleshooting` 的 `analyze_task_log.py` 脚本；
+   脚本内下载完整日志并只返回结论，不要把原始日志贴进回答（模型侧没有日志查询工具）。
 5. 结论必须带工作流实例 id、任务实例 id、状态和证据（字段/日志行）；没有证据就说缺口。
 6. 本领域当前只有只读工具：不要承诺重跑、补数、停止等写操作；需要时说明要切到调度执行能力（后续接入）。
 

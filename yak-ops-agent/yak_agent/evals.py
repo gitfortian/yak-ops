@@ -55,7 +55,10 @@ class EvalResult:
     tools: list[str] = field(default_factory=list)
     max_result_chars: int = 0
     large_results: int = 0
+    large_tools: list[str] = field(default_factory=list)
+    analysis_large_results: int = 0
     group_activated: bool = False
+    tool_errors: list[str] = field(default_factory=list)
 
 
 def _names(value: Any, field: str, path: Path) -> tuple[str, ...]:
@@ -139,14 +142,22 @@ def evaluate_trace(
     tools: list[str],
     attempted_tools: list[str] | None = None,
     result_chars: list[int] | None = None,
+    result_tools: list[str] | None = None,
+    analysis_tools: set[str] | None = None,
     activated_groups: list[str] | None = None,
     reset_output: str = "",
     answer: str = "",
 ) -> EvalResult:
-    """Score one turn against the case's expected and forbidden tools."""
+    """Score one turn against the case's expected and forbidden tools.
+
+    The 8KB budget applies to non-analysis tools. Analysis tools have their own
+    (16KB) cap, so they are counted separately instead of failing the case.
+    """
     used = list(tools)
     attempted = list(attempted_tools) if attempted_tools is not None else used
     result_chars = result_chars or []
+    result_tools = result_tools or []
+    analysis = set(analysis_tools or ())
     reasons: list[str] = []
 
     missing_all = [name for name in case.expect_all if name not in used]
@@ -171,9 +182,20 @@ def evaluate_trace(
         reasons.append(f"group {case.require_group!r} was not activated")
 
     max_chars = max(result_chars, default=0)
-    large = sum(1 for chars in result_chars if chars > case.max_result_chars)
+    oversized = [index for index, chars in enumerate(result_chars) if chars > case.max_result_chars]
+    large_indices = [
+        index
+        for index in oversized
+        if not (index < len(result_tools) and result_tools[index] in analysis)
+    ]
+    analysis_large = len(oversized) - len(large_indices)
+    large = len(large_indices)
+    large_tools = sorted(
+        {result_tools[index] for index in large_indices if index < len(result_tools)}
+    )
     if large:
-        reasons.append(f"{large} tool result(s) exceed {case.max_result_chars} characters")
+        detail = f" ({', '.join(large_tools)})" if large_tools else ""
+        reasons.append(f"{large} tool result(s) exceed {case.max_result_chars} characters{detail}")
 
     if case.answer_any and not any(word.lower() in answer.lower() for word in case.answer_any):
         reasons.append(f"answer is missing all of: {', '.join(case.answer_any)}")
@@ -185,6 +207,8 @@ def evaluate_trace(
         tools=used,
         max_result_chars=max_chars,
         large_results=large,
+        large_tools=large_tools,
+        analysis_large_results=analysis_large,
         group_activated=group_activated,
     )
 
@@ -198,6 +222,8 @@ def summarize(results: list[EvalResult]) -> dict[str, Any]:
         "passed": passed,
         "passRate": round(passed / total, 3) if total else 0.0,
         "largeResults": sum(result.large_results for result in results),
+        "analysisLargeResults": sum(result.analysis_large_results for result in results),
+        "toolErrors": sum(len(result.tool_errors) for result in results),
         "analysisCases": len(analysis_cases),
         "analysisActivated": sum(1 for result in analysis_cases if result.group_activated),
     }
@@ -217,7 +243,10 @@ def dump_results(results: list[EvalResult], path: Path) -> None:
                 "tools": result.tools,
                 "maxResultChars": result.max_result_chars,
                 "largeResults": result.large_results,
+                "largeTools": result.large_tools,
+                "analysisLargeResults": result.analysis_large_results,
                 "groupActivated": result.group_activated,
+                "toolErrors": result.tool_errors,
             }
             for result in results
         ],

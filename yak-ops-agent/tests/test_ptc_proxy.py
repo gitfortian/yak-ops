@@ -16,7 +16,15 @@ class PtcProxyPathTests(unittest.TestCase):
             ("GET", "/projects/1/data-sync/overview"),
             ("GET", "/projects/1/data-sync/instances"),
             ("GET", "/projects/1/data-sync/instances/9"),
-            ("GET", "/log/detail"),
+            ("GET", "/projects/1/datasources"),
+            ("GET", "/projects/1/datasources/7"),
+            ("GET", "/projects/1/datasources/tables"),
+            ("GET", "/projects/1/datasources/tableColumns"),
+            ("GET", "/projects/1/workflow-definition"),
+            ("GET", "/projects/1/workflow-instances"),
+            ("GET", "/projects/1/workflow-instances/5"),
+            ("GET", "/projects/1/workflow-instances/5/tasks"),
+            ("GET", "/projects/1/task-instances"),
             ("GET", "/log/download-log"),
         )
         for method, path in allowed:
@@ -59,6 +67,7 @@ class PtcProxyPathTests(unittest.TestCase):
             ("POST", "/projects/1/task-instances/1/force-success"),
             ("GET", "/projects/1/data-sync/tasks/1/publish"),
             ("GET", "/projects/1/data-sync/tasks/1/extra"),
+            ("GET", "/log/detail"),
             ("PATCH", "/projects/1/data-sync/tasks/1"),
         )
         for method, path in blocked:

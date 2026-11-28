@@ -60,20 +60,6 @@ entries:
     risk: readonly
     note: 实例详情
 
-  - operationId: queryLog
-    tool: query_task_log
-    domain: data-sync
-    surface: platform
-    risk: readonly
-    note: 任务实例日志（分页）
-
-  - operationId: downloadTaskLog
-    tool: download_task_log
-    domain: task-log
-    surface: platform
-    risk: readonly
-    note: 下载任务实例完整日志文件（PTC 分析用）
-
   # ---------------- datasource catalog (read) ----------------
   # 新建/修改同步任务需要真实的数据源、库、表和字段；只暴露只读目录接口。
   - operationId: queryDataSourceListPaging

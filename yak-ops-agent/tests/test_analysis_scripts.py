@@ -15,6 +15,14 @@ from pathlib import Path
 _SKILLS = Path(__file__).resolve().parent.parent / "yak_agent" / "skills" / "data-sync"
 _OVERVIEW = _SKILLS / "overview" / "scripts"
 _TROUBLESHOOTING = _SKILLS / "troubleshooting" / "scripts"
+_SCHEDULE_TROUBLESHOOTING = (
+    Path(__file__).resolve().parent.parent
+    / "yak_agent"
+    / "skills"
+    / "schedule"
+    / "troubleshooting"
+    / "scripts"
+)
 _MAX_OUTPUT_CHARS = 4096
 
 
@@ -376,6 +384,34 @@ class SearchLogsTests(unittest.TestCase):
         self.assertTrue(payload["truncated"])
 
 
+class ScheduleLogAnalysisTests(unittest.TestCase):
+    def test_analyzes_failed_tasks_from_the_workflow(self) -> None:
+        sdk = types.ModuleType("yak_agent_sdk")
+        sdk.list_workflow_instance_tasks = lambda instance_id: {
+            "workflowInstanceState": "FAILURE",
+            "taskList": [
+                {"id": 7, "name": "sync_orders", "state": "FAILURE"},
+                {"id": 8, "name": "notify", "state": "SUCCESS"},
+            ],
+        }
+        sdk.download_task_log = lambda task_instance_id: (
+            "2026-11-27 17:40:12 INFO start\n"
+            "Caused by: java.sql.SQLException: Duplicate entry '1' for key 'PRIMARY'\n"
+        )
+
+        payload = _run(
+            _SCHEDULE_TROUBLESHOOTING / "analyze_task_log.py",
+            {"workflowInstanceId": 1129},
+            sdk,
+        )
+
+        self.assertEqual(payload["workflowState"], "FAILURE")
+        self.assertEqual(payload["analyzed"], 1)
+        self.assertEqual(payload["tasks"][0]["taskInstanceId"], 7)
+        self.assertEqual(payload["tasks"][0]["rootCause"], "唯一约束冲突")
+        self.assertEqual(payload["tasks"][0]["evidenceLine"], 2)
+
+
 class ScriptInventoryTests(unittest.TestCase):
     expected = {
         "data-sync-overview": ("rank_durations.py", "aggregate_failures.py"),
@@ -384,6 +420,7 @@ class ScriptInventoryTests(unittest.TestCase):
             "scan_stuck.py",
             "search_logs.py",
         ),
+        "schedule-troubleshooting": ("analyze_task_log.py",),
     }
 
     def test_documented_scripts_exist_and_compile(self) -> None:

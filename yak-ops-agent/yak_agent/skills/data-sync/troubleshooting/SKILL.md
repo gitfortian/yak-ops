@@ -1,34 +1,34 @@
 ---
 name: data-sync-troubleshooting
-description: 数据同步任务排查工作手册——实例状态语义、单实例/多实例排查路径、全量日志分析脚本、常见根因、耗时口径与高危红线。任务失败、实例挂起、耗时异常或需要全量日志根因分析时使用。
+description: 数据同步任务排查工作手册——实例状态语义、单实例/多实例排查路径、全量日志分析脚本、常见根因、耗时口径与高危红线。任务失败、实例挂起、耗时异常、失败模式占比、OOM/唯一约束等日志检索与分类统计时使用。
 ---
 
 # 数据同步任务排查
 
 ## 适用场景
 
-任务为什么失败、实例一直挂起、耗时异常、要不要重跑或停止；单实例小日志排查，以及多实例/全量日志的根因分析。
+任务为什么失败、实例一直挂起、耗时异常、要不要重跑或停止；单实例小日志排查，以及多实例/全量日志的根因分析、失败模式占比和日志关键词检索。
 
 ## 状态语义（实例 status → 含义与处置）
 
 | 状态 | 含义 | 处置建议 |
 | --- | --- | --- |
-| SUBMITTED_SUCCESS / DISPATCH | 已提交、调度中 | 尚未开始执行，等待即可 |
+| SUBMITTED_SUCCESS / DISPATCH / DELAY_EXECUTION | 已提交、调度中、延迟执行 | 尚未开始执行，等待即可 |
 | RUNNING_EXECUTION | 运行中 | 需要停止用 stop_task_instance（需确认） |
+| PAUSE | 暂停 | — |
 | FAILURE | 执行失败 | 读日志尾部定位根因 |
 | SUCCESS | 成功 | — |
-| KILL / STOP | 被手动停止或取消 | 确认是否为人为操作 |
-| PAUSE / READY_PAUSE | 暂停 | — |
+| FORCED_SUCCESS | 被强制成功 | 数据正确性未验证，必须提示 |
+| KILL | 被手动停止或终止 | 确认是否为人为操作 |
 | NEED_FAULT_TOLERANCE | **挂起未结束**（有 startTime 无 endTime） | 不是失败，是卡住；可停止后重跑 |
 
 ## 排查路径（先判断规模）
 
-1. **定位实例**：`list_sync_instances(status=FAILURE, page_size=50)`（或按 `taskCode`），
-   再用 `get_sync_instance_detail(instance_id)` 确认状态、起止时间、workflowInstanceId。
-2. **单实例、尾部够用**：`query_task_log(task_instance_id, limit=50)` 看日志最后几行，
-   找第一条 `Caused by` / `ERROR`；不要一次拉 200 行。
-3. **多实例、全量日志、聚合或排序**：先 `reset_tools(analysis=True)` 激活 analysis 组，
-   再执行内置脚本（沙箱内处理完整日志，只返回结论）：
+1. **定位实例**：`list_sync_instances(status=FAILURE, page_size≤10)`（或按 `taskCode`），
+   先看 `total`、只取最新一页，再用 `get_sync_instance_detail(instance_id)` 确认状态、起止时间、workflowInstanceId。
+2. **日志只在脚本内处理**：模型侧没有日志查询工具。先 `reset_tools(analysis=True)` 激活 analysis 组，
+   再执行内置脚本；脚本内用 `sdk.download_task_log` 下载完整日志并自行解析，只返回结论。
+3. **单实例或多实例都走同一入口**：
 
    ```text
    run_skill_script(
@@ -38,9 +38,10 @@ description: 数据同步任务排查工作手册——实例状态语义、单�
    )
    ```
 
+   需要按关键字扫多份日志时用 `search_logs.py`，不要自己拼日志正文。
+
 4. **证据口径**：每个结论带实例 id、taskName、`evidenceLine`、`evidence` 原文；
-   不把原始日志写进回答。`download_task_log` 进入上下文前截断 16KB，
-   只能用于直接看某段，不能当完整日志下结论。
+   不把原始日志写进回答。日志正文不会进入上下文，脚本未覆盖的范围要标注。
 
 ## 内置脚本
 
@@ -95,9 +96,9 @@ description: 数据同步任务排查工作手册——实例状态语义、单�
 
 ## 反例
 
-- ❌ 用 `query_task_log` 连续翻页，把几万行日志读进上下文；
+- ❌ 试图直接调用日志查询接口，或把几万行日志读进上下文（模型侧没有日志工具）；
 - ❌ 只报表层 `Flink CDC job execution failed`，不追 `Caused by`；
-- ❌ 把 `download_task_log` 的 16KB 截断内容当作完整日志下结论；
+- ❌ 在脚本外打印/粘贴日志正文，或把截断内容当作完整日志下结论；
 - ❌ 没有实例 id / 证据行就下结论。
 
 ## 参考资料

@@ -102,7 +102,8 @@ schtasks /Create /SC DAILY /TN "YakOpsInspection" /ST 08:00 /TR "D:\yak-ops\yak-
 .venv/Scripts/python smoke/golden_eval.py --live --project-code 1 --ids E1,E5,E7
 ```
 
-- 指标：passRate、analysis 激活率、单次结果超 8KB 数；
+- 运行前先做只读预检；凭据/后端不可用时退出 2，不把 401 轨迹计入结果；
+- 指标：passRate、analysis 激活率、非 analysis 工具单次超 8KB 数、analysis 工具超 8KB 数、工具错误数；
 - 默认 passRate < 90% 退出 1；结果写 `reports/evals/golden-<UTC>.json`；
 - 断言的是工具轨迹，不是 LLM judge；回答质量仍需人工抽查。
 

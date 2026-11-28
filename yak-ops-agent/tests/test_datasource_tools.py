@@ -61,7 +61,7 @@ class DataSourceToolTests(unittest.TestCase):
         self.assertEqual(path, "/projects/1/datasources")
         self.assertEqual(
             query,
-            {"searchVal": "orders", "type": "MYSQL", "pageNo": 1, "pageSize": 20},
+            {"searchVal": "orders", "type": "MYSQL", "pageNo": 1, "pageSize": 10},
         )
 
     def test_get_data_source_uses_path_id(self) -> None:
@@ -86,7 +86,7 @@ class DataSourceToolTests(unittest.TestCase):
                 "database": "ds",
                 "keyword": "orders",
                 "pageNo": 1,
-                "pageSize": 50,
+                "pageSize": 10,
             },
         )
 
@@ -119,7 +119,7 @@ class DataSourceToolTests(unittest.TestCase):
         )
         self.assertEqual(
             self.tools["list_data_sources"].input_schema["properties"]["page_size"]["default"],
-            20,
+            10,
         )
 
 

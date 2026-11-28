@@ -49,7 +49,7 @@ from yak_agent.tools.builder import build_auth, build_tool_surface  # noqa: E402
 from yak_agent.workspace import SessionWorkspace  # noqa: E402
 from yak_agent.yak_client import YakAuth, stats_snapshot  # noqa: E402
 
-ANALYSIS_TOOLS = frozenset({"download_task_log", "run_skill_script", "read_skill_resource"})
+ANALYSIS_TOOLS = frozenset({"run_skill_script", "read_skill_resource"})
 SCRIPT_TOOLS = frozenset({"run_skill_script"})
 _ROOT_CAUSES = ("唯一约束", "duplicate", "连接", "checkpoint")
 

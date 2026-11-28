@@ -46,24 +46,23 @@ from yak_agent.yak_client import YakApiError, YakAuth
 _LOGGER = logging.getLogger(__name__)
 
 # `analysis` is a capability gate, not a domain grouping plan
-# (docs/commercial/tool-group-plan.md): it only hides big-result tools so raw
-# logs stay in the sandbox. Scenario skills stay in `basic`; the group carries
-# tools, not instructions. Domain groups (data-sync/modeling/...) remain a
-# separate commercial phase.
+# (docs/commercial/tool-group-plan.md): it carries sandboxed script execution
+# (run_skill_script / read_skill_resource), so raw logs never enter the
+# conversation. Scenario skills stay in `basic`; the group carries tools, not
+# instructions. Domain groups (data-sync/modeling/...) remain a separate
+# commercial phase.
 _ANALYSIS_GROUP = "analysis"
-_ANALYSIS_OPERATION_IDS = frozenset({"download_task_log"})
 # Profiles that are not tied to one domain: `planning` inventories every domain
 # without analysis, `general` is the cross-domain ops/inspection view.
 _BUILTIN_PROFILES = frozenset({"planning", "general"})
 _ANALYSIS_GROUP_DESCRIPTION = (
-    "大数据量日志与跨实例分析：下载完整日志、执行技能包内置脚本、读取技能参考资料。"
+    "大数据量日志与跨实例分析：执行技能包内置脚本、读取技能参考资料。"
     "需要全量日志根因、跨实例聚合、耗时排序或批量统计时激活；简单状态查询不需要。"
 )
 _ANALYSIS_GROUP_INSTRUCTIONS = (
-    "全量日志/多实例分析按技能 data-sync-troubleshooting 的说明执行内置脚本"
-    "（run_skill_script，args_json 传参数），脚本在沙箱内处理全量数据、只返回结论；"
-    "概览/趋势聚合按 data-sync-overview 的说明处理；不要用 query_task_log 反复翻页"
-    "把原始日志读进上下文。"
+    "全量日志/多实例分析按技能说明执行内置脚本（run_skill_script，args_json 传参数）："
+    "脚本在沙箱内下载完整日志并处理，只返回结论。不要尝试把日志正文读进上下文，"
+    "模型侧没有日志查询工具。概览/趋势聚合按 data-sync-overview 的说明处理。"
 )
 
 
@@ -179,12 +178,6 @@ def build_tool_surface(
         if not _visible(op, profile, broad):
             continue
         tool = _operation_tool(op, auth, project_code)
-        if op["id"] in _ANALYSIS_OPERATION_IDS:
-            if grouped:
-                analysis_tools.append(tool)
-            elif not planning:
-                basic_tools.append(tool)
-            continue
         basic_tools.append(tool)
     basic_tools.extend(build_time_tools())
 
@@ -206,8 +199,6 @@ def build_tool_surface(
     # write-oriented scenarios out of read-only profiles and domain scenarios
     # out of other domains' profiles.
     available = {tool.name for tool in basic_tools} | {"memory_search"}
-    if grouped:
-        available |= set(_ANALYSIS_OPERATION_IDS)
     if not planning:
         # Skill tools are built after filtering; declare them as available so
         # scenarios that depend on them are not dropped.
@@ -311,7 +302,7 @@ def _build_ptc_tool(
             return None
 
         async def run_analysis_script(code: str, timeout_seconds: int = 60) -> ToolChunk:
-            """Write and run a Python analysis script in the sandboxed executor (cocoon: host mounts read-only, process limits, per-run proxy token). The user is asked to confirm each run. Use for log root-cause analysis (download the FULL log via download_task_log, grep the Caused by chain), cross-instance aggregation, or anything too large to fit in context. The SDK functions (list_sync_tasks, get_sync_task, list_sync_instances, get_sync_instance_detail, query_task_log, download_task_log, preview_sync_task, get_sync_overview) return parsed dicts; writes are disabled inside scripts. Print conclusions — only stdout returns to you, stdout is truncated at 16 KB (the full output is offloaded to the workspace when that happens). Files you write in the current directory persist across turns.
+            """Write and run a Python analysis script in the sandboxed executor (cocoon: host mounts read-only, process limits, per-run proxy token). The user is asked to confirm each run. Use for log root-cause analysis: download the FULL log inside the script via sdk.download_task_log and grep the Caused by chain; only print the conclusion. Also use for cross-instance aggregation or anything too large to fit in context. The SDK functions (list_sync_tasks, get_sync_task, list_sync_instances, get_sync_instance_detail, download_task_log, preview_sync_task, get_sync_overview) return parsed dicts; writes are disabled inside scripts. Never print raw log text — print conclusions only; stdout is truncated at 16 KB. Files you write in the current directory persist across turns.
 
             Args:
                 code: Python 3 script body. `import yak_agent_sdk as sdk` then call its functions; print the conclusion.

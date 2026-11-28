@@ -14,8 +14,8 @@ description: 数据同步概览分析手册——项目健康度、最近执行�
 1. **确定时间窗口**：涉及今天/昨天/最近 N 小时先 `get_current_time`；
    接口时间是 UTC，展示时换算平台时区。
 2. **整体概览**：`get_sync_overview`。
-3. **最近实例**：`list_sync_instances(status=..., task_code=..., page_size≤50)`，
-   按时间窗口过滤；不要一次拉全量。
+3. **最近实例**：`list_sync_instances(status=..., task_code=..., page_size≤10)`，
+   按时间窗口过滤；单页默认 5，先看 `total`，只列最新一页，不要一次拉全量。
 4. **计数与对比**：按状态/任务聚合；跨页聚合、耗时排序或趋势分析属于大数据量场景，
    先 `reset_tools(analysis=True)`，再用下面的内置脚本；不要分页把全量实例/日志拉进上下文。
 5. **输出**：时间窗口、任务数、实例数、成功/失败/运行中、Top 任务/实例、口径说明。

@@ -13,8 +13,7 @@ required_tools:
   - list_workflow_instances
   - get_workflow_instance
   - list_workflow_instance_tasks
-  - query_task_log
-  - download_task_log
+  - run_skill_script
 outputs:
   - rootCause
   - evidence

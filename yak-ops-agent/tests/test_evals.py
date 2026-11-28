@@ -144,6 +144,20 @@ class EvaluateTests(unittest.TestCase):
         self.assertFalse(result.passed)
         self.assertIn("exceed", " ".join(result.reasons))
 
+    def test_analysis_tool_results_have_their_own_budget(self) -> None:
+        result = evaluate_trace(
+            _case(max_result_chars=1000),
+            tools=["list_sync_instances", "run_skill_script"],
+            result_chars=[2000, 2000],
+            result_tools=["list_sync_instances", "run_skill_script"],
+            analysis_tools={"run_skill_script"},
+        )
+
+        self.assertFalse(result.passed)
+        self.assertEqual(result.large_results, 1)
+        self.assertEqual(result.analysis_large_results, 1)
+        self.assertEqual(result.large_tools, ["list_sync_instances"])
+
     def test_answer_keywords(self) -> None:
         failing = evaluate_trace(
             _case(answer_any=("Caused by",)), tools=["list_sync_instances", "get_sync_overview"]

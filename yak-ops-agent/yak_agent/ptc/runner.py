@@ -50,7 +50,13 @@ _READONLY_PATHS = (
     re.compile(r"/projects/[^/]+/data-sync/overview"),
     re.compile(r"/projects/[^/]+/data-sync/instances"),
     re.compile(r"/projects/[^/]+/data-sync/instances/[^/]+"),
-    re.compile(r"/log/detail"),
+    re.compile(r"/projects/[^/]+/datasources"),
+    re.compile(r"/projects/[^/]+/datasources/[^/]+"),
+    re.compile(r"/projects/[^/]+/workflow-definition"),
+    re.compile(r"/projects/[^/]+/workflow-instances"),
+    re.compile(r"/projects/[^/]+/workflow-instances/[^/]+"),
+    re.compile(r"/projects/[^/]+/workflow-instances/[^/]+/tasks"),
+    re.compile(r"/projects/[^/]+/task-instances"),
     re.compile(r"/log/download-log"),
 )
 _PREVIEW_PATH = re.compile(r"/projects/[^/]+/data-sync/tasks/preview")
@@ -365,6 +371,7 @@ def run_analysis(
     workdir = Path(workdir or Path(tempfile.mkdtemp(prefix="yak-ptc-"))).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     sdk_dir: Path | None = None
+    script: Path | None = None
     run_token = ""
     try:
         if backend == "cocoon":
@@ -409,7 +416,8 @@ def run_analysis(
             rel = workspace.offload("script-stdout", stdout)
             stdout = (
                 _truncate(stdout)
-                + f"\n(FULL stdout offloaded to workspace file: {rel}; read it with read_workspace_file)"
+                + f"\n(FULL stdout offloaded to workspace file: {rel}; process it in code, "
+                "do not read it into the conversation)"
             )
 
         result = {
@@ -422,6 +430,8 @@ def run_analysis(
         return result
     finally:
         unregister_run_auth(run_token)
+        if script is not None:
+            script.unlink(missing_ok=True)
         if sdk_dir is not None:
             shutil.rmtree(sdk_dir, ignore_errors=True)
         if not keep:

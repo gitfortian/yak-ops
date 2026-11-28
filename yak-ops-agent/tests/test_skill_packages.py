@@ -154,14 +154,14 @@ class ManifestValidationTests(unittest.TestCase):
                 Path(tmp),
                 "demo",
                 manifest=(
-                    "group: analysis\nrequired_tools: [download_task_log, run_skill_script]\n"
+                    "group: analysis\nrequired_tools: [list_task_instances, run_skill_script]\n"
                 ),
             )
 
             package = load_skill_packages(Path(tmp))[0]
 
         self.assertEqual(
-            package.manifest["required_tools"], ["download_task_log", "run_skill_script"]
+            package.manifest["required_tools"], ["list_task_instances", "run_skill_script"]
         )
 
     def test_legacy_ptc_tool_is_not_a_valid_requirement(self) -> None:
@@ -176,7 +176,9 @@ class ManifestValidationTests(unittest.TestCase):
             _write_package(
                 Path(tmp),
                 "demo",
-                manifest=("group: basic\nrequired_tools: [download_task_log, run_skill_script]\n"),
+                manifest=(
+                    "group: basic\nrequired_tools: [list_task_instances, run_skill_script]\n"
+                ),
             )
 
             package = load_skill_packages(Path(tmp))[0]

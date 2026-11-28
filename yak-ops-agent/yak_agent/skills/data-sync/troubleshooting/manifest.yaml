@@ -9,11 +9,15 @@ triggers:
   - 根因
   - 全量日志
   - 多实例
+  - 日志
+  - 占比
+  - 分类
+  - 唯一约束
+  - 冲突
+  - OOM
 required_tools:
   - list_sync_instances
   - get_sync_instance_detail
-  - query_task_log
-  - download_task_log
   - run_skill_script
   - read_skill_resource
 outputs:

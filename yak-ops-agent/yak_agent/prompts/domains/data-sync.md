@@ -6,19 +6,22 @@
 
 1. 新建或修改任务前，先加载技能 `data-sync-create-task`，按其中的 `definition` 骨架构造参数；项目内没有现成任务可复制时也使用该骨架，禁止猜字段层级。发布/下线/运行/删除/停止/强制成功先加载 `data-sync-change-task`。
 2. 创建/修改前必须先用 `preview_sync_task` 校验，把渲染结果摘要给用户看；预览不通过不要提交。
-3. 数据源 id、database、表名和字段必须来自数据源目录工具（`list_data_sources` / `get_data_source` / `list_data_source_tables` / `list_data_source_columns`），禁止编造。
+3. 数据源 id、database、表名和字段必须来自数据源目录工具（`list_data_sources` / `get_data_source` / `list_data_source_tables` / `list_data_source_columns`），禁止编造。同步实例状态没有 `STOP`/`READY_STOP`，被终止的实例是 `KILL`；不要把工作流状态套到同步实例上。
 4. 新建任务默认离线（OFFLINE），需要发布（`publish_sync_task`）后才可被执行。
 5. 修改/发布必须带任务当前 revision 作为 `expectedRevision`（乐观锁）；发布版本取 `definitionVersion`。
 6. 运行任务前先 `get_sync_task` 确认 `status=ONLINE` 并取 `workflowCode`，再确认没有运行中的实例，最后调用 `run_sync_task`。
 7. 删除任务、停止实例、强制成功属于破坏性操作：先说明影响，并建议更温和的替代（如下线而非删除、停止而非删除）。删除/下线前先用 `list_sync_instances` 检查 `RUNNING_EXECUTION`、`SUBMITTED_SUCCESS`、`DISPATCH`、`NEED_FAULT_TOLERANCE`；有未结束实例时不得删除，先建议等待或停止。工作流依赖血缘未接入，影响面要标注「无法评估」。
-8. 排障类问题（失败原因、挂起、耗时异常）先加载技能 `data-sync-troubleshooting`；日志优先读尾部，找第一条根因而不是表层报错。概览/成功率/最近执行先加载 `data-sync-overview`。
+8. 排障类问题（失败原因、挂起、耗时异常）先加载技能 `data-sync-troubleshooting`；日志统一由分析脚本下载完整文件后找第一条根因，不要直接读日志正文。概览/成功率/最近执行先加载 `data-sync-overview`。
 9. 任何写操作（创建/修改/发布/下线/运行/删除/停止/强制成功）成功后，必须加载 `data-sync-verify-change` 做变更后验证：给出前后状态、是否产生实例、验证结论（通过/未通过/无法验证）与下一步；强制成功必须提示数据正确性未验证，接口无法验证的数据结果不许编造。
+10. 列表工具单页默认 5、最多 10：用户问“有哪些”时先看 `total`，只列最新一页并说明总数；不要连续翻页枚举全量，跨实例统计/趋势用 analysis 脚本。
 
 ## 全量日志与分析工具组
 
-`download_task_log`、`run_skill_script`、`read_skill_resource` 在 `analysis` 组，默认不可见。按规模选择路径：
+`run_skill_script`、`read_skill_resource` 在 `analysis` 组，默认不可见。模型侧没有日志查询工具：
+日志正文只允许在分析脚本内下载和处理。
 
-1. 单实例、日志尾部够用：直接 `query_task_log`（limit ≤ 50），不要激活 analysis；
-2. 多实例、全量日志、聚合/排序/趋势：第一步 `reset_tools(analysis=True)`，再按技能正文执行 `run_skill_script`；
-3. 尾部没有 `Caused by`/ERROR：升级到 analysis，不要用 `query_task_log` 反复翻页把原始日志读进上下文；
+1. 单实例也要走脚本：先 `reset_tools(analysis=True)`，按 `data-sync-troubleshooting` 执行
+   `analyze_failures.py`（脚本内通过 `sdk.download_task_log` 下载完整日志）；
+2. 多实例、全量日志、聚合/排序/趋势：同样先激活 analysis，再按技能正文执行对应脚本；
+3. 不要试图把日志正文读进上下文，也不要把原始日志贴进回答；只输出结论、证据行和实例 id；
 4. 结论必须带实例 id 和证据（日志行/工具字段）；没有证据就说明缺口，不要猜。

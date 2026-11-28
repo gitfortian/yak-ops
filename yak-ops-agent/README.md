@@ -45,13 +45,13 @@ prompts/
 ### 技能标准包与分析工具组
 
 - **包结构**：每个场景一个目录，`manifest.yaml` 声明 `name/version/group/required_tools`；启动期校验名字与 `SKILL.md` frontmatter 一致、`required_tools` 必须已评审（allowlist ∪ 宿主工具），不合法直接 422。没有 manifest 的旧技能默认 `basic`，保持兼容。
-- **两个工具组**：`basic` 常驻；`analysis` 按需激活，承载 `download_task_log`、`run_skill_script`、`read_skill_resource`。多实例/全量日志/聚合时模型先 `reset_tools(analysis=True)`，再执行技能包内脚本；简单单实例问题仍走 `query_task_log`，不激活。
+- **两个工具组**：`basic` 常驻；`analysis` 按需激活，承载 `run_skill_script`、`read_skill_resource`。模型侧没有日志查询工具：任何日志分析都先 `reset_tools(analysis=True)`，由技能脚本在沙箱内 `sdk.download_task_log` 下载完整日志并处理，只把结论带回上下文。
 - **脚本只在沙箱内跑**：`run_skill_script` 从包内 `scripts/` 读源码，在 cocoon 沙箱执行，脚本经只读 SDK 调 API，**只有 stdout 结论回上下文**；审计记录脚本名、SHA-256、参数和退出码。分组 profile 不注册 `run_analysis_script`，现场写代码不能绕过评审过的脚本。
 - **回退**：`YAK_AGENT_ANALYSIS_GROUP=false` 恢复平铺工具面（`run_analysis_script` 仍由 `YAK_AGENT_PTC_ENABLED` 单独控制）。
 
 ### 工具 profile 与域声明
 
-- **工具分层**：`operations.yaml` / `agent-allowlist.yaml` 的 `surface` 标注层级——`platform`（跨域原语，所有 profile 常开，含通用任务/工作流实例和日志）、`domain`（本域读写）、`inventory`（盘点只读投影）。启动期校验两处 metadata 一致，不一致直接 422。
+- **工具分层**：`operations.yaml` / `agent-allowlist.yaml` 的 `surface` 标注层级——`platform`（跨域原语，所有 profile 常开，含通用任务/工作流实例；日志只在 analysis 脚本内下载）、`domain`（本域读写）、`inventory`（盘点只读投影）。启动期校验两处 metadata 一致，不一致直接 422。
 - **profile 决定可见工具**：
   - `data-sync`（默认）= platform + 同步域 domain/inventory；
   - `schedule` = platform + 调度域 domain/inventory；
@@ -88,8 +88,7 @@ prompts/
 | `get_sync_overview` | `GET .../overview` |
 | `list_sync_instances` | `GET .../instances`（status/taskCode 过滤） |
 | `get_sync_instance_detail` | `GET .../instances/{id}` |
-| `query_task_log` | `GET /log/detail`（日志分页，limit≤1000） |
-| `download_task_log`（analysis 组） | `GET /log/download-log`（完整日志文件一次下载，仅脚本内使用） |
+| `download_task_log`（SDK，仅脚本内） | `GET /log/download-log`（完整日志文件一次下载；不暴露为模型工具，日志正文不进入对话） |
 
 | 技能工具（analysis 组） | 说明 |
 | --- | --- |
@@ -120,7 +119,8 @@ prompts/
     → —— 需要确认的操作 ——  create_sync_task({...})  确认执行? [y/N] y
     → 创建成功（OFFLINE）→ publish_sync_task（再次确认）→ 已上线
 你> 最近一次失败是什么原因
-    → list_sync_instances(status=FAILURE) → query_task_log → 结论 + 实例 ID/日志行
+    → list_sync_instances(status=FAILURE) → reset_tools(analysis=True)
+    → run_skill_script(analyze_failures) → 结论 + 实例 ID/证据行
 你> 把任务 42 删了
     → 模型先说明影响并建议以下线替代 → delete_sync_task（确认框）→ 用户拒绝则停止
 ```
@@ -164,7 +164,7 @@ workflow，本分支以本地检查为门禁，提交前必须全部通过：
 ## 评估（黄金问题）
 
 - 用例定义在 `skills/<domain>[/<scenario>]/evals/golden.yaml`：E1–E11（data-sync）、S1–S7（调度/跨域）、I1–I3（巡检），共 21 条；
-- 每条断言工具轨迹：必须/任选工具、禁止工具、是否激活 analysis、单次结果是否超过 8KB，可选回答关键词；
+- 每条断言工具轨迹：必须/任选工具、禁止工具、是否激活 analysis、单次结果是否超过 8KB（非 analysis 工具；analysis 工具单独计数），可选回答关键词；
 - 静态检查（CI 可跑，不需要模型/后端）：
 
   ```bash
@@ -180,7 +180,8 @@ workflow，本分支以本地检查为门禁，提交前必须全部通过：
   .venv/Scripts/python smoke/golden_eval.py --live --project-code <id> --ids E1,E5,E7
   ```
 
-  按轨迹评分并输出 passRate / analysis 激活率 / 超限结果数，结果写到 `reports/evals/`；
+  按轨迹评分并输出 passRate / analysis 激活率 / 超限结果数 / 工具错误数，结果写到 `reports/evals/`；
+  运行前会先做一次只读预检，凭据或后端不可用时直接退出 2，不把 401 轨迹计入通过率；
   默认通过率低于 90% 时退出码 1。评估不是 LLM judge，只断言可复现的轨迹事实。
 
 ## 配置

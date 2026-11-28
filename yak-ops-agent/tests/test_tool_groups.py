@@ -18,7 +18,6 @@ from yak_agent.workspace import SessionWorkspace
 from yak_agent.yak_client import YakAuth
 
 _ANALYSIS_TOOLS = {
-    "download_task_log",
     "run_skill_script",
     "read_skill_resource",
 }
@@ -72,7 +71,6 @@ class AnalysisGroupTests(unittest.TestCase):
         self.assertTrue(_ANALYSIS_TOOLS.isdisjoint(names))
         self.assertNotIn("run_analysis_script", names)
         self.assertIn("reset_tools", names)
-        self.assertIn("query_task_log", names)
 
     def test_activation_adds_only_the_analysis_group(self) -> None:
         toolkit = self._toolkit()
@@ -80,7 +78,7 @@ class AnalysisGroupTests(unittest.TestCase):
         activated = _names(asyncio.run(toolkit.get_tool_schemas(["analysis"])))
 
         self.assertEqual(activated - default, _ANALYSIS_TOOLS & activated)
-        self.assertIn("download_task_log", activated)
+        self.assertNotIn("download_task_log", activated)
         self.assertIn("run_skill_script", activated)
         self.assertNotIn("run_analysis_script", activated)
         self.assertIn("reset_tools", activated)
@@ -135,7 +133,7 @@ class AnalysisGroupTests(unittest.TestCase):
             surface = build_tool_surface(_settings(), project_code=1)
 
         names = {tool.name for tool in surface.groups[0].tools}
-        self.assertIn("download_task_log", names)
+        self.assertNotIn("download_task_log", names)
         self.assertIn("read_skill_resource", names)
         self.assertNotIn("run_skill_script", names)
 
@@ -171,7 +169,6 @@ class AgentToolkitTests(unittest.TestCase):
             prompt = asyncio.run(agent._get_system_prompt())
 
         self.assertIn("run_skill_script", tools)
-        self.assertIn("download_task_log", tools)
         self.assertIn("<name>data-sync-troubleshooting</name>", prompt)
 
     def test_activated_group_survives_state_round_trip(self) -> None:

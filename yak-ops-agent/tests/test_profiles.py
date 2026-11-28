@@ -26,7 +26,6 @@ _DOMAIN_BASIC = {
     "get_sync_overview",
     "list_sync_instances",
     "get_sync_instance_detail",
-    "query_task_log",
     "list_data_sources",
     "get_data_source",
     "list_data_source_tables",
@@ -52,7 +51,6 @@ _PLANNING_BASIC = {
     "get_data_source",
     "list_data_source_tables",
     "list_data_source_columns",
-    "query_task_log",
     "list_sync_tasks",
     "get_sync_task",
     "list_sync_instances",
@@ -94,7 +92,6 @@ class DomainProfileSurfaceTests(unittest.TestCase):
         self.assertEqual({tool.name for tool in surface.basic}, _DOMAIN_BASIC)
         self.assertEqual([group.name for group in surface.groups], ["analysis"])
         analysis = {tool.name for tool in surface.groups[0].tools}
-        self.assertIn("download_task_log", analysis)
         self.assertIn("read_skill_resource", analysis)
         self.assertIn("run_skill_script", analysis)
         self.assertNotIn("download_task_log", {tool.name for tool in surface.basic})
@@ -190,7 +187,6 @@ class ScheduleProfileTests(unittest.TestCase):
             "get_workflow_instance",
             "list_workflow_instance_tasks",
             "list_task_instances",
-            "query_task_log",
             "get_current_time",
         ):
             with self.subTest(tool=expected):

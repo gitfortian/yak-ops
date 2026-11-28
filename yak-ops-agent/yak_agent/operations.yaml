@@ -35,11 +35,12 @@ operations:
     description: |
       列出项目的数据同步任务定义（分页），用于找到任务编码（taskCode）后再读取、修改、发布或删除。
       返回字段：id（即 taskCode）、name、status（ONLINE/OFFLINE）、definitionVersion、revision、remark。
+      单页默认 5、最多 10；total 是匹配总数，不要逐页枚举全量定义。
     params:
       - { name: keyword, type: string, required: false, description: 名称关键字过滤, location: query }
       - { name: status, type: string, required: false, description: 发布状态过滤，ONLINE 或 OFFLINE, location: query, enum: [ONLINE, OFFLINE] }
-      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
-      - { name: page_size, type: integer, required: false, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
 
   - id: get_sync_task
     domain: data-sync
@@ -90,12 +91,13 @@ operations:
     summary: 列出数据同步执行实例
     description: |
       列出项目的同步执行实例（分页，最新在前）。用于回答：哪些实例失败/运行中/成功、起止时间、耗时。
-      返回的 taskInstanceId 可用于 query_task_log、stop_task_instance、force_success_task_instance。
+      返回的 taskInstanceId 可用于 stop_task_instance、force_success_task_instance；日志分析由 analysis 脚本内下载完整文件处理。
+      单页默认 5、最多 10；用户问“有哪些”时看 total、只列最新一页并说明总数，不要逐页枚举全量。
     params:
-      - { name: status, type: string, required: false, description: 状态过滤，常用 FAILURE、RUNNING_EXECUTION、SUCCESS, location: query, enum: [SUBMITTED_SUCCESS, RUNNING_EXECUTION, READY_PAUSE, PAUSE, READY_STOP, STOP, FAILURE, SUCCESS, NEED_FAULT_TOLERANCE, KILL, DISPATCH] }
+      - { name: status, type: string, required: false, description: 状态过滤，常用 FAILURE、RUNNING_EXECUTION、SUCCESS, location: query, enum: [SUBMITTED_SUCCESS, RUNNING_EXECUTION, PAUSE, FAILURE, SUCCESS, NEED_FAULT_TOLERANCE, KILL, DELAY_EXECUTION, FORCED_SUCCESS, DISPATCH] }
       - { name: task_code, type: integer, required: false, description: 只看某个同步任务的实例, location: query, as: taskCode }
-      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
-      - { name: page_size, type: integer, required: false, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
 
   - id: get_sync_instance_detail
     domain: data-sync
@@ -108,32 +110,17 @@ operations:
     params:
       - { name: instance_id, type: integer, required: true, description: 实例 ID，来自 list_sync_instances, location: path }
 
-  - id: query_task_log
-    domain: data-sync
-    surface: platform
-    risk: readonly
-    method: GET
-    path: /log/detail
-    summary: 查询任务实例执行日志（分页读取）
-    description: |
-      按行分页读取任务实例执行日志（skipLineNum 从 0 开始 + limit）。小范围查看用本接口；
-      需要全量日志做根因分析时改用 download_task_log 一次性拿完整文件。
-    params:
-      - { name: task_instance_id, type: integer, required: true, description: 任务实例 ID，来自 list_sync_instances（taskInstanceId）, location: query, as: taskInstanceId }
-      - { name: skip_line_num, type: integer, required: false, description: 跳过的行数，从 0 开始，用于翻页拉取全量日志, location: query, as: skipLineNum, min: 0, default: 0 }
-      - { name: limit, type: integer, required: false, description: 本次返回的行数，1-1000, location: query, min: 1, max: 1000, default: 200 }
-    response: { truncate_field: message }
-
   - id: download_task_log
     domain: task-log
     surface: platform
     risk: readonly
     method: GET
     path: /log/download-log
-    summary: 下载任务实例的完整日志文件（一次拿全量）
+    summary: 下载任务实例的完整日志文件（仅供分析脚本内使用）
     description: |
-      返回任务实例的完整日志文本（非分页）。根因分析优先用本接口拉全量，
-      再在脚本内 grep ERROR/Exception/Caused by 定位根因。
+      完整日志文本（非分页），只通过生成的 SDK 在 analysis 脚本内调用：
+      脚本下载后自行 grep/解析 ERROR/Exception/Caused by，只把结论返回模型。
+      本操作不在模型工具面暴露，禁止把日志正文读进对话。
     params:
       - { name: task_instance_id, type: integer, required: true, description: 任务实例 ID，来自 list_sync_instances（taskInstanceId）, location: query, as: taskInstanceId }
     response: { raw: true, truncate: 16000 }
@@ -157,7 +144,7 @@ operations:
       - { name: keyword, type: string, required: false, description: 名称关键字过滤, location: query, as: searchVal }
       - { name: db_type, type: string, required: false, description: 数据库类型过滤，如 MYSQL、POSTGRESQL、ORACLE, location: query, as: type }
       - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
-      - { name: page_size, type: integer, required: false, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50, default: 20 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-20（默认 10）, location: query, as: pageSize, min: 1, max: 20, default: 10 }
 
   - id: get_data_source
     domain: datasource
@@ -187,7 +174,7 @@ operations:
       - { name: database, type: string, required: true, description: 数据库名，通常取 get_data_source 返回的 database, location: query }
       - { name: keyword, type: string, required: false, description: 表名关键字过滤, location: query }
       - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
-      - { name: page_size, type: integer, required: false, description: 每页条数，1-200, location: query, as: pageSize, min: 1, max: 200, default: 50 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-20（默认 10）, location: query, as: pageSize, min: 1, max: 20, default: 10 }
 
   - id: list_data_source_columns
     domain: datasource
@@ -337,10 +324,11 @@ operations:
     description: |
       分页列出工作流定义（编排），返回 code（workflowDefinitionCode）、name、releaseState、scheduleReleaseState。
       查实例前先用它把 code 和名称对上；planning/运维巡检只读盘点也用它。
+      单页默认 5、最多 10；total 是匹配总数，不要逐页枚举全量。
     params:
       - { name: search_val, type: string, required: false, description: 名称关键字过滤, location: query, as: searchVal }
-      - { name: page_no, type: integer, required: true, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
-      - { name: page_size, type: integer, required: true, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
 
   - id: list_workflow_instances
     domain: schedule
@@ -352,13 +340,15 @@ operations:
     description: |
       列出项目的调度/工作流执行实例，返回 id、workflowDefinitionCode、state、startTime、endTime、runTimes、name。
       可按工作流定义、状态和时间窗口过滤；用于调度域概览、失败统计和巡检。时间是 UTC（yyyy-MM-dd HH:mm:ss）。
+      单页固定 5 条；total 是匹配总数；失败可能上千条，只列最新一页并说明总数，
+      不要逐页枚举全量，趋势/聚合用 analysis 脚本。
     params:
       - { name: workflow_definition_code, type: integer, required: false, description: 只看某个工作流定义, location: query, as: workflowDefinitionCode, min: 1 }
       - { name: state_type, type: string, required: false, description: 工作流状态过滤, location: query, as: stateType, enum: [SUBMITTED_SUCCESS, RUNNING_EXECUTION, READY_PAUSE, PAUSE, READY_STOP, STOP, FAILURE, SUCCESS, SERIAL_WAIT, FAILOVER] }
       - { name: start_date, type: string, required: false, description: 起始时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: startDate }
       - { name: end_date, type: string, required: false, description: 结束时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: endDate }
-      - { name: page_no, type: integer, required: true, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
-      - { name: page_size, type: integer, required: true, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-5（默认 5）, location: query, as: pageSize, min: 1, max: 5, default: 5 }
 
   - id: get_workflow_instance
     domain: schedule
@@ -380,7 +370,7 @@ operations:
     summary: 列出工作流实例下的任务
     description: |
       返回工作流实例的整体状态和任务列表（任务实例 id、name、state）。
-      用于定位失败任务，拿到 taskInstanceId 后再用 query_task_log / download_task_log 查日志。
+      用于定位失败任务，拿到 taskInstanceId 后再在 analysis 脚本内下载完整日志分析。
     params:
       - { name: instance_id, type: integer, required: true, description: 工作流实例 ID, location: path }
 
@@ -394,12 +384,13 @@ operations:
     description: |
       跨任务类型查询任务实例（数据同步、Shell 等），返回 id、name、taskType、state、workflowInstanceId、起止时间。
       可按工作流实例、任务名、状态、时间过滤。taskExecuteType 默认 BATCH；查流式任务必须显式传 STREAM。
+      单页默认 5、最多 5；total 是匹配总数，只列最新一页并说明总数，不要逐页枚举全量。
     params:
       - { name: workflow_instance_id, type: integer, required: false, description: 只看某个工作流实例下的任务, location: query, as: workflowInstanceId, min: 1 }
       - { name: task_name, type: string, required: false, description: 任务名称过滤, location: query, as: taskName }
-      - { name: state_type, type: string, required: false, description: 任务状态过滤, location: query, as: stateType, enum: [SUBMITTED_SUCCESS, DISPATCH, RUNNING_EXECUTION, READY_PAUSE, PAUSE, READY_STOP, STOP, FAILURE, SUCCESS, KILL, NEED_FAULT_TOLERANCE, DELAY_EXECUTION] }
+      - { name: state_type, type: string, required: false, description: 任务状态过滤, location: query, as: stateType, enum: [SUBMITTED_SUCCESS, DISPATCH, RUNNING_EXECUTION, PAUSE, FAILURE, SUCCESS, KILL, NEED_FAULT_TOLERANCE, DELAY_EXECUTION, FORCED_SUCCESS] }
       - { name: start_date, type: string, required: false, description: 起始时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: startDate }
       - { name: end_date, type: string, required: false, description: 结束时间（UTC，yyyy-MM-dd HH:mm:ss，含）, location: query, as: endDate }
       - { name: task_execute_type, type: string, required: false, description: 执行类型；默认 BATCH，流式任务传 STREAM, location: query, as: taskExecuteType, enum: [BATCH, STREAM] }
-      - { name: page_no, type: integer, required: true, description: 页码，从 1 开始, location: query, as: pageNo, min: 1 }
-      - { name: page_size, type: integer, required: true, description: 每页条数，1-50, location: query, as: pageSize, min: 1, max: 50 }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-5（默认 5）, location: query, as: pageSize, min: 1, max: 5, default: 5 }

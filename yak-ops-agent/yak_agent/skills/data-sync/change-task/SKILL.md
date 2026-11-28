@@ -20,8 +20,8 @@ description: 数据同步任务修改与生命周期操作手册——修改定�
 
 删除、下线、停止前先检查运行态，避免影响正在执行的同步：
 
-1. `list_sync_instances(status=RUNNING_EXECUTION, page_size=50)`；
-2. 再分别查 `SUBMITTED_SUCCESS`、`DISPATCH`、`NEED_FAULT_TOLERANCE`；
+1. `list_sync_instances(status=RUNNING_EXECUTION, page_size=10)`，`total>0` 即视为有运行中实例；
+2. 再分别查 `SUBMITTED_SUCCESS`、`DISPATCH`、`NEED_FAULT_TOLERANCE`（同样看 `total`）；
 3. 有未结束实例时：
    - **删除**：不要删除，先说明实例 id/状态，建议等待结束或先停止；
    - **下线**：说明只停止新的调度，已在运行的实例不受影响；
