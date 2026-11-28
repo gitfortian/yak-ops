@@ -38,6 +38,7 @@ def _sync_row(
     duration_seconds: int = 60,
     *,
     end_time: str | None = None,
+    workflow_instance_id: int = 0,
 ) -> dict:
     start, end = _times(minutes_ago, duration_seconds)
     return {
@@ -47,6 +48,7 @@ def _sync_row(
         "status": status,
         "startTime": start,
         "endTime": end_time if end_time is not None else end,
+        "workflowInstanceId": workflow_instance_id,
     }
 
 
@@ -58,10 +60,11 @@ def _workflow_row(
     *,
     run_times: int = 1,
     end_time: str | None = None,
+    instance_id: int | None = None,
 ) -> dict:
     start, end = _times(minutes_ago, duration_seconds)
     return {
-        "id": minutes_ago,
+        "id": instance_id if instance_id is not None else minutes_ago,
         "workflowDefinitionCode": code,
         "name": f"wf-{code}",
         "state": state,
@@ -214,6 +217,21 @@ class WorkflowDomainTests(unittest.TestCase):
 
         self.assertEqual(item["runs"], 0)
         self.assertEqual(item["findings"], ["NO_RUNS"])
+
+    def test_data_sync_workflows_are_not_counted_twice(self) -> None:
+        sync = [_sync_row("1001", "SUCCESS", 120, 120, workflow_instance_id=500)]
+        workflows = [
+            _workflow_row("2001", "FAILURE", 130, 120, instance_id=500),
+            _workflow_row("2002", "SUCCESS", 140, 120, instance_id=600),
+        ]
+
+        payload = _run({"days": 7}, sync=sync, workflows=workflows)
+
+        schedule_items = [item for item in payload["items"] if item["domain"] == "schedule"]
+        self.assertEqual([item["objectId"] for item in schedule_items], ["2002"])
+        self.assertEqual(payload["summary"]["schedule"], {"healthy": 1, "watch": 0, "risk": 0})
+        self.assertEqual(payload["summary"]["dataSync"], {"healthy": 1, "watch": 0, "risk": 0})
+        self.assertEqual(payload["summary"]["total"], {"healthy": 2, "watch": 0, "risk": 0})
 
 
 class PaginationAndBudgetTests(unittest.TestCase):

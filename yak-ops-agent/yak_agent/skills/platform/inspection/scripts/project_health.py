@@ -144,14 +144,14 @@ def _workflow_names():
     return names
 
 
-def _collect(rows, current_since, baseline_since, now, stuck_minutes, *, workflow):
+def _collect(rows, current_since, baseline_since, now, stuck_minutes, *, kind):
     current = {}
     baseline = {}
     for row in rows:
         start = _parse_utc(row.get("startTime"))
         if start is None or start < baseline_since:
             continue
-        if workflow:
+        if kind == "workflow":
             key = str(row.get("workflowDefinitionCode") or "unknown")
             name = row.get("name")
             state = str(row.get("state") or "")
@@ -194,7 +194,7 @@ def _collect(rows, current_since, baseline_since, now, stuck_minutes, *, workflo
     return current, baseline
 
 
-def _score(stats, base, *, now, workflow):
+def _score(stats, base, *, now, kind):
     finished = len(stats["durations"])
     counted = stats["success"] + stats["failure"]
     failure_rate = stats["failure"] / counted if counted else 0.0
@@ -228,10 +228,10 @@ def _score(stats, base, *, now, workflow):
     ):
         score -= 20
         findings.append("NO_SUCCESS")
-    if not workflow and stats["shortFailures"] >= 3:
+    if kind == "sync" and stats["shortFailures"] >= 3:
         score -= min(10, (stats["shortFailures"] - 2) * 3)
         findings.append("FLAPPING")
-    if workflow and stats["retries"] >= 3:
+    if kind == "workflow" and stats["retries"] >= 3:
         score -= 10
         findings.append("RETRY_HEAVY")
     if finished and finished < 3:
@@ -257,11 +257,11 @@ def _score(stats, base, *, now, workflow):
     }
 
 
-def _items(current, baseline, *, domain, workflow, now, names=None):
+def _items(current, baseline, *, domain, kind, now, names=None):
     names = names or {}
     items = []
     for key, stats in current.items():
-        item = _score(stats, baseline.get(key), now=now, workflow=workflow)
+        item = _score(stats, baseline.get(key), now=now, kind=kind)
         item.update(
             {
                 "domain": domain,
@@ -273,28 +273,27 @@ def _items(current, baseline, *, domain, workflow, now, names=None):
     for key, stats in baseline.items():
         if key in current or stats["runs"] == 0:
             continue
-        items.append(
-            {
-                "domain": domain,
-                "objectId": key,
-                "name": names.get(key) or stats["name"],
-                "score": 60,
-                "grade": "watch",
-                "runs": 0,
-                "successes": 0,
-                "failures": 0,
-                "failureRate": 0.0,
-                "p50Seconds": None,
-                "p95Seconds": None,
-                "baselineFailureRate": None,
-                "baselineP95Seconds": None,
-                "stuck": 0,
-                "retries": 0,
-                "lastSuccess": _format_cst(stats["lastSuccess"]),
-                "findings": ["NO_RUNS"],
-                "sample": True,
-            }
-        )
+        item = {
+            "domain": domain,
+            "objectId": key,
+            "name": names.get(key) or stats["name"],
+            "score": 60,
+            "grade": "watch",
+            "runs": 0,
+            "successes": 0,
+            "failures": 0,
+            "failureRate": 0.0,
+            "p50Seconds": None,
+            "p95Seconds": None,
+            "baselineFailureRate": None,
+            "baselineP95Seconds": None,
+            "stuck": 0,
+            "retries": 0,
+            "lastSuccess": _format_cst(stats["lastSuccess"]),
+            "findings": ["NO_RUNS"],
+            "sample": True,
+        }
+        items.append(item)
     return items
 
 
@@ -310,19 +309,26 @@ sync_rows, sync_scanned, sync_total = _fetch_sync_instances()
 workflow_rows, workflow_scanned, workflow_capped = _fetch_workflow_instances(baseline_since)
 names = _workflow_names()
 
+# Data-sync runs are workflow instances too; the sync section reports their
+# task instances, so exclude the parent workflows here to avoid double counts.
+sync_workflow_ids = {
+    str(row.get("workflowInstanceId")) for row in sync_rows if row.get("workflowInstanceId")
+}
+workflow_rows = [row for row in workflow_rows if str(row.get("id")) not in sync_workflow_ids]
+
 sync_current, sync_baseline = _collect(
-    sync_rows, current_since, baseline_since, now, stuck_minutes, workflow=False
+    sync_rows, current_since, baseline_since, now, stuck_minutes, kind="sync"
 )
 workflow_current, workflow_baseline = _collect(
-    workflow_rows, current_since, baseline_since, now, stuck_minutes, workflow=True
+    workflow_rows, current_since, baseline_since, now, stuck_minutes, kind="workflow"
 )
 
-sync_items = _items(sync_current, sync_baseline, domain="data-sync", workflow=False, now=now)
+sync_items = _items(sync_current, sync_baseline, domain="data-sync", kind="sync", now=now)
 workflow_items = _items(
     workflow_current,
     workflow_baseline,
     domain="schedule",
-    workflow=True,
+    kind="workflow",
     now=now,
     names=names,
 )
@@ -344,6 +350,8 @@ if sync_total is not None and sync_total > sync_scanned:
 items = sorted(sync_items + workflow_items, key=lambda item: (item["score"], item["name"] or ""))
 if len(items) > limit:
     truncated = True
+if len(items) > limit:
+    truncated = True
 
 _emit(
     {
@@ -351,7 +359,10 @@ _emit(
         "since": _format_cst(current_since),
         "baselineSince": _format_cst(baseline_since),
         "stuckMinutes": stuck_minutes,
-        "scanned": {"dataSync": sync_scanned, "schedule": workflow_scanned},
+        "scanned": {
+            "dataSync": sync_scanned,
+            "schedule": workflow_scanned,
+        },
         "truncated": truncated,
         "summary": summary,
         "items": items[:limit],
