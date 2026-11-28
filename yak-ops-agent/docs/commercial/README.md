@@ -16,6 +16,7 @@ Last updated: 2026-11-24
 - [数据同步领域包（Domain Pack）范本](data-sync-domain-pack-plan.md)
 - [数据治理平台 Agent 业务融合方案](agent-business-integration-plan.md)
 - [需求规划与交付闭环（S0）方案](requirement-planning-plan.md)
+- [智能建模外部调研：需求 → 完整模型设计](intelligent-modeling-research.md)
 - [Agent 结构化交互（Generative UI / 交互式卡片）方案](structured-interaction-plan.md)（v1 背景）
 - [Agent 结构化交互 v2：协议与数据同步创建流程（详细设计）](structured-interaction-v2-plan.md)
 - [ToolGroup 与领域 profile 方案](tool-group-plan.md)
