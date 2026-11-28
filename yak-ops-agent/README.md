@@ -144,16 +144,22 @@ uv sync --locked --extra dev
 uv run python -m unittest discover -s tests -q
 uv run ruff check yak_agent tests smoke
 uv run ruff format --check yak_agent tests smoke
+uv run python ../yak-ops-openapi/scripts/check_agent_operations.py
+uv run python smoke/golden_eval.py --static
 ```
 
 要求 Python 3.11+（AgentScope 2.0 硬要求）。
 
-## CI
+## 检查清单（提交前）
 
-`.github/workflows/agent-ci.yml` 在 `yak-ops-agent/**` 或 `yak-ops-openapi/**`
-变更时运行三个独立 job：`Lint`（ruff）、`Test (3.11/3.12)`（unittest +
-coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性）。
-本地等价命令见上方 uv 段落；不依赖真实模型、Java 后端或外部服务。
+上游 `e90a07f3c9 chore(ci): keep frontend workflow only` 已移除 agent 的 GitHub Actions
+workflow，本分支以本地检查为门禁，提交前必须全部通过：
+
+1. `python -m unittest discover -s tests -q`（482+ 用例）；
+2. `ruff check` / `ruff format --check`（`yak_agent tests smoke`）；
+3. `python ../yak-ops-openapi/scripts/check_agent_operations.py`（allowlist/registry/OpenAPI 一致）；
+4. `python smoke/golden_eval.py --static`（21 条黄金用例的工具面可见性）；
+5. 开发完成后先做深度 review，再本地提交；不推送。
 
 ## 评估（黄金问题）
 

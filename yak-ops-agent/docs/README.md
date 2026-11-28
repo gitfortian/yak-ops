@@ -1,9 +1,9 @@
 # yak-ops-agent 文档索引
 
-Last updated: 2026-11-23
+Last updated: 2026-11-28
 
-本目录只存放 agent 模块的设计、调研与优化记录。**所有文档仅本地维护，不提交、
-不推送到远端。**
+本目录存放 agent 模块的设计、调研与优化记录。商业分支已入库以防 stash/切分支丢失；
+只做本地提交，不推送到远端。
 
 ## 状态说明
 
@@ -18,6 +18,7 @@ Last updated: 2026-11-23
 | 目录 | 内容 |
 | --- | --- |
 | `PLAN.md` | 当前执行计划、已完成项与下一阶段顺序（唯一排序来源） |
+| `runbook.md` | 巡检/报告/评估的运维手册（cron、保留、失败处理） |
 | `DISCIPLINE.md` | 长期工作纪律：只改 agent 后端，前端适配只在 PR 声明 |
 | `DIFY-REFERENCE.md` | Dify 源码位置、commit、功能到文件映射与方案写法 |
 | `context/` | AgentScope 2.0.12 上下文管理参考 |
@@ -37,6 +38,7 @@ Last updated: 2026-11-23
 > 测试）。
 
 - [执行计划](PLAN.md)
+- [运维 Runbook](runbook.md)
 - [生产就绪与功能侧接入计划](optimization/production-readiness-plan.md)
 - [待优化清单](optimization/backlog.md)
 - [开发纪律](DISCIPLINE.md)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -153,7 +154,8 @@ def main() -> None:
                 workspace=workspace,
             )
         except InspectionError as ex:
-            raise SystemExit(f"巡检失败：{ex}") from None
+            print(f"巡检失败：{ex}", file=sys.stderr)
+            raise SystemExit(2) from None
         print(render_markdown(report))
         print(f"\n报告已写入：{paths['markdown']}\nJSON：{paths['json']}")
         high = sum(
