@@ -120,7 +120,7 @@ prompts/
     → 创建成功（OFFLINE）→ publish_sync_task（再次确认）→ 已上线
 你> 最近一次失败是什么原因
     → list_sync_instances(status=FAILURE) → reset_tools(analysis=True)
-    → run_skill_script(analyze_failures) → 结论 + 实例 ID/证据行
+    → run_skill_script(analyze_failures.py) → 结论 + 实例 ID/证据行
 你> 把任务 42 删了
     → 模型先说明影响并建议以下线替代 → delete_sync_task（确认框）→ 用户拒绝则停止
 ```

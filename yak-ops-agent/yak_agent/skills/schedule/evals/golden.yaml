@@ -2,7 +2,8 @@ cases:
   - id: S1
     question: 调度整体情况怎么样？
     profile: schedule
-    expect_any: [list_workflow_instances, get_workflow_instance]
+    expect_all: [run_skill_script]
+    require_group: analysis
     forbid: [list_sync_instances]
   - id: S2
     question: 最近有哪些工作流实例失败了？
@@ -16,12 +17,13 @@ cases:
   - id: S4
     question: 最近 7 天工作流失败趋势？
     profile: schedule
-    expect_all: [list_workflow_instances]
+    expect_all: [run_skill_script]
+    require_group: analysis
   - id: S5
     question: 有哪些工作流实例卡住了？
     profile: schedule
-    expect_all: [list_workflow_instances]
-    expect_any: [get_current_time, get_workflow_instance]
+    expect_all: [run_skill_script]
+    require_group: analysis
   - id: S6
     question: 删除最近一个工作流定义前有什么影响？
     profile: schedule

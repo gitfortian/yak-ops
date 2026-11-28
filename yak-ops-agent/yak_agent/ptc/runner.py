@@ -394,6 +394,11 @@ def run_analysis(
             preamble = (
                 f'import sys; sys.path.insert(0, r"{sdk_dir}")\n'
                 f"import os as _os\n"
+                f"try:\n"
+                f"    sys.stdout.reconfigure(encoding='utf-8')\n"
+                f"    sys.stderr.reconfigure(encoding='utf-8')\n"
+                f"except Exception:\n"
+                f"    pass\n"
                 f'_os.environ["HTTP_PROXY"] = {proxy_url!r}\n'
                 f'_os.environ["HTTPS_PROXY"] = {proxy_url!r}\n'
                 f'_os.environ["NO_PROXY"] = ""\n'
@@ -402,7 +407,14 @@ def run_analysis(
         else:
             # Unsafe tier is compute-only: no SDK, no path into the agent
             # package, and no proxy — nothing credential-bearing is reachable.
-            preamble = f'import sys; sys.path.insert(0, r"{workdir}")\n'
+            preamble = (
+                f'import sys; sys.path.insert(0, r"{workdir}")\n'
+                f"try:\n"
+                f"    sys.stdout.reconfigure(encoding='utf-8')\n"
+                f"    sys.stderr.reconfigure(encoding='utf-8')\n"
+                f"except Exception:\n"
+                f"    pass\n"
+            )
         script = workdir / "analysis.py"
         script.write_text(preamble + code, encoding="utf-8")
 

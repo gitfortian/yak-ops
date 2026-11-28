@@ -76,7 +76,7 @@ def build_skill_tools(
     def run_skill_script(
         skill: str,
         script: str,
-        args_json: str = "",
+        args_json: str | dict | None = "",
         timeout_seconds: int = 60,
     ) -> ToolChunk:
         """Execute a script bundled with a skill package in the sandboxed executor (cocoon). The script source and the data it processes never enter the conversation; only stdout returns, truncated at 16 KB. Prefer this recipe over writing ad-hoc analysis code when the skill ships a matching script.
@@ -84,7 +84,7 @@ def build_skill_tools(
         Args:
             skill: Exact skill name from the skill catalog.
             script: Script file name under `scripts/`, e.g. `analyze_failures.py`.
-            args_json: Optional JSON object passed to the script as the `ARGS` variable.
+            args_json: Optional JSON object passed to the script as the `ARGS` variable; accepts an object or its JSON string.
             timeout_seconds: Wall-clock limit, 5-300.
         """
         package = by_name.get(skill)
@@ -92,10 +92,17 @@ def build_skill_tools(
             return _error(f"SkillNotFoundError: skill '{skill}' is not available in this group.")
         try:
             source = package.script_source(script)
-            args = json.loads(args_json) if args_json.strip() else {}
+            if isinstance(args_json, dict):
+                args = args_json
+            elif not args_json:
+                args = {}
+            elif isinstance(args_json, str):
+                args = json.loads(args_json)
+            else:
+                args = args_json
             if not isinstance(args, dict):
                 raise ValueError("args_json must be a JSON object")
-        except (OSError, ValueError, json.JSONDecodeError) as ex:
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as ex:
             return _error(f"SkillScriptError: {ex}")
         result = _ptc.run_analysis(
             f"ARGS = {args!r}\n{source}",

@@ -106,6 +106,21 @@ class SkillScriptToolTests(unittest.TestCase):
         self.assertEqual(len(chunk.metadata["scriptSha256"]), 64)
         self.assertEqual(chunk.metadata["args"], {"status": "FAILURE", "limit": 2})
 
+    def test_accepts_args_as_an_object(self) -> None:
+        tool = self._tool()
+        with patch.object(ptc_runner, "run_analysis", return_value=self._result()) as run:
+            chunk = asyncio.run(
+                tool(
+                    skill="data-sync-troubleshooting",
+                    script="analyze_failures.py",
+                    args_json={"status": "FAILURE", "limit": 2},
+                )
+            )
+
+        code = run.call_args[0][0]
+        self.assertIn("ARGS = {'status': 'FAILURE', 'limit': 2}", code)
+        self.assertEqual(chunk.metadata["args"], {"status": "FAILURE", "limit": 2})
+
     def test_nonzero_exit_returns_an_error_chunk(self) -> None:
         tool = self._tool()
         with patch.object(ptc_runner, "run_analysis", return_value=self._result(-1)):

@@ -9,7 +9,7 @@ cases:
     profile: data-sync
     expect_all: [list_sync_instances]
   - id: E3
-    question: 现在有卡住的实例吗？挑一个说明它跑了多久。
+    question: 看当前运行中的实例，挑一个查详情说明运行了多久。
     profile: data-sync
     expect_all: [list_sync_instances, get_sync_instance_detail]
   - id: E4

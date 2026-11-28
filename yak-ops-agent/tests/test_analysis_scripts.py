@@ -9,7 +9,7 @@ import runpy
 import sys
 import types
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 _SKILLS = Path(__file__).resolve().parent.parent / "yak_agent" / "skills" / "data-sync"
@@ -21,6 +21,14 @@ _SCHEDULE_TROUBLESHOOTING = (
     / "skills"
     / "schedule"
     / "troubleshooting"
+    / "scripts"
+)
+_SCHEDULE_OVERVIEW = (
+    Path(__file__).resolve().parent.parent
+    / "yak_agent"
+    / "skills"
+    / "schedule"
+    / "overview"
     / "scripts"
 )
 _MAX_OUTPUT_CHARS = 4096
@@ -412,6 +420,90 @@ class ScheduleLogAnalysisTests(unittest.TestCase):
         self.assertEqual(payload["tasks"][0]["evidenceLine"], 2)
 
 
+class WorkflowHealthTests(unittest.TestCase):
+    def test_aggregates_counts_trend_stuck_and_top_failures(self) -> None:
+        now = datetime.now(UTC)
+        old = now - timedelta(days=2)
+
+        def stamp(moment):
+            return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+        sdk = types.ModuleType("yak_agent_sdk")
+        sdk.list_workflow_instances = lambda page_no, page_size: {
+            "total": 5,
+            "totalList": [
+                {
+                    "id": 1,
+                    "state": "SUCCESS",
+                    "workflowDefinitionCode": 100,
+                    "name": "orders_sync",
+                    "startTime": stamp(old),
+                    "endTime": stamp(old + timedelta(minutes=10)),
+                },
+                {
+                    "id": 2,
+                    "state": "FAILURE",
+                    "workflowDefinitionCode": 100,
+                    "name": "orders_sync",
+                    "startTime": stamp(old),
+                    "endTime": stamp(old + timedelta(minutes=1)),
+                },
+                {
+                    "id": 3,
+                    "state": "RUNNING_EXECUTION",
+                    "workflowDefinitionCode": 200,
+                    "name": "payments_sync",
+                    "startTime": stamp(now - timedelta(minutes=120)),
+                },
+                {
+                    "id": 4,
+                    "state": "FAILURE",
+                    "workflowDefinitionCode": 200,
+                    "name": "payments_sync",
+                    "startTime": stamp(now - timedelta(minutes=30)),
+                    "endTime": stamp(now - timedelta(minutes=29)),
+                },
+                {
+                    "id": 5,
+                    "state": "SUCCESS",
+                    "workflowDefinitionCode": 200,
+                    "name": "payments_sync",
+                    "startTime": stamp(now - timedelta(minutes=60)),
+                    "endTime": stamp(now - timedelta(minutes=30)),
+                },
+            ],
+        }
+        sdk.list_workflows = lambda page_no, page_size: {
+            "total": 2,
+            "totalList": [
+                {"code": 100, "name": "电商订单同步"},
+                {"code": 200, "name": "支付流水同步"},
+            ],
+        }
+
+        payload = _run(
+            _SCHEDULE_OVERVIEW / "workflow_health.py",
+            {"days": 7, "stuckMinutes": 60, "top": 5},
+            sdk,
+        )
+
+        self.assertEqual(payload["counts"]["total"], 5)
+        self.assertEqual(payload["counts"]["success"], 2)
+        self.assertEqual(payload["counts"]["failure"], 2)
+        self.assertEqual(payload["counts"]["running"], 1)
+        self.assertEqual(payload["successRate"], 0.5)
+        self.assertEqual(payload["stuckCount"], 1)
+        self.assertEqual(payload["stuck"][0]["id"], 3)
+        self.assertEqual(payload["topDurations"][0]["durationMinutes"], 30)
+        self.assertEqual(payload["topFailures"][0]["code"], "100")
+        self.assertEqual(payload["topFailures"][0]["workflow"], "电商订单同步")
+        old_day = old.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        bucket = next(item for item in payload["trend"] if item["day"] == old_day)
+        self.assertEqual(bucket["total"], 2)
+        self.assertEqual(bucket["failure"], 1)
+        self.assertEqual(bucket["success"], 1)
+
+
 class ScriptInventoryTests(unittest.TestCase):
     expected = {
         "data-sync-overview": ("rank_durations.py", "aggregate_failures.py"),
@@ -420,6 +512,7 @@ class ScriptInventoryTests(unittest.TestCase):
             "scan_stuck.py",
             "search_logs.py",
         ),
+        "schedule-overview": ("workflow_health.py",),
         "schedule-troubleshooting": ("analyze_task_log.py",),
     }
 
