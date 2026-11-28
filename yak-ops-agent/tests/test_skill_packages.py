@@ -62,6 +62,20 @@ class InstalledPackageTests(unittest.TestCase):
         self.assertIn("唯一约束", troubleshooting.read_resource("references/log-patterns.md"))
         self.assertIn("import yak_agent_sdk", troubleshooting.script_source("analyze_failures.py"))
 
+    def test_change_task_requires_a_run_state_check_before_delete(self) -> None:
+        packages = {package.name: package for package in load_skill_packages()}
+        text = packages["data-sync-change-task"].skill.markdown
+
+        for expected in (
+            "变更前影响检查",
+            "RUNNING_EXECUTION",
+            "NEED_FAULT_TOLERANCE",
+            "delete_sync_task",
+            "工作流依赖未接入",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+
     def test_verify_change_package_covers_every_write_action(self) -> None:
         packages = {package.name: package for package in load_skill_packages()}
         verify = packages["data-sync-verify-change"]

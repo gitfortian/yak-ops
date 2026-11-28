@@ -16,6 +16,17 @@ description: 数据同步任务修改与生命周期操作手册——修改定�
 - `update_sync_task` / `publish_sync_task` 必须带当前 `revision` 作为 `expectedRevision`；
 - 所有写操作 HITL 确认；执行前说明影响。
 
+## 变更前影响检查（S3 最小版）
+
+删除、下线、停止前先检查运行态，避免影响正在执行的同步：
+
+1. `list_sync_instances(status=RUNNING_EXECUTION, page_size=50)`；
+2. 再分别查 `SUBMITTED_SUCCESS`、`DISPATCH`、`NEED_FAULT_TOLERANCE`；
+3. 有未结束实例时：
+   - **删除**：不要删除，先说明实例 id/状态，建议等待结束或先停止；
+   - **下线**：说明只停止新的调度，已在运行的实例不受影响；
+4. 工作流依赖血缘当前未接入：用户问下游影响时，明确写「工作流依赖未接入，无法评估」，不要编造影响面。
+
 ## 操作
 
 ### 修改定义 `update_sync_task`
@@ -28,7 +39,7 @@ description: 数据同步任务修改与生命周期操作手册——修改定�
 
 ### 下线 `unpublish_sync_task`
 
-只停止新的调度执行，比删除温和；用户想「停用」时优先建议本操作。
+先按「变更前影响检查」确认运行中实例；只停止新的调度执行，比删除温和；用户想「停用」时优先建议本操作。
 
 ### 手动运行 `run_sync_task`
 
@@ -36,7 +47,7 @@ description: 数据同步任务修改与生命周期操作手册——修改定�
 
 ### 删除 `delete_sync_task`
 
-不可恢复。先说明影响并建议 `unpublish_sync_task`；确认后再执行。
+先按「变更前影响检查」确认没有未结束实例；不可恢复。再说明影响并建议 `unpublish_sync_task`；确认后再执行。
 
 ### 停止实例 `stop_task_instance`
 

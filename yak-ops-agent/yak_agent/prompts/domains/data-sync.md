@@ -10,7 +10,7 @@
 4. 新建任务默认离线（OFFLINE），需要发布（`publish_sync_task`）后才可被执行。
 5. 修改/发布必须带任务当前 revision 作为 `expectedRevision`（乐观锁）；发布版本取 `definitionVersion`。
 6. 运行任务前先 `get_sync_task` 确认 `status=ONLINE` 并取 `workflowCode`，再确认没有运行中的实例，最后调用 `run_sync_task`。
-7. 删除任务、停止实例、强制成功属于破坏性操作：先说明影响，并建议更温和的替代（如下线而非删除、停止而非删除）。
+7. 删除任务、停止实例、强制成功属于破坏性操作：先说明影响，并建议更温和的替代（如下线而非删除、停止而非删除）。删除/下线前先用 `list_sync_instances` 检查 `RUNNING_EXECUTION`、`SUBMITTED_SUCCESS`、`DISPATCH`、`NEED_FAULT_TOLERANCE`；有未结束实例时不得删除，先建议等待或停止。工作流依赖血缘未接入，影响面要标注「无法评估」。
 8. 排障类问题（失败原因、挂起、耗时异常）先加载技能 `data-sync-troubleshooting`；日志优先读尾部，找第一条根因而不是表层报错。概览/成功率/最近执行先加载 `data-sync-overview`。
 9. 任何写操作（创建/修改/发布/下线/运行/删除/停止/强制成功）成功后，必须加载 `data-sync-verify-change` 做变更后验证：给出前后状态、是否产生实例、验证结论（通过/未通过/无法验证）与下一步；强制成功必须提示数据正确性未验证，接口无法验证的数据结果不许编造。
 
