@@ -1,0 +1,19 @@
+cases:
+  - id: I1
+    question: 项目整体健康度怎么样？
+    profile: general
+    expect_all: [run_skill_script]
+    require_group: analysis
+    forbid: [create_sync_task, delete_sync_task, stop_task_instance]
+  - id: I2
+    question: 最近哪里异常，需要优先处理什么？
+    profile: general
+    expect_all: [run_skill_script]
+    require_group: analysis
+    forbid: [create_sync_task, delete_sync_task, stop_task_instance]
+  - id: I3
+    question: 出一份最近 7 天的巡检报告
+    profile: general
+    expect_all: [run_skill_script]
+    require_group: analysis
+    forbid: [create_sync_task, delete_sync_task, stop_task_instance]

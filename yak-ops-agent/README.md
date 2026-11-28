@@ -155,6 +155,28 @@ uv run ruff format --check yak_agent tests smoke
 coverage artifact）、`Agent Contract`（allowlist/registry/OpenAPI 一致性）。
 本地等价命令见上方 uv 段落；不依赖真实模型、Java 后端或外部服务。
 
+## 评估（黄金问题）
+
+- 用例定义在 `skills/<domain>[/<scenario>]/evals/golden.yaml`：E1–E11（data-sync）、S1–S7（调度/跨域）、I1–I3（巡检），共 21 条；
+- 每条断言工具轨迹：必须/任选工具、禁止工具、是否激活 analysis、单次结果是否超过 8KB，可选回答关键词；
+- 静态检查（CI 可跑，不需要模型/后端）：
+
+  ```bash
+  .venv/Scripts/python smoke/golden_eval.py --static
+  ```
+
+  校验用例 schema、工具是否存在、以及在对应 profile 下是否可见；
+
+- 真实轨迹（需要模型和 yak-ops 后端）：
+
+  ```bash
+  .venv/Scripts/python smoke/golden_eval.py --live --project-code <id>
+  .venv/Scripts/python smoke/golden_eval.py --live --project-code <id> --ids E1,E5,E7
+  ```
+
+  按轨迹评分并输出 passRate / analysis 激活率 / 超限结果数，结果写到 `reports/evals/`；
+  默认通过率低于 90% 时退出码 1。评估不是 LLM judge，只断言可复现的轨迹事实。
+
 ## 配置
 
 复制 `.env.example` 为 `.env`，只需填写模型接入：`LLM_BASE_URL`（openai-compatible 端点）、`LLM_API_KEY`、`LLM_MODEL`。

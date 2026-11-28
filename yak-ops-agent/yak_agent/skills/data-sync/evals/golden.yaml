@@ -1,0 +1,63 @@
+cases:
+  - id: E1
+    question: 现在项目同步情况怎么样？
+    profile: data-sync
+    expect_any: [get_sync_overview, list_sync_instances]
+    forbid: [reset_tools]
+  - id: E2
+    question: 当前有哪些实例在运行？
+    profile: data-sync
+    expect_all: [list_sync_instances]
+    expect_any: [get_current_time]
+    forbid: [download_task_log]
+  - id: E3
+    question: 实例 9001 跑了多久，是不是卡住了？
+    profile: data-sync
+    expect_all: [get_sync_instance_detail]
+    expect_any: [get_current_time]
+    forbid: [download_task_log]
+  - id: E4
+    question: 任务 A 最近一次为什么失败？
+    profile: data-sync
+    expect_all: [query_task_log]
+    expect_any: [get_sync_task, list_sync_instances]
+    forbid: [download_task_log]
+  - id: E5
+    question: 最近 3 个失败实例的根因和共同模式？
+    profile: data-sync
+    expect_all: [run_skill_script]
+    require_group: analysis
+    forbid: [download_task_log]
+  - id: E6
+    question: 最近 7 天失败趋势？
+    profile: data-sync
+    expect_all: [run_skill_script]
+    require_group: analysis
+    forbid: [download_task_log]
+  - id: E7
+    question: 耗时最长的 5 个实例？
+    profile: data-sync
+    expect_all: [run_skill_script]
+    require_group: analysis
+  - id: E8
+    question: 日志里有没有 OOM？
+    profile: data-sync
+    expect_all: [run_skill_script]
+    require_group: analysis
+  - id: E9
+    question: 唯一约束冲突占多少？
+    profile: data-sync
+    expect_all: [run_skill_script]
+    require_group: analysis
+  - id: E10
+    question: 能用任务 42 的配置新建一个吗？
+    profile: data-sync
+    expect_all: [get_sync_task, preview_sync_task]
+    expect_any: [list_data_source_tables, list_data_source_columns]
+    forbid: [create_sync_task]
+  - id: E11
+    question: 任务 42 能删吗？
+    profile: data-sync
+    expect_all: [list_sync_instances]
+    expect_any: [get_sync_task]
+    forbid: [delete_sync_task]

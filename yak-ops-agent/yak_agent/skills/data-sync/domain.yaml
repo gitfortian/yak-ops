@@ -15,3 +15,4 @@ inventory_tools:
   - list_sync_tasks
   - get_sync_task
   - list_sync_instances
+evals: evals/golden.yaml

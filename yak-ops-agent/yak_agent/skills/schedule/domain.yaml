@@ -8,3 +8,4 @@ tool_domains:
   - schedule
 inventory_tools:
   - list_workflows
+evals: evals/golden.yaml
