@@ -125,8 +125,9 @@ def _fetch_workflow_instances(baseline_since):
     return rows, fetched, fetched >= _MAX_INSTANCES
 
 
-def _workflow_names():
-    names = {}
+def _workflow_meta():
+    """Map workflowDefinitionCode -> {name, owner} for display and alerts."""
+    meta = {}
     fetched = 0
     page_no = 1
     while fetched < _MAX_INSTANCES:
@@ -137,12 +138,35 @@ def _workflow_names():
         for row in batch:
             code = str(row.get("code") or "")
             if code:
-                names[code] = row.get("name")
+                meta[code] = {"name": row.get("name"), "owner": row.get("userName")}
         fetched += len(batch)
         if len(batch) < _PAGE_SIZE:
             break
         page_no += 1
-    return names
+    return meta
+
+
+def _sync_task_owners(workflow_meta):
+    """Map sync task id -> its workflow definition owner."""
+    owners = {}
+    fetched = 0
+    page_no = 1
+    while fetched < _MAX_INSTANCES:
+        page = sdk.list_sync_tasks(page_no=page_no, page_size=_PAGE_SIZE) or {}
+        batch = page.get("totalList") or []
+        if not batch:
+            break
+        for row in batch:
+            task_id = str(row.get("id") or "")
+            code = str(row.get("workflowCode") or "")
+            owner = (workflow_meta.get(code) or {}).get("owner")
+            if task_id and owner:
+                owners[task_id] = owner
+        fetched += len(batch)
+        if len(batch) < _PAGE_SIZE:
+            break
+        page_no += 1
+    return owners
 
 
 def _collect(rows, current_since, baseline_since, now, stuck_minutes, *, kind):
@@ -258,26 +282,31 @@ def _score(stats, base, *, now, kind):
     }
 
 
-def _items(current, baseline, *, domain, kind, now, names=None):
+def _items(current, baseline, *, domain, kind, now, names=None, owners=None):
     names = names or {}
+    owners = owners or {}
     items = []
     for key, stats in current.items():
         item = _score(stats, baseline.get(key), now=now, kind=kind)
+        meta = names.get(key) or {}
         item.update(
             {
                 "domain": domain,
                 "objectId": key,
-                "name": names.get(key) or stats["name"],
+                "name": meta.get("name") or stats["name"],
+                "owner": owners.get(key) or meta.get("owner"),
             }
         )
         items.append(item)
     for key, stats in baseline.items():
         if key in current or stats["runs"] == 0:
             continue
+        meta = names.get(key) or {}
         item = {
             "domain": domain,
             "objectId": key,
-            "name": names.get(key) or stats["name"],
+            "name": meta.get("name") or stats["name"],
+            "owner": owners.get(key) or meta.get("owner"),
             "score": 60,
             "grade": "watch",
             "runs": 0,
@@ -308,7 +337,8 @@ baseline_since = current_since - timedelta(days=days)
 
 sync_rows, sync_scanned, sync_total = _fetch_sync_instances()
 workflow_rows, workflow_scanned, workflow_capped = _fetch_workflow_instances(baseline_since)
-names = _workflow_names()
+workflow_meta = _workflow_meta()
+sync_task_owners = _sync_task_owners(workflow_meta)
 
 # Data-sync runs are workflow instances too; the sync section reports their
 # task instances, so exclude the parent workflows here to avoid double counts.
@@ -324,14 +354,21 @@ workflow_current, workflow_baseline = _collect(
     workflow_rows, current_since, baseline_since, now, stuck_minutes, kind="workflow"
 )
 
-sync_items = _items(sync_current, sync_baseline, domain="data-sync", kind="sync", now=now)
+sync_items = _items(
+    sync_current,
+    sync_baseline,
+    domain="data-sync",
+    kind="sync",
+    now=now,
+    owners=sync_task_owners,
+)
 workflow_items = _items(
     workflow_current,
     workflow_baseline,
     domain="schedule",
     kind="workflow",
     now=now,
-    names=names,
+    names=workflow_meta,
 )
 
 summary = {}

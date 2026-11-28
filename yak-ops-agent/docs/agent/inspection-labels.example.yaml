@@ -1,0 +1,9 @@
+# 巡检标注模板：复制为 labels-<project>-<date>.yaml 后按实际判断填写。
+# key 来自报告的 finding key（domain:objectId:finding）；
+# 可选值：true_positive | false_positive | duplicate | ignore | needs_review
+projectCode: 0
+windowDays: 7
+findings: {}
+  # "data-sync:190814174966880:STUCK": true_positive
+  # "data-sync:190814174966880:NO_SUCCESS": duplicate
+  # "schedule:190718737305632:FAILURE_RATE": true_positive

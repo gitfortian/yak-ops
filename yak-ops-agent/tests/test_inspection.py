@@ -81,16 +81,23 @@ def _paginate(rows, kwargs):
     return rows[start : start + page_size]
 
 
-def _stub(sync=(), workflows=(), definitions=()):
+def _stub(sync=(), workflows=(), definitions=(), sync_tasks=()):
     sync_rows = list(sync)
     workflow_rows = list(workflows)
     definition_rows = list(definitions)
+    sync_task_rows = list(sync_tasks)
     module = types.ModuleType("yak_agent_sdk")
 
     def list_sync_instances(**kwargs):
         return {
             "totalList": _paginate(sync_rows, kwargs),
             "total": len(sync_rows),
+        }
+
+    def list_sync_tasks(**kwargs):
+        return {
+            "totalList": _paginate(sync_task_rows, kwargs),
+            "total": len(sync_task_rows),
         }
 
     def list_workflow_instances(**kwargs):
@@ -103,13 +110,14 @@ def _stub(sync=(), workflows=(), definitions=()):
         return {"totalList": _paginate(definition_rows, kwargs), "total": len(definition_rows)}
 
     module.list_sync_instances = list_sync_instances
+    module.list_sync_tasks = list_sync_tasks
     module.list_workflow_instances = list_workflow_instances
     module.list_workflows = list_workflows
     return module
 
 
-def _run(args, sync=(), workflows=(), definitions=()):
-    module = _stub(sync, workflows, definitions)
+def _run(args, sync=(), workflows=(), definitions=(), sync_tasks=()):
+    module = _stub(sync, workflows, definitions, sync_tasks)
     previous = sys.modules.get("yak_agent_sdk")
     sys.modules["yak_agent_sdk"] = module
     buffer = io.StringIO()
@@ -159,6 +167,23 @@ class HealthyDomainTests(unittest.TestCase):
         )
         self.assertFalse(payload["overlapRisk"])
         self.assertFalse(payload["itemsTruncated"])
+
+    def test_items_inherit_the_workflow_definition_owner(self) -> None:
+        sync = [_sync_row("1001", "SUCCESS", 120, 120)]
+        workflows = [_workflow_row("2001", "SUCCESS", 130, 120)]
+        definitions = [{"code": "2001", "name": "日终调度", "userName": "alice"}]
+        sync_tasks = [{"id": "1001", "workflowCode": "2001"}]
+
+        payload = _run(
+            {"days": 7},
+            sync=sync,
+            workflows=workflows,
+            definitions=definitions,
+            sync_tasks=sync_tasks,
+        )
+
+        self.assertEqual(_item(payload, "data-sync", "1001")["owner"], "alice")
+        self.assertEqual(_item(payload, "schedule", "2001")["owner"], "alice")
 
 
 class SyncDomainTests(unittest.TestCase):

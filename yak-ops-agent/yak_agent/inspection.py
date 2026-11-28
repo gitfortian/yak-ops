@@ -109,9 +109,11 @@ def _finding_entries(result: dict[str, Any], now: datetime) -> dict[str, dict[st
         for finding in item.get("findings") or []:
             key = f"{domain}:{object_id}:{finding}"
             entries[key] = {
+                "key": key,
                 "domain": domain,
                 "objectId": object_id,
                 "name": item.get("name") or object_id,
+                "owner": item.get("owner"),
                 "finding": finding,
                 "severity": severity,
                 "grade": grade,
@@ -155,6 +157,8 @@ def build_report(
             new.append(item)
         else:
             item = dict(entry, status="ongoing", firstSeen=prior.get("firstSeen", stamp))
+            if prior.get("lastAlertedAt"):
+                item["lastAlertedAt"] = prior["lastAlertedAt"]
             ongoing.append(item)
         state[key] = dict(item)
 
@@ -209,8 +213,8 @@ def _table(entries: list[dict[str, Any]]) -> list[str]:
     if not entries:
         return ["（无）", ""]
     lines = [
-        "| 域 | 对象 | 级别 | 健康分 | 命中项 | 证据 |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| 域 | 对象 | 负责人 | 级别 | 健康分 | 命中项 | 证据 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for entry in entries:
         name = (
@@ -218,9 +222,10 @@ def _table(entries: list[dict[str, Any]]) -> list[str]:
             .replace("|", "\\|")
             .replace("\n", " ")
         )
+        owner = str(entry.get("owner") or "—").replace("|", "\\|")
         evidence = _evidence_text(entry).replace("|", "\\|")
         lines.append(
-            f"| {entry.get('domain')} | {name} ({entry.get('objectId')}) | "
+            f"| {entry.get('domain')} | {name} ({entry.get('objectId')}) | {owner} | "
             f"{entry.get('severity')} | {(entry.get('evidence') or {}).get('score')} | "
             f"{entry.get('finding')} | {evidence} |"
         )
@@ -304,6 +309,24 @@ def _prune_reports(report_dir: Path, keep: int = _REPORT_RETENTION) -> None:
         old.with_suffix(".md").unlink(missing_ok=True)
 
 
+def write_state(
+    report_dir: Path,
+    project_code: int,
+    state: dict[str, dict[str, Any]],
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Atomically persist the dedupe/alert state for one project."""
+    now = now or datetime.now(UTC)
+    path = Path(report_dir) / _STATE_TEMPLATE.format(project=project_code)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    persistence.write_atomic(
+        path,
+        json.dumps({"updatedAt": now.isoformat(), "findings": state}, ensure_ascii=False, indent=2),
+    )
+    return str(path)
+
+
 def write_report(
     result: dict[str, Any],
     report: dict[str, Any],
@@ -320,18 +343,14 @@ def write_report(
     stem = f"inspection-{project_code}-{now.strftime('%Y%m%dT%H%M%S%fZ')}"
     json_path = directory / f"{stem}.json"
     md_path = directory / f"{stem}.md"
-    state_path = directory / _STATE_TEMPLATE.format(project=project_code)
     persistence.write_atomic(
         json_path,
         json.dumps({"result": result, "report": report}, ensure_ascii=False, indent=2),
     )
     persistence.write_atomic(md_path, render_markdown(report))
-    persistence.write_atomic(
-        state_path,
-        json.dumps({"updatedAt": now.isoformat(), "findings": state}, ensure_ascii=False, indent=2),
-    )
+    state_path = write_state(directory, project_code, state, now=now)
     _prune_reports(directory)
-    return {"json": str(json_path), "markdown": str(md_path), "state": str(state_path)}
+    return {"json": str(json_path), "markdown": str(md_path), "state": state_path}
 
 
 def run_and_report(

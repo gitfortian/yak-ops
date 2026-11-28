@@ -73,6 +73,16 @@ class BuildReportTests(unittest.TestCase):
         self.assertEqual(report["summary"]["ongoing"], 1)
         self.assertEqual(report["ongoing"][0]["firstSeen"], "2026-11-28T08:00:00+00:00")
 
+    def test_ongoing_preserves_the_last_alert_time(self) -> None:
+        _, state = inspection.build_report(_result([_item()]), {}, now=self._now())
+        key = "data-sync:1001:FAILURE_RATE"
+        state[key]["lastAlertedAt"] = "2026-11-28T07:00:00+00:00"
+        later = datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
+
+        report, _ = inspection.build_report(_result([_item()]), state, now=later)
+
+        self.assertEqual(report["ongoing"][0]["lastAlertedAt"], "2026-11-28T07:00:00+00:00")
+
     def test_missing_finding_is_resolved_when_the_domain_is_complete(self) -> None:
         _, state = inspection.build_report(_result([_item()]), {}, now=self._now())
 

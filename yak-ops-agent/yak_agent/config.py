@@ -125,6 +125,13 @@ class Settings:
     # 0 disables unloading.
     session_idle_seconds: int = 1800
     session_evict_interval_seconds: int = 60
+    # Inspection alerts: empty webhook disables delivery. `alert_format` is
+    # generic | wecom | dingtalk; ongoing findings repeat after the cooldown.
+    alert_webhook: str = ""
+    alert_format: str = "generic"
+    alert_min_severity: str = "high"
+    alert_cooldown_minutes: int = 1440
+    alert_max_items: int = 10
 
     @classmethod
     def load(cls, *, require_llm: bool = True) -> Settings:
@@ -200,4 +207,9 @@ class Settings:
             session_evict_interval_seconds=int(
                 get("YAK_AGENT_SESSION_EVICT_INTERVAL_SECONDS", "60")
             ),
+            alert_webhook=get("YAK_AGENT_ALERT_WEBHOOK").strip(),
+            alert_format=get("YAK_AGENT_ALERT_FORMAT", "generic").strip().lower(),
+            alert_min_severity=get("YAK_AGENT_ALERT_MIN_SEVERITY", "high").strip().lower(),
+            alert_cooldown_minutes=int(get("YAK_AGENT_ALERT_COOLDOWN_MINUTES", "1440")),
+            alert_max_items=int(get("YAK_AGENT_ALERT_MAX_ITEMS", "10")),
         )

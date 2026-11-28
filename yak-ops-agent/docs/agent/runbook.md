@@ -33,9 +33,25 @@ cd yak-ops-agent
   --fail-on-high
 ```
 
-- 退出码：`0` 正常；`1` 有新增/持续 high（`--fail-on-high`）；`2` 巡检执行失败（沙箱/令牌/接口/脚本）；
+- 退出码：`0` 正常；`1` 有新增/持续 high（`--fail-on-high`）；`2` 巡检执行失败（沙箱/令牌/接口/脚本）；`3` 告警发送失败（报告已落盘）；
 - 输出：Markdown 报告到 stdout，并写 `reports/inspection/`；
 - 不需要 LLM 配置。
+
+### 告警推送（可选）
+
+```bash
+YAK_AGENT_ALERT_WEBHOOK='https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=***' \
+YAK_AGENT_ALERT_FORMAT=wecom \
+.venv/Scripts/python -m yak_agent.cli --project-code 1 --inspect --days 7 \
+  --report-dir reports/inspection --alert --fail-on-high
+```
+
+- `--alert` 只配合 `--inspect`；`--alert-dry-run` 打印告警文本但不发送；
+- 格式：`generic`（默认，JSON `{"text","data"}`）、`wecom`、`dingtalk`；
+- 级别：默认只发 `high`；`YAK_AGENT_ALERT_MIN_SEVERITY=medium` 可包含 watch；
+- 去重：`new` 每次必发；`ongoing` 按 `YAK_AGENT_ALERT_COOLDOWN_MINUTES`（默认 1440）抑制；
+- 发送成功后 state 写入 `lastAlertedAt`；发送失败不会回滚报告，也不会标记已告警；
+- 负责人取工作流定义的 `userName`（定义负责人，不是值班人）；定义缺失时显示“负责人未提供”。
 
 ### 模型叙述模式
 
@@ -52,7 +68,7 @@ cd yak-ops-agent
   YAK_OPS_BASE_URL=https://yak-ops.example/yak-ops \
   YAK_OPS_TOKEN=*** \
   .venv/bin/python -m yak_agent.cli --project-code 1 --inspect --days 7 \
-    --report-dir /var/lib/yak-ops-agent/reports/inspection --fail-on-high \
+    --report-dir /var/lib/yak-ops-agent/reports/inspection --alert --fail-on-high \
     >> /var/log/yak-ops-agent/inspection.log 2>&1
 ```
 
@@ -68,7 +84,7 @@ schtasks /Create /SC DAILY /TN "YakOpsInspection" /ST 08:00 /TR "D:\yak-ops\yak-
 | --- | --- |
 | `inspection-<project>-<UTC>.json` | 原始检测结果 + 去重报告 |
 | `inspection-<project>-<UTC>.md` | 确定性 Markdown 报告 |
-| `state-<project>.json` | finding 的 firstSeen / lastSeen，按项目隔离 |
+| `state-<project>.json` | finding 的 firstSeen / lastSeen / lastAlertedAt，按项目隔离 |
 
 - 状态：`new` / `ongoing` / `resolved` / `unknown`；
 - 只有对应域 `coverage.complete=true` 且 `itemsTruncated=false` 时才判 `resolved`，否则保留为 `unknown`；
@@ -84,7 +100,9 @@ schtasks /Create /SC DAILY /TN "YakOpsInspection" /ST 08:00 /TR "D:\yak-ops\yak-
 | `overlapRisk=true` | 同步扫描达到 500 上限，调度段可能仍含未排除的同步工作流；总计不是精确值，需缩小窗口或提高上限（后续项） |
 | `itemsTruncated=true` | 异常条目超过上限；本次不判 `resolved`，需要缩小窗口 |
 | `coverage.<domain>.complete=false` | 该域样本不完整，报告中的缺失项只是“未知”，不是“已恢复” |
-| 报告没有 owner | 实例接口未返回负责人；当前不承诺 owner，需要时从定义接口补充（后续项） |
+| 报告 owner 为 `—` | 该任务/实例对应的 workflow 定义已不存在（孤儿），无法解析定义负责人 |
+| 退出码 3 / 告警失败 | 检查 webhook 可达、机器人 key/签名、`--alert-format`；报告已落盘，可手动补发 |
+| 有 high 但没有告警 | 检查 `YAK_AGENT_ALERT_MIN_SEVERITY`；ongoing 可能仍在冷却窗口内 |
 
 ## 5. 评估基线
 
@@ -106,6 +124,22 @@ schtasks /Create /SC DAILY /TN "YakOpsInspection" /ST 08:00 /TR "D:\yak-ops\yak-
 - 指标：passRate、analysis 激活率、非 analysis 工具单次超 8KB 数、analysis 工具超 8KB 数、工具错误数；
 - 默认 passRate < 90% 退出 1；结果写 `reports/evals/golden-<UTC>.json`；
 - 断言的是工具轨迹，不是 LLM judge；回答质量仍需人工抽查。
+
+### 巡检标注精度
+
+`smoke/inspection_eval.py` 用人工标注核对确定性巡检的 precision：
+
+```bash
+# 以 docs/agent/inspection-labels.example.yaml 为模板填写
+.venv/Scripts/python smoke/inspection_eval.py \
+  --report reports/inspection/inspection-<project>-<UTC>.json \
+  --labels /path/to/labels.yaml
+```
+
+- 标注值：`true_positive` / `false_positive` / `duplicate` / `ignore` / `needs_review`；
+- precision = TP / (TP + FP + duplicate)；`ignore` / `needs_review` 不计入；
+- 未标注项会列出，不影响分母；默认目标 0.8，未达标退出 1；
+- 标注文件包含现场判断，放在运维自己的目录，不提交到仓库。
 
 ## 6. 变更流程
 

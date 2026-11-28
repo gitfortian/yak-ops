@@ -28,8 +28,23 @@ from agentscope.event import (
 from agentscope.message import UserMsg
 
 from yak_agent.agent.builder import build_agent
+from yak_agent.alerting import (
+    ALERT_FORMATS,
+    AlertError,
+    build_payload,
+    mark_alerted,
+    render_text,
+    select_findings,
+    send_alert,
+)
 from yak_agent.config import Settings
-from yak_agent.inspection import InspectionError, render_markdown, run_and_report
+from yak_agent.inspection import (
+    InspectionError,
+    read_state,
+    render_markdown,
+    run_and_report,
+    write_state,
+)
 from yak_agent.tools import build_auth
 from yak_agent.workspace import SessionWorkspace
 
@@ -91,6 +106,38 @@ async def _ask(
     return "".join(text_parts).strip()
 
 
+def _send_inspection_alert(
+    settings: Settings,
+    args: argparse.Namespace,
+    report: dict,
+    project_code: int,
+    report_dir: Path,
+) -> None:
+    """Select, render and deliver the alert; state is updated only on success."""
+    webhook = args.alert_webhook or settings.alert_webhook
+    fmt = args.alert_format or settings.alert_format
+    state = read_state(report_dir, project_code)
+    findings = select_findings(
+        report,
+        min_severity=settings.alert_min_severity,
+        cooldown_minutes=settings.alert_cooldown_minutes,
+    )
+    if not findings:
+        print(f"无需要告警的异常（阈值 {settings.alert_min_severity}），跳过发送")
+        return
+    payload = build_payload(report, findings, max_items=settings.alert_max_items)
+    if args.alert_dry_run:
+        print("—— 告警预览 ——")
+        print(render_text(payload))
+        return
+    if not webhook:
+        raise AlertError("未配置 YAK_AGENT_ALERT_WEBHOOK 或 --alert-webhook")
+    send_alert(webhook, payload, fmt=fmt)
+    mark_alerted(state, findings)
+    write_state(report_dir, project_code, state)
+    print(f"告警已发送：{len(findings)} 条（{fmt}）")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="yak-ops data-sync agent CLI")
     parser.add_argument("question", nargs="*", help="one-shot question; omit for interactive mode")
@@ -130,9 +177,34 @@ def main() -> None:
         action="store_true",
         help="exit 1 when the deterministic report has new/ongoing high findings",
     )
+    parser.add_argument(
+        "--alert",
+        action="store_true",
+        help="send the deterministic report to the configured alert webhook",
+    )
+    parser.add_argument(
+        "--alert-webhook",
+        default="",
+        help="override YAK_AGENT_ALERT_WEBHOOK",
+    )
+    parser.add_argument(
+        "--alert-format",
+        choices=sorted(ALERT_FORMATS),
+        default="",
+        help="override YAK_AGENT_ALERT_FORMAT (generic|wecom|dingtalk)",
+    )
+    parser.add_argument(
+        "--alert-dry-run",
+        action="store_true",
+        help="print the alert text instead of sending it",
+    )
     args = parser.parse_args()
     if args.inspect and args.inspect_ai:
         parser.error("--inspect and --inspect-ai are mutually exclusive")
+    if args.alert and not args.inspect:
+        parser.error("--alert requires --inspect")
+    if args.alert_dry_run and not args.alert:
+        parser.error("--alert-dry-run requires --alert")
 
     settings = Settings.load(require_llm=not args.inspect)
     auth = build_auth(settings, session_id=args.session_id)
@@ -158,11 +230,20 @@ def main() -> None:
             raise SystemExit(2) from None
         print(render_markdown(report))
         print(f"\n报告已写入：{paths['markdown']}\nJSON：{paths['json']}")
+        alert_failed = False
+        if args.alert:
+            try:
+                _send_inspection_alert(settings, args, report, project_code, Path(args.report_dir))
+            except (AlertError, ValueError) as ex:
+                print(f"告警失败：{ex}", file=sys.stderr)
+                alert_failed = True
         high = sum(
             1
             for entry in (report.get("new") or []) + (report.get("ongoing") or [])
             if entry.get("severity") == "high"
         )
+        if alert_failed:
+            raise SystemExit(3)
         if args.fail_on_high and high:
             raise SystemExit(1)
         return
