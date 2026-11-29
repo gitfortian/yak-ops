@@ -69,6 +69,10 @@ def build_model_design_tools(workspace: Any, project_code: int) -> list[Function
             models = root / "models"
             models.mkdir(parents=True, exist_ok=True)
             json_path = models / f"{design.design_id}.json"
+            if json_path.exists():
+                stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+                design.design_id = f"{design.design_id}-{stamp}-{secrets.token_hex(2)}"
+                json_path = models / f"{design.design_id}.json"
             md_path = models / f"{design.design_id}.md"
             payload = {
                 "design": design.model_dump(mode="json"),

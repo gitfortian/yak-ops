@@ -68,6 +68,27 @@ class ModelDesignValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_design(data)
 
+    def test_enum_spaces_and_types_are_normalized(self) -> None:
+        data = sample_design()
+        data["dimensions"][0]["status"] = "needs change"
+        data["dimensions"][0]["fields"][0]["data_type"] = "CHAR(32)"
+        data["facts"][0]["measures"][0]["aggregation"] = "count distinct"
+
+        design = parse_design(data)
+
+        self.assertEqual(design.dimensions[0].status, "modify")
+        self.assertEqual(design.dimensions[0].fields[0].data_type, "VARCHAR(32)")
+        self.assertEqual(design.facts[0].measures[0].aggregation, "count_distinct")
+
+    def test_reuse_type_mismatch_is_a_warning(self) -> None:
+        data = sample_design()
+        data["metrics"][0]["status"] = "reuse"
+        data["metrics"][0]["existing_ref"] = "orders"
+
+        design = parse_design(data)
+
+        self.assertTrue(any("reuses table" in item for item in design.validation_warnings))
+
     def test_single_object_sections_are_normalized(self) -> None:
         data = sample_design()
         data["bus_matrix"] = {"business_process": "order_submit", "dimensions": ["dim_product"]}

@@ -25,7 +25,10 @@ def _lookup(value: Any, aliases: dict[str, str]) -> Any:
     if not isinstance(value, str):
         return value
     key = value.strip().lower().replace("-", "_").replace(" ", "_")
-    return aliases.get(key, value)
+    if key in aliases:
+        return aliases[key]
+    # A normalized enum value such as "needs change" should still validate.
+    return key if re.fullmatch(r"[a-z0-9_]+", key) else value
 
 
 def _as_list(value: Any) -> Any:
@@ -50,6 +53,14 @@ def _doris_type_value(value: Any) -> str:
         parts = raw[8:-1].split(",")
         if len(parts) == 2 and all(part.isdigit() for part in parts):
             raw = "DECIMAL(" + parts[0] + "," + parts[1] + ")"
+    if raw.startswith("NUMBER(") and raw.endswith(")"):
+        parts = raw[7:-1].split(",")
+        if len(parts) == 2 and all(part.isdigit() for part in parts):
+            raw = "DECIMAL(" + parts[0] + "," + parts[1] + ")"
+    if raw.startswith("DATETIME(") and raw.endswith(")") and raw[9:-1].isdigit():
+        raw = "DATETIME"
+    if raw.startswith("VARCHAR2(") and raw.endswith(")") and raw[9:-1].isdigit():
+        raw = "VARCHAR(" + raw[9:-1] + ")"
     raw = {
         "TEXT": "STRING",
         "LONGTEXT": "STRING",
@@ -60,6 +71,7 @@ def _doris_type_value(value: Any) -> str:
         "CHAR": "VARCHAR(255)",
         "DECIMAL": "DECIMAL(18,2)",
         "NUMERIC": "DECIMAL(18,2)",
+        "NUMBER": "DECIMAL(18,2)",
     }.get(raw, raw)
     if not _DORIS_TYPE.fullmatch(raw):
         raise ValueError("data_type must be a Doris type, e.g. VARCHAR(64) or DATETIME")
@@ -553,6 +565,8 @@ class ModelDesign(BaseModel):
                 raise ValueError(f"table {table.name} has duplicate columns")
             columns = set(column_names)
             key_names = set(table.primary_key)
+            if len(key_names) != len(table.primary_key):
+                raise ValueError(f"table {table.name} has duplicate primary key columns")
             for column in table.columns:
                 if column.name in key_names and column.nullable:
                     self.validation_warnings.append(
@@ -583,6 +597,7 @@ class ModelDesign(BaseModel):
         for asset in self.inventory:
             if not asset.evidence:
                 self.validation_warnings.append(f"inventory asset {asset.id} has no evidence")
+        inventory_types = {asset.id: asset.asset_type for asset in self.inventory}
         for item in [*self.dimensions, *self.facts, *self.metrics]:
             if item.status == "new" and item.existing_ref:
                 item.status = "reuse"
@@ -596,6 +611,18 @@ class ModelDesign(BaseModel):
             if item.existing_ref and item.existing_ref not in inventory_ids:
                 raise ValueError(
                     f"{item.name} existing_ref {item.existing_ref} is not in inventory"
+                )
+            expected_type = None
+            if isinstance(item, Dimension):
+                expected_type = "dimension"
+            elif isinstance(item, Metric):
+                expected_type = "indicator"
+            elif isinstance(item, Fact):
+                expected_type = "table"
+            actual_type = inventory_types.get(item.existing_ref or "")
+            if expected_type and actual_type and actual_type != expected_type:
+                self.validation_warnings.append(
+                    f"{item.name} reuses {actual_type} {item.existing_ref} as {expected_type}"
                 )
 
 
@@ -640,7 +667,12 @@ def _quote(value: str) -> str:
 
 
 def _comment(value: str) -> str:
-    return value.replace("'", "''").replace("\n", " ")
+    return (
+        value.replace("\\\\", "\\\\\\\\")
+        .replace("'", "''")
+        .replace("```", "'''")
+        .replace("\n", " ")
+    )
 
 
 def render_ddl(design: ModelDesign) -> str:

@@ -55,6 +55,17 @@ class SaveModelDesignToolTests(unittest.TestCase):
             )
             self.assertTrue(stored["validation"]["ok"])
 
+    def test_existing_design_id_is_kept_as_a_new_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = SessionWorkspace(Path(tmp) / "workspace")
+            tools = {tool.name: tool for tool in _surface(workspace, "planning").basic}
+            asyncio.run(tools["save_model_design"](design_json=sample_design()))
+            asyncio.run(tools["save_model_design"](design_json=sample_design()))
+
+            files = sorted((workspace.root / "models").glob("*.json"))
+
+        self.assertEqual(len(files), 2)
+
     def test_invalid_design_returns_an_error_and_writes_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = SessionWorkspace(Path(tmp) / "workspace")
