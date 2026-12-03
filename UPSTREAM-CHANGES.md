@@ -15,7 +15,7 @@
 | 上游仓库 | https://github.com/weifuwan/yak-ops |
 | 上游分支 | `upstream/main` |
 | 商业分支 | `commercial/1.4.0` |
-| 基线提交 | `c62348866b`（2026-11-27） |
+| 基线提交 | `5adfae4a41`（2026-12-03） |
 | 产品版本 | 1.4.0 |
 | 目标产品显示名 | **Data Ops**（内部标识仍为 yak-ops） |
 
@@ -59,6 +59,7 @@
 | 2026-11-25 | `5f13584ced` | 创建商业分支基线 | 无 | — |
 | 2026-11-27 | `d8b42787b9` | 合并 `upstream/main`（486 commits，含 #1906 / #1907 / #1909） | 无冲突；品牌差异 21 个文件保留 | — |
 | 2026-11-27 | `c62348866b` | 合并 `upstream/main`（273 commits） | 3 个 UI 测试文件 modify/delete 冲突：上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，接受上游删除（UC-0004 随之失效） | — |
+| 2026-12-03 | `5adfae4a41` | 合并 `upstream/main`（371 commits） | 4 处冲突均保留商业版品牌：`index.html`、`TopBar.tsx`、`WorkspaceGate.tsx` 的 Data Ops 标题/logo；`.gitignore` 同时保留 `/reports/` 与上游新增的 `/deploy/standalone/data/` | — |
 
 ## 维护规则
 
