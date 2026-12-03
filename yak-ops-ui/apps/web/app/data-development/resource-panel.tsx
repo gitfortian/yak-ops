@@ -54,7 +54,10 @@ import {
   VirtualTree,
   type VirtualTreeNode,
 } from "./virtual-tree";
-import { useDataDevelopmentWorkbench } from "./workbench-context";
+import {
+  useDataDevelopmentWorkbench,
+  type WorkflowWorkbenchTab,
+} from "./workbench-context";
 import { TaskTypeBadgeIcon } from "./workflow-editor/components/task-type-badge-icon";
 import { WorkflowTreeIcon } from "./workflow-editor/components/workflow-tree-icon";
 
@@ -282,7 +285,8 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
     activeWorkflowCode === undefined
       ? undefined
       : tabs.find(
-          (tab) => tab.kind === "workflow" && tab.workflowCode === activeWorkflowCode,
+          (tab): tab is Extract<WorkflowWorkbenchTab, { kind: "workflow" }> =>
+            tab.kind === "workflow" && tab.workflowCode === activeWorkflowCode,
         )?.workflow;
   const focusedWorkflow = requestedWorkflow ?? activeWorkflow;
 
