@@ -41,7 +41,7 @@ class InitializeSchemaIT {
                         + "completed_at, used_by_workflow_instance_id, used_by_instance_id "
                         + "FROM t_yak_ops_data_sync_recovery_point WHERE 1 = 0").close();
         statement.executeQuery(
-                "SELECT table_model, publish_mode, publish_remark, key_fields "
+                "SELECT table_model, publish_mode, publish_remark, key_fields, ddl_content "
                         + "FROM t_yak_ops_dimension_table_publish WHERE 1 = 0").close();
     }
 
@@ -54,7 +54,7 @@ class InitializeSchemaIT {
                 Statement statement = connection.createStatement()) {
             try (ResultSet resultSet = statement.executeQuery("SELECT version FROM t_yak_ops_version")) {
                 Assertions.assertTrue(resultSet.next());
-                Assertions.assertEquals("3.4.3", resultSet.getString(1));
+                Assertions.assertEquals("2.0.0", resultSet.getString(1));
             }
             assertCurrentSchema(statement);
             Assertions.assertEquals(1, statement.executeUpdate(

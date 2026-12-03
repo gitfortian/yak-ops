@@ -26,8 +26,8 @@ class AbstractDataSyncMetricsServiceTest {
         AbstractDataSyncMetricsService service = new AbstractDataSyncMetricsService() {
 
             @Override
-            protected Map<String, Long> collectRawMetrics(DataSyncExecutionHandle handle) {
-                return rawMetrics;
+            protected DataSyncRawMetrics collectRawMetrics(DataSyncExecutionHandle handle) {
+                return DataSyncRawMetrics.ofCounters(rawMetrics);
             }
         };
 
@@ -60,8 +60,8 @@ class AbstractDataSyncMetricsServiceTest {
         AbstractDataSyncMetricsService service = new AbstractDataSyncMetricsService() {
 
             @Override
-            protected Map<String, Long> collectRawMetrics(DataSyncExecutionHandle handle) {
-                return rawMetrics;
+            protected DataSyncRawMetrics collectRawMetrics(DataSyncExecutionHandle handle) {
+                return DataSyncRawMetrics.ofCounters(rawMetrics);
             }
         };
         DataSyncTableMapping mapping = DataSyncTableMapping.builder()
@@ -89,8 +89,8 @@ class AbstractDataSyncMetricsServiceTest {
         AbstractDataSyncMetricsService service = new AbstractDataSyncMetricsService() {
 
             @Override
-            protected Map<String, Long> collectRawMetrics(DataSyncExecutionHandle handle) {
-                return java.util.Collections.emptyMap();
+            protected DataSyncRawMetrics collectRawMetrics(DataSyncExecutionHandle handle) {
+                return DataSyncRawMetrics.ofCounters(java.util.Collections.emptyMap());
             }
         };
         DataSyncTableMapping mapping = DataSyncTableMapping.builder()
@@ -123,8 +123,8 @@ class AbstractDataSyncMetricsServiceTest {
         AbstractDataSyncMetricsService service = new AbstractDataSyncMetricsService() {
 
             @Override
-            protected Map<String, Long> collectRawMetrics(DataSyncExecutionHandle handle) {
-                return rawMetrics;
+            protected DataSyncRawMetrics collectRawMetrics(DataSyncExecutionHandle handle) {
+                return DataSyncRawMetrics.ofCounters(rawMetrics);
             }
         };
         DataSyncTableMapping mapping = DataSyncTableMapping.builder()
@@ -158,8 +158,8 @@ class AbstractDataSyncMetricsServiceTest {
         AbstractDataSyncMetricsService service = new AbstractDataSyncMetricsService() {
 
             @Override
-            protected Map<String, Long> collectRawMetrics(DataSyncExecutionHandle handle) {
-                return rawMetrics;
+            protected DataSyncRawMetrics collectRawMetrics(DataSyncExecutionHandle handle) {
+                return DataSyncRawMetrics.ofCounters(rawMetrics);
             }
         };
 
@@ -179,8 +179,8 @@ class AbstractDataSyncMetricsServiceTest {
         AbstractDataSyncMetricsService service = new AbstractDataSyncMetricsService() {
 
             @Override
-            protected Map<String, Long> collectRawMetrics(DataSyncExecutionHandle handle) {
-                return rawMetrics;
+            protected DataSyncRawMetrics collectRawMetrics(DataSyncExecutionHandle handle) {
+                return DataSyncRawMetrics.ofCounters(rawMetrics);
             }
         };
 

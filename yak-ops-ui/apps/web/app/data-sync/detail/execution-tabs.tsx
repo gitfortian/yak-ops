@@ -8,10 +8,12 @@ import {
   isActiveDataSyncInstance,
 } from "../execution/execution-detail";
 import { TaskInstanceLogPanel } from "./log/task-instance-log-panel";
+import { OffsetTrendChart } from "../execution/offset-trend-chart";
 
 interface Props {
   workflow?: DataSyncWorkflowInstance;
   pendingWorkflowId?: number;
+  realtime: boolean;
   activeTab: string;
   onChangeTab: (value: string) => void;
   selectedInstance?: DataSyncInstanceRecord;
@@ -26,6 +28,7 @@ interface Props {
 export function ExecutionTabs({
   workflow,
   pendingWorkflowId,
+  realtime,
   activeTab,
   onChangeTab,
   selectedInstance,
@@ -53,7 +56,7 @@ export function ExecutionTabs({
     }
   })();
   const controls = (
-    <>
+    <div className="flex items-center gap-3">
       <label className="flex items-center gap-2 text-xs text-[var(--yak-components-collapse-section-icon)]">
         自动刷新
         <Switch size="small" checked={autoRefresh} onCheckedChange={setAutoRefresh} />
@@ -69,12 +72,13 @@ export function ExecutionTabs({
       >
         <RefreshCw size={14} />
       </Button>
-    </>
+    </div>
   );
   return (
-    <Tabs value={activeTab} onValueChange={changeTab}>
+    <Tabs value={!realtime && activeTab === "offset" ? "status" : activeTab} onValueChange={changeTab}>
       <TabsList>
         <TabsTab value="status">执行状态</TabsTab>
+        {realtime ? <TabsTab value="offset">偏移量</TabsTab> : null}
         <TabsTab value="log">运行日志</TabsTab>
       </TabsList>
 
@@ -116,6 +120,27 @@ export function ExecutionTabs({
           </div>
         )}
       </TabsPanel>
+
+      {realtime ? (
+        <TabsPanel value="offset" className="pt-4">
+          {selectedInstance ? (
+            <OffsetTrendChart
+              points={selectedInstance.metricsReport?.offsetPoints ?? []}
+              controls={controls}
+            />
+          ) : selectedLoading ? (
+            <div className="flex min-h-40 items-center justify-center">
+              <Spinner size="medium" label="加载偏移量数据" />
+            </div>
+          ) : (
+            <div className="py-12 text-center text-sm text-[var(--yak-components-muted-text)]">
+              {pendingWorkflowId
+                ? "任务尚未派发到 Worker，暂无偏移量数据"
+                : "选择左侧执行记录"}
+            </div>
+          )}
+        </TabsPanel>
+      ) : null}
 
       <TabsPanel value="log" className="pt-4">
         {selectedInstance && activeTab === "log" ? (

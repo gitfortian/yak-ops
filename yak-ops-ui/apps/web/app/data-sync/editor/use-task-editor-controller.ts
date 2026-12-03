@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "@yak-ops/yak-ui";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
-import type { DataSyncScope } from "@/service/data-sync";
+import { getDataSyncCapabilities, type DataSyncScope } from "@/service/data-sync";
+import { normalizeDataSourceType } from "@/app/datasource/constants";
 import {
   clearNativeDraft,
   nativeDraftKey,
@@ -23,6 +24,7 @@ import {
   updateNativeTask,
 } from "@/service/data-sync/native-definition";
 import { pipelineFingerprint } from "@/service/data-sync/versions";
+import { copyTextToClipboard } from "@/utils/clipboard";
 import { useEditorDataSources } from "./use-editor-data-sources";
 import type { AuthoredTask, EditorValidator, TaskEditorProps } from "./editor-types";
 
@@ -47,9 +49,15 @@ export function useTaskEditorController(
     remark: initialTask?.remark || initialDraft?.remark || "",
     definition: structuredClone(initialDefinition || initialDraft!.definition),
   }));
-  const [baseline, setBaseline] = useState(() => pipelineFingerprint(authored));
+  const persistedDefinition = initialTask?.parameters?.definition;
+  const [baseline, setBaseline] = useState(() =>
+    pipelineFingerprint({
+      ...authored,
+      definition: persistedDefinition ?? authored.definition,
+    }),
+  );
   const [baselineDefinition, setBaselineDefinition] = useState(() =>
-    pipelineFingerprint(authored.definition),
+    pipelineFingerprint(persistedDefinition ?? authored.definition),
   );
   const [propertiesOpen, setPropertiesOpen] = useState<boolean | undefined>();
   const [advancedOpen, setAdvancedOpen] = useState<boolean | undefined>();
@@ -60,6 +68,11 @@ export function useTaskEditorController(
   const [error, setError] = useState("");
   const { dataSources, dataSourcesLoading, dataSourcesError, loadDataSources } =
     useEditorDataSources(connections);
+  const capabilitiesQuery = useQuery({
+    queryKey: ["data-sync-capabilities", currentUser?.id],
+    queryFn: getDataSyncCapabilities,
+    enabled: Boolean(currentUser?.id),
+  });
 
   const definition = authored.definition;
   const steps = useMemo(() => pipelineSteps(definition), [definition]);
@@ -71,8 +84,9 @@ export function useTaskEditorController(
       : scope === "MULTI_TABLE"
         ? "多表同步"
         : "单表同步";
-  const modeLabel =
-    hasFull && hasIncremental ? "全量 + 增量" : hasFull ? "全量" : "增量";
+  const modeLabel = definition.source.type === "jdbc"
+    ? "一次性全量"
+    : hasFull && hasIncremental ? "全量 + 增量" : hasFull ? "全量" : "增量";
   const syncPlan = `${definition.source.type === "jdbc" ? "JDBC 离线" : "MySQL CDC"} · ${scopeLabel} · ${modeLabel}`;
 
   const sourceId = definition.source["datasource-id"];
@@ -81,6 +95,20 @@ export function useTaskEditorController(
   const sinkDatasource = dataSources.find((item) => item.id === sinkId);
   const sourceType = sourceDatasource?.dbType || initialDraft?.sourceType || "MYSQL";
   const sinkType = sinkDatasource?.dbType || initialDraft?.targetType || "MYSQL";
+  const supportedSourceTypes = (definition.source.type === "jdbc"
+    ? capabilitiesQuery.data?.offlineSourceTypes ?? []
+    : capabilitiesQuery.data?.realtimeSourceTypes ?? []).map(normalizeDataSourceType);
+  const supportedSinkTypes = (capabilitiesQuery.data?.sinkTypes ?? []).map(normalizeDataSourceType);
+  const sourceDataSources = dataSources.filter((item) =>
+    supportedSourceTypes.includes(normalizeDataSourceType(item.dbType)),
+  );
+  const targetDataSources = dataSources.filter((item) =>
+    supportedSinkTypes.includes(normalizeDataSourceType(item.dbType)),
+  );
+  const refreshDataSources = () => {
+    void loadDataSources();
+    void capabilitiesQuery.refetch();
+  };
 
   const dirty = pipelineFingerprint(authored) !== baseline;
   const definitionDirty =
@@ -102,6 +130,7 @@ export function useTaskEditorController(
       targetType: sinkType,
       scope,
       steps,
+      syncType: authored.definition.source.type === "jdbc" ? "OFFLINE" : "REALTIME",
       definition: authored.definition,
     });
   }, [
@@ -137,7 +166,7 @@ export function useTaskEditorController(
     setPropertiesOpen((current) => (current === false ? undefined : current));
 
   const validate = (validateMode: EditorValidator) => {
-    validatePipelineDefinition(definition);
+    validatePipelineDefinition(definition, scope);
     validateMode();
   };
 
@@ -161,6 +190,7 @@ export function useTaskEditorController(
       const yaml = await previewNativeTask({
         name: authored.name.trim(),
         remark: authored.remark.trim(),
+        scope,
         definition,
       });
       setPreviewYaml(yaml);
@@ -174,7 +204,7 @@ export function useTaskEditorController(
   const copyPreviewYaml = async () => {
     if (!previewYaml) return;
     try {
-      await navigator.clipboard.writeText(previewYaml);
+      await copyTextToClipboard(previewYaml);
       toast.success("YAML 已复制");
     } catch {
       toast.error("复制失败");
@@ -188,12 +218,10 @@ export function useTaskEditorController(
       openProperties();
       return;
     }
-    const jdbcSource = definition.source.type === "jdbc";
-    const supportedSourceType = jdbcSource
-      ? ["MYSQL", "POSTGRE_SQL", "POSTGRESQL"].includes(sourceType)
-      : sourceType === "MYSQL";
-    if (!supportedSourceType || sinkType !== "MYSQL") {
-      setError("当前 Runtime 支持 MySQL CDC 或 MySQL/PostgreSQL JDBC 离线来源，目标为 MySQL");
+    const supportedSourceType = supportedSourceTypes.includes(sourceType);
+    const supportedSinkType = supportedSinkTypes.includes(normalizeDataSourceType(sinkType));
+    if (!supportedSourceType || !supportedSinkType) {
+      setError("当前 Runtime 未安装所选数据源对应的同步 Connector，请检查连接器能力");
       return;
     }
     try {
@@ -210,6 +238,7 @@ export function useTaskEditorController(
       const value = {
         name: authored.name.trim(),
         remark: authored.remark.trim(),
+        scope,
         definition,
       };
       persisted =
@@ -269,10 +298,12 @@ export function useTaskEditorController(
     sinkDatasource,
     sourceType,
     sinkType,
+    sourceDataSources,
+    targetDataSources,
     dataSources,
-    dataSourcesLoading,
-    dataSourcesError,
-    loadDataSources,
+    dataSourcesLoading: dataSourcesLoading || capabilitiesQuery.isPending,
+    dataSourcesError: dataSourcesError || (capabilitiesQuery.isError ? "同步连接器能力加载失败，请重试" : ""),
+    loadDataSources: refreshDataSources,
     dirty,
     locked,
     saving,

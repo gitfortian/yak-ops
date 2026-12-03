@@ -1,6 +1,8 @@
 package io.yak.ops.plugin.task.datasync.execution;
 
 import io.yak.ops.extract.master.transportor.DataSyncExecutionMetrics;
+import io.yak.ops.extract.master.transportor.DataSyncBatchReport;
+import io.yak.ops.extract.master.transportor.DataSyncExecutionSummary;
 import io.yak.ops.extract.master.transportor.DataSyncRecoveryPointReport;
 import io.yak.ops.extract.master.transportor.DataSyncReportAck;
 import io.yak.ops.extract.master.transportor.DataSyncReportRequest;
@@ -9,6 +11,8 @@ import io.yak.ops.plugin.task.api.TaskExecutionContext;
 import io.yak.ops.plugin.task.datasync.DataSyncTableMapping;
 import io.yak.ops.plugin.task.datasync.metrics.DataSyncExecutionSnapshot;
 import io.yak.ops.plugin.task.datasync.metrics.DataSyncMetricsService;
+import io.yak.ops.plugin.task.datasync.report.DataSyncExecutionSummaryTracker;
+import io.yak.ops.plugin.task.datasync.report.DataSyncBatchReportBuilder;
 import io.yak.ops.plugin.task.datasync.report.DataSyncReportPublisher;
 
 import org.apache.flink.cdc.composer.flink.FlinkPipelineExecution;
@@ -33,6 +37,7 @@ public class DataSyncExecutionCoordinator {
     private final DataSyncExecutionServiceFactory executionServiceFactory;
     private final DataSyncMetricsService metricsService;
     private final DataSyncReportPublisher reportPublisher;
+    private final DataSyncBatchReportBuilder batchReportBuilder = new DataSyncBatchReportBuilder();
     private final AtomicBoolean cancelRequested = new AtomicBoolean();
     private final AtomicBoolean cancelDispatched = new AtomicBoolean();
     private final AtomicBoolean executionStarted = new AtomicBoolean();
@@ -40,6 +45,7 @@ public class DataSyncExecutionCoordinator {
     private volatile DataSyncExecutionHandle handle;
     private volatile DataSyncExecutionService activeExecutionService;
     private volatile boolean cancellationConfirmed;
+    private volatile DataSyncExecutionMode executionMode = DataSyncExecutionMode.BATCH;
     private final AtomicBoolean stopWithSavepointRequested = new AtomicBoolean();
 
     public DataSyncExecutionCoordinator(TaskExecutionContext context) {
@@ -69,22 +75,22 @@ public class DataSyncExecutionCoordinator {
     }
 
     public void execute(FlinkPipelineExecution execution) throws Exception {
-        execute(execution, Collections.emptyList(), null, null);
+        execute(execution, Collections.emptyList(), null, null, false);
     }
 
     public void execute(
                         FlinkPipelineExecution execution, List<DataSyncTableMapping> tableMappings) throws Exception {
-        execute(execution, tableMappings, null, null);
+        execute(execution, tableMappings, null, null, false);
     }
 
     public void execute(FlinkPipelineExecution execution, String restorePath) throws Exception {
-        execute(execution, Collections.emptyList(), restorePath, null);
+        execute(execution, Collections.emptyList(), restorePath, null, false);
     }
 
     public void execute(
                         FlinkPipelineExecution execution, String restorePath, String recoveredFromRecoveryPointId)
             throws Exception {
-        execute(execution, Collections.emptyList(), restorePath, recoveredFromRecoveryPointId);
+        execute(execution, Collections.emptyList(), restorePath, recoveredFromRecoveryPointId, false);
     }
 
     public void execute(
@@ -92,6 +98,34 @@ public class DataSyncExecutionCoordinator {
                         List<DataSyncTableMapping> tableMappings,
                         String restorePath,
                         String recoveredFromRecoveryPointId) throws Exception {
+        execute(execution, tableMappings, restorePath, recoveredFromRecoveryPointId, false);
+    }
+
+    public void execute(
+            FlinkPipelineExecution execution,
+            List<DataSyncTableMapping> tableMappings,
+            String restorePath,
+            String recoveredFromRecoveryPointId,
+            boolean realtime) throws Exception {
+        execute(
+                execution,
+                tableMappings,
+                restorePath,
+                recoveredFromRecoveryPointId,
+                realtime ? DataSyncExecutionMode.STREAMING : DataSyncExecutionMode.BATCH);
+    }
+
+    public void execute(
+            FlinkPipelineExecution execution,
+            List<DataSyncTableMapping> tableMappings,
+            String restorePath,
+            String recoveredFromRecoveryPointId,
+            DataSyncExecutionMode executionMode) throws Exception {
+        if (executionMode == null) {
+            throw new IllegalArgumentException("DATA_SYNC execution mode is required");
+        }
+        this.executionMode = executionMode;
+        boolean realtime = executionMode.isStreaming();
         if (cancelRequested.get()) {
             cancellationConfirmed = true;
             return;
@@ -118,6 +152,12 @@ public class DataSyncExecutionCoordinator {
             handle.setTableMappings(tableMappings == null
                     ? Collections.emptyList()
                     : new ArrayList<>(tableMappings));
+            DataSyncExecutionSummaryTracker summaryTracker = realtime
+                    && handle.getTableMappings() != null
+                    && !handle.getTableMappings().isEmpty()
+                    ? new DataSyncExecutionSummaryTracker(
+                            handle.getTableMappings(), restorePath != null && !restorePath.trim().isEmpty())
+                    : null;
             if (cancelRequested.get()) {
                 dispatchCancellation();
             }
@@ -127,19 +167,23 @@ public class DataSyncExecutionCoordinator {
                 long now = System.currentTimeMillis();
                 if (latestSnapshot == null || now >= nextMetricsTime || finalState.isTerminal()) {
                     latestSnapshot = collectOrReuse(handle, latestSnapshot);
-                    latestRecoveryPoint = collectLatestCheckpointOrReuse(
-                            executionService, handle, latestRecoveryPoint);
+                    if (realtime) {
+                        latestRecoveryPoint = collectLatestCheckpointOrReuse(
+                                executionService, handle, latestRecoveryPoint);
+                    }
                     publish(handle, ++sequence, "SNAPSHOT", finalState, latestSnapshot,
-                            latestRecoveryPoint, recoveredFromRecoveryPointId);
+                            latestRecoveryPoint, recoveredFromRecoveryPointId, summaryTracker);
                     nextMetricsTime = now + METRICS_POLL_INTERVAL_MILLIS;
                 }
 
                 if (finalState.isTerminal()) {
                     DataSyncExecutionSnapshot finalSnapshot = collectOrReuse(handle, latestSnapshot);
-                    latestRecoveryPoint = collectLatestCheckpointOrReuse(
-                            executionService, handle, latestRecoveryPoint);
+                    if (realtime) {
+                        latestRecoveryPoint = collectLatestCheckpointOrReuse(
+                                executionService, handle, latestRecoveryPoint);
+                    }
                     publish(handle, ++sequence, "FINAL", finalState, finalSnapshot,
-                            latestRecoveryPoint, recoveredFromRecoveryPointId);
+                            latestRecoveryPoint, recoveredFromRecoveryPointId, summaryTracker);
                     if (finalState == DataSyncExecutionState.CANCELED) {
                         cancellationConfirmed = true;
                     }
@@ -189,6 +233,9 @@ public class DataSyncExecutionCoordinator {
     }
 
     public String triggerSavepoint() throws Exception {
+        if (!executionMode.isStreaming()) {
+            throw new IllegalStateException("Savepoint is only supported for STREAMING DATA_SYNC executions");
+        }
         DataSyncExecutionHandle current = handle;
         DataSyncExecutionService executionService = activeExecutionService;
         if (current == null || executionService == null) {
@@ -198,6 +245,9 @@ public class DataSyncExecutionCoordinator {
     }
 
     public String stopWithSavepoint() throws Exception {
+        if (!executionMode.isStreaming()) {
+            throw new IllegalStateException("Stop with Savepoint is only supported for STREAMING DATA_SYNC executions");
+        }
         if (!stopWithSavepointRequested.compareAndSet(false, true)) {
             throw new IllegalStateException("CDC stop with savepoint is already in progress");
         }
@@ -313,7 +363,20 @@ public class DataSyncExecutionCoordinator {
                          DataSyncExecutionState state,
                          DataSyncExecutionSnapshot snapshot,
                          DataSyncRecoveryPointSnapshot recoveryPoint,
-                         String recoveredFromRecoveryPointId) {
+                         String recoveredFromRecoveryPointId,
+                         DataSyncExecutionSummaryTracker summaryTracker) {
+        DataSyncExecutionSummary executionSummary = null;
+        if (summaryTracker != null) {
+            try {
+                executionSummary = summaryTracker.update(snapshot, state, recoveryPoint);
+            } catch (RuntimeException exception) {
+                log.warn("Failed to build CDC execution stage summary, executionId={}",
+                        current.getExecutionId(), exception);
+            }
+        }
+        DataSyncBatchReport batchReport = executionMode.isStreaming()
+                ? null
+                : batchReportBuilder.build(current.getTableMappings(), snapshot, state);
         DataSyncExecutionMetrics summary = DataSyncExecutionMetrics.builder()
                 .readRecords(snapshot.getReadRecords())
                 .snapshotRecords(snapshot.getSnapshotRecords())
@@ -324,6 +387,8 @@ public class DataSyncExecutionCoordinator {
                 .committedRecords(snapshot.getCommittedRecords())
                 .ddlEvents(snapshot.getDdlEvents())
                 .errorRecords(snapshot.getErrorRecords())
+                .executionSummary(executionSummary)
+                .batchReport(batchReport)
                 .build();
 
         java.util.List<DataSyncTableMetrics> tables = snapshot.getTables().stream()
@@ -362,6 +427,8 @@ public class DataSyncExecutionCoordinator {
                 .metricsError(snapshot.getErrorMessage())
                 .summary(summary)
                 .tables(tables)
+                .offsets("STALE".equals(snapshot.getMetricsState())
+                        ? Collections.emptyList() : snapshot.getSourceOffsets())
                 .recoveryPoint(recoveryPoint == null ? null : DataSyncRecoveryPointReport.builder()
                         .recoveryPointId(recoveryPoint.getRecoveryPointId())
                         .checkpointId(recoveryPoint.getCheckpointId())

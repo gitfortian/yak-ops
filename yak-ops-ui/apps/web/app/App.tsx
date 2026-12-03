@@ -16,6 +16,10 @@ const queryClient = new QueryClient({
     },
   },
 });
+const routerBasename = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL.slice(0, -1) || "/"
+  : import.meta.env.BASE_URL;
+
 const router = createBrowserRouter([
   {
     path: "*",
@@ -29,7 +33,9 @@ const router = createBrowserRouter([
       </AuthProvider>
     ),
   },
-]);
+], {
+  basename: routerBasename,
+});
 
 export default function App() {
   return (

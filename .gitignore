@@ -18,6 +18,7 @@ dependency-reduced-pom.xml
 
 # Local runtime, logs and secrets
 /reports/
+/deploy/standalone/data/
 /logs/
 *.log
 hs_err_pid*

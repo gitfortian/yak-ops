@@ -76,6 +76,9 @@ export function NodeResourceParamsPanel({
   onResourceListChange,
   localParams,
   onLocalParamsChange,
+  localParamTypeOptions = NODE_LOCAL_PARAM_TYPE_OPTIONS,
+  hideOutputValue = false,
+  allowOutputParams = true,
   resourceTree = [],
   resourceLoading = false,
   resourceError = false,
@@ -88,6 +91,9 @@ export function NodeResourceParamsPanel({
   onResourceListChange?: (resourceList: string[]) => void;
   localParams: NodeLocalParam[];
   onLocalParamsChange: (localParams: NodeLocalParam[]) => void;
+  localParamTypeOptions?: readonly { value: string; label: string }[];
+  hideOutputValue?: boolean;
+  allowOutputParams?: boolean;
   resourceTree?: TreeSelectOption[];
   resourceLoading?: boolean;
   resourceError?: boolean;
@@ -181,27 +187,47 @@ export function NodeResourceParamsPanel({
                       <Input size="small" variant="outlined" value={item.prop} disabled={disabled}
                         onChange={(event) => updateLocalParam(index, { prop: event.target.value })}
                         placeholder="参数名称" aria-label={"参数名称 " + (index + 1)} />
-                      <Select<string> size="small" items={{ IN: "输入 IN", OUT: "输出 OUT" }} value={item.direct}
-                        disabled={disabled} onValueChange={(value) => {
-                          if (value === "IN" || value === "OUT") updateLocalParam(index, { direct: value });
-                        }}>
-                        <SelectTrigger variant="outlined" className="w-full" aria-label={"参数方向 " + (index + 1)}><SelectValue placeholder="选择方向" /></SelectTrigger>
+                      <Select<string>
+                        size="small"
+                        items={allowOutputParams ? { IN: "输入 IN", OUT: "输出 OUT" } : { IN: "输入 IN" }}
+                        value={allowOutputParams || item.direct === "IN" ? item.direct : null}
+                        disabled={disabled}
+                        onValueChange={(value) => {
+                          if (value === "IN" || (allowOutputParams && value === "OUT")) {
+                            updateLocalParam(index, {
+                              direct: value,
+                              ...(hideOutputValue && value === "OUT" ? { value: "", sensitive: false } : {}),
+                            });
+                          }
+                        }}
+                      >
+                        <SelectTrigger variant="outlined" className="w-full" aria-label={"参数方向 " + (index + 1)}>
+                          <SelectValue placeholder={allowOutputParams ? "选择方向" : "仅支持 IN"} />
+                        </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="IN"><SelectItemText>输入 IN</SelectItemText><SelectItemIndicator /></SelectItem>
-                          <SelectItem value="OUT"><SelectItemText>输出 OUT</SelectItemText><SelectItemIndicator /></SelectItem>
+                          {allowOutputParams ? (
+                            <SelectItem value="OUT"><SelectItemText>输出 OUT</SelectItemText><SelectItemIndicator /></SelectItem>
+                          ) : null}
                         </SelectContent>
                       </Select>
-                      <Select<string> size="small" items={Object.fromEntries(NODE_LOCAL_PARAM_TYPE_OPTIONS.map((item) => [item.value, item.label]))}
+                      <Select<string> size="small" items={Object.fromEntries(localParamTypeOptions.map((item) => [item.value, item.label]))}
                         value={item.type} disabled={disabled} onValueChange={(value) => { if (value) updateLocalParam(index, { type: value }); }}>
                         <SelectTrigger variant="outlined" className="w-full" aria-label={"参数类型 " + (index + 1)}><SelectValue placeholder="选择类型" /></SelectTrigger>
-                        <SelectContent>{NODE_LOCAL_PARAM_TYPE_OPTIONS.map((option) => (
+                        <SelectContent>{localParamTypeOptions.map((option) => (
                           <SelectItem key={option.value} value={option.value}><SelectItemText>{option.label}</SelectItemText><SelectItemIndicator /></SelectItem>
                         ))}</SelectContent>
                       </Select>
-                      <LocalParamValueInput item={item} index={index} disabled={disabled}
-                        onChange={(patch) => updateLocalParam(index, patch)} />
+                      {hideOutputValue && item.direct === "OUT" ? (
+                        <div className="flex h-8 items-center rounded-md border border-dashed border-[#e5e7eb] bg-[#fafafa] px-2 text-[11px] text-[#98a1ad]">
+                          执行后返回
+                        </div>
+                      ) : (
+                        <LocalParamValueInput item={item} index={index} disabled={disabled}
+                          onChange={(patch) => updateLocalParam(index, patch)} />
+                      )}
                       <div className="flex items-center justify-center">
-                        <Switch size="small" checked={item.sensitive} disabled={disabled}
+                        <Switch size="small" checked={item.sensitive} disabled={disabled || (hideOutputValue && item.direct === "OUT")}
                           aria-label={"敏感参数 " + (item.prop || index + 1)}
                           onCheckedChange={(checked) => updateLocalParam(index, { sensitive: checked })} />
                       </div>

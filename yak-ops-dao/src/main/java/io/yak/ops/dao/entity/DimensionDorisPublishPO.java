@@ -25,7 +25,7 @@ public class DimensionDorisPublishPO extends ModelingBasePO {
     private String datasourceName;
     private String targetDatabase;
     private String targetTable;
-    private String ddl;
+    private String ddlContent;
     private String ddlHash;
     /** Physical SHOW CREATE TABLE snapshot captured after a successful publish. */
     private String physicalSchema;

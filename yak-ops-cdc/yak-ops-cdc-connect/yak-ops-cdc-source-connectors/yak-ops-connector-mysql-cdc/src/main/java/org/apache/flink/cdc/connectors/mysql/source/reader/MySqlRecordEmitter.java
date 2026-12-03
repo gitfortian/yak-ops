@@ -1,7 +1,9 @@
 package org.apache.flink.cdc.connectors.mysql.source.reader;
 
 import org.apache.flink.api.connector.source.SourceOutput;
-import org.apache.flink.cdc.connectors.mysql.source.metrics.MySqlSourceReaderMetrics;
+import org.apache.flink.cdc.connectors.base.source.metrics.SourceReaderMetrics;
+import org.apache.flink.cdc.connectors.base.source.metrics.SourceOffsetResolver;
+import org.apache.flink.cdc.connectors.mysql.source.metrics.MySqlSourceOffsetResolver;
 import org.apache.flink.cdc.connectors.mysql.source.offset.BinlogOffset;
 import org.apache.flink.cdc.connectors.mysql.source.split.MySqlSplit;
 import org.apache.flink.cdc.connectors.mysql.source.split.MySqlSplitState;
@@ -32,9 +34,10 @@ public class MySqlRecordEmitter<T> implements RecordEmitter<SourceRecords, T, My
     private static final Logger LOG = LoggerFactory.getLogger(MySqlRecordEmitter.class);
     private static final FlinkJsonTableChangeSerializer TABLE_CHANGE_SERIALIZER =
             new FlinkJsonTableChangeSerializer();
+    private static final SourceOffsetResolver SOURCE_OFFSET_RESOLVER = new MySqlSourceOffsetResolver();
 
     private final DebeziumDeserializationSchema<T> debeziumDeserializationSchema;
-    private final MySqlSourceReaderMetrics sourceReaderMetrics;
+    private final SourceReaderMetrics sourceReaderMetrics;
     private final boolean includeSchemaChanges;
     private final boolean includeHeartbeatEvents;
     private final boolean includeTransactionMetadataEvents;
@@ -42,7 +45,7 @@ public class MySqlRecordEmitter<T> implements RecordEmitter<SourceRecords, T, My
 
     public MySqlRecordEmitter(
             DebeziumDeserializationSchema<T> debeziumDeserializationSchema,
-            MySqlSourceReaderMetrics sourceReaderMetrics,
+            SourceReaderMetrics sourceReaderMetrics,
             boolean includeSchemaChanges,
             boolean includeHeartbeatEvents,
             boolean includeTransactionMetadataEvents) {
@@ -73,6 +76,8 @@ public class MySqlRecordEmitter<T> implements RecordEmitter<SourceRecords, T, My
                 splitState.asSnapshotSplitState().setHighWatermark(watermark);
             }
         } else if (RecordUtils.isSchemaChangeEvent(element) && splitState.isBinlogSplitState()) {
+            sourceReaderMetrics.updateSourceOffset(
+                    SOURCE_OFFSET_RESOLVER.resolve(element.sourcePartition(), element.sourceOffset()));
             HistoryRecord historyRecord = RecordUtils.getHistoryRecord(element);
             Array tableChanges =
                     historyRecord.document().getArray(HistoryRecord.Fields.TABLE_CHANGES);
@@ -109,10 +114,13 @@ public class MySqlRecordEmitter<T> implements RecordEmitter<SourceRecords, T, My
         if (splitState.isBinlogSplitState()) {
             BinlogOffset position = RecordUtils.getBinlogPosition(element);
             splitState.asBinlogSplitState().setStartingOffset(position);
+            sourceReaderMetrics.updateSourceOffset(
+                    SOURCE_OFFSET_RESOLVER.resolve(element.sourcePartition(), element.sourceOffset()));
         }
     }
 
     private void emitElement(SourceRecord element, SourceOutput<T> output) throws Exception {
+        sourceReaderMetrics.markRecord();
         sourceReaderMetrics.updateRecordCounters(element);
         outputCollector.output = output;
         outputCollector.currentMessageTimestamp = RecordUtils.getMessageTimestamp(element);

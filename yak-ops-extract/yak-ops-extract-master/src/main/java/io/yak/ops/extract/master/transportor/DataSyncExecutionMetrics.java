@@ -29,4 +29,10 @@ public class DataSyncExecutionMetrics {
     private Long ddlEvents;
 
     private Long errorRecords;
+
+    /** Optional stage observation; stored with the existing latest/final snapshot JSON. */
+    private DataSyncExecutionSummary executionSummary;
+
+    /** Optional bounded-execution progress report; shares the existing RPC and persistence envelope. */
+    private DataSyncBatchReport batchReport;
 }

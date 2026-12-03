@@ -135,10 +135,13 @@ export function pipelineSteps(definition: PipelineDefinition): DataSyncStep[] {
 }
 
 export function pipelineSyncType(definition: PipelineDefinition): DataSyncType {
-  return pipelineSteps(definition).includes("INCREMENTAL") ? "REALTIME" : "OFFLINE";
+  return definition.pipeline["execution.runtime-mode"] === "STREAMING"
+    ? "REALTIME"
+    : "OFFLINE";
 }
 
-export function pipelineScope(definition: PipelineDefinition): DataSyncScope {
+export function pipelineScope(definition: PipelineDefinition, explicitScope?: DataSyncScope): DataSyncScope {
+  if (explicitScope) return explicitScope;
   const paths = sourcePaths(definition);
   if (paths.length === 1 && parseDatabasePattern(paths[0])) return "DATABASE";
   return paths.length <= 1 ? "SINGLE_TABLE" : "MULTI_TABLE";
@@ -158,14 +161,14 @@ export function setPipelineSteps(
     next.source.type = "jdbc";
     delete next.source["scan.startup.mode"];
     next.pipeline["execution.runtime-mode"] = "BATCH";
-    return next;
+    return withDefaultCheckpointConfig(next);
   }
   const startupMode = startupModeFromSteps(steps);
   next.source.type = "mysql";
   next.source["scan.startup.mode"] = startupMode;
   next.pipeline["execution.runtime-mode"] =
     startupMode === "snapshot" ? "BATCH" : "STREAMING";
-  return next;
+  return withDefaultCheckpointConfig(next);
 }
 
 export function sourceTables(definition: PipelineDefinition): PipelineTable[] {
@@ -288,6 +291,48 @@ export function setPipelineChunkKeyColumn(
   return next;
 }
 
+const DEFAULT_CHECKPOINT_CONFIG: Record<string, unknown> = {
+  "execution.checkpointing.interval": "30s",
+  "execution.checkpointing.num-retained": 3,
+  "execution.checkpointing.externalized-checkpoint-retention": "RETAIN_ON_CANCELLATION",
+  "execution.checkpointing.storage": "filesystem",
+};
+
+function withDefaultCheckpointConfig(definition: PipelineDefinition): PipelineDefinition {
+  const configured = definition.pipeline["flink-conf"];
+  if (configured !== undefined && configured !== null && !object(configured)) {
+    throw new Error("pipeline.flink-conf 必须是对象");
+  }
+
+  if (definition.pipeline["execution.runtime-mode"] !== "STREAMING") {
+    const flinkConf = object(configured) ? { ...configured } : {};
+    for (const key of Object.keys(flinkConf)) {
+      if (key.startsWith("execution.checkpointing.") || key === "state.checkpoints.dir") {
+        delete flinkConf[key];
+      }
+    }
+    if (Object.keys(flinkConf).length > 0) {
+      definition.pipeline["flink-conf"] = flinkConf;
+    } else {
+      delete definition.pipeline["flink-conf"];
+    }
+    return definition;
+  }
+
+  const flinkConf = {
+    ...DEFAULT_CHECKPOINT_CONFIG,
+    ...(object(configured) ? configured : {}),
+  };
+  const retainedCheckpoints = Number(
+    flinkConf["execution.checkpointing.num-retained"],
+  );
+  if (Number.isInteger(retainedCheckpoints) && retainedCheckpoints < 3) {
+    flinkConf["execution.checkpointing.num-retained"] = 3;
+  }
+  definition.pipeline["flink-conf"] = flinkConf;
+  return definition;
+}
+
 export function createPipelineDefinition(
   steps: readonly DataSyncStep[] = ["SCHEMA", "FULL", "INCREMENTAL"],
   sourceConnector?: "mysql" | "jdbc",
@@ -336,6 +381,7 @@ export function createPipelineDefinition(
       "execution.runtime-mode": startupMode === "snapshot" ? "BATCH" : "STREAMING",
       "schema.change.behavior": "evolve",
       parallelism: 1,
+      ...(startupMode === "snapshot" ? {} : { "flink-conf": { ...DEFAULT_CHECKPOINT_CONFIG } }),
     },
   };
 }
@@ -346,13 +392,22 @@ export function readPipelineDefinition(parameters: unknown): PipelineDefinition 
     throw new Error("缺少 Flink CDC Pipeline definition");
   }
   const definition = structuredClone(parameters.definition) as unknown as PipelineDefinition;
-  validatePipelineDefinition(definition);
+  const rawScope = parameters.scope;
+  const validScopes = ["SINGLE_TABLE", "MULTI_TABLE", "DATABASE"];
+  if (rawScope !== undefined && !validScopes.includes(String(rawScope))) {
+    throw new Error("同步范围配置无效");
+  }
+  withDefaultCheckpointConfig(definition);
+  validatePipelineDefinition(definition, rawScope as DataSyncScope | undefined);
   return definition;
 }
 
-export function pipelineParameters(definition: PipelineDefinition): DataSyncParameters {
-  validatePipelineDefinition(definition);
-  return { definition: structuredClone(definition) };
+export function pipelineParameters(
+  definition: PipelineDefinition,
+  scope: DataSyncScope,
+): DataSyncParameters {
+  validatePipelineDefinition(definition, scope);
+  return { scope, definition: structuredClone(definition) };
 }
 
 export function setPipelineDatabaseScope(
@@ -369,6 +424,35 @@ export function setPipelineDatabaseScope(
     "sink-table": targetDatabase ? targetDatabase + ".<>" : "",
     "replace-symbol": "<>",
   }];
+  delete next.transform;
+  return next;
+}
+
+export function setPipelineDatabaseTables(
+  definition: PipelineDefinition,
+  tables: PipelineTable[],
+  targetDatabase = "",
+): PipelineDefinition {
+  const next = structuredClone(definition);
+  const existingRoutes = new Map(
+    next.route.map((route) => [String(route["source-table"] || ""), route]),
+  );
+  const paths = Array.from(new Set(tables.map(tablePath)));
+  next.source.tables = paths.join(",");
+  next.route = paths.map((path) => {
+    const source = parseTablePath(path)!;
+    const existing = existingRoutes.get(path);
+    const targetTable = existing
+      ? parseTablePath(existing["sink-table"])?.table || source.table
+      : source.table;
+    return {
+      "source-table": path,
+      "sink-table": targetDatabase && targetTable
+        ? targetDatabase + "." + targetTable
+        : "",
+    };
+  });
+  delete next.source["scan.incremental.snapshot.chunk.key-column"];
   delete next.transform;
   return next;
 }
@@ -526,7 +610,10 @@ function rejectCredentials(value: unknown): void {
 }
 
 /** Validates the enabled MySQL -> JDBC Pipeline profiles. */
-export function validatePipelineDefinition(definition: unknown): asserts definition is PipelineDefinition {
+export function validatePipelineDefinition(
+  definition: unknown,
+  explicitScope?: DataSyncScope,
+): asserts definition is PipelineDefinition {
   if (!object(definition) || !object(definition.source) ||
       !object(definition.sink) || !object(definition.pipeline) ||
       !Array.isArray(definition.route)) {
@@ -538,6 +625,50 @@ export function validatePipelineDefinition(definition: unknown): asserts definit
   const source = definition.source;
   const sink = definition.sink;
   const pipeline = definition.pipeline;
+
+  if (pipeline["execution.runtime-mode"] === "STREAMING") {
+    const flinkConf = pipeline["flink-conf"];
+    if (!object(flinkConf)) {
+      throw new Error("请在高级配置的引擎参数中配置 Checkpoint");
+    }
+    const checkpointInterval = flinkConf["execution.checkpointing.interval"];
+    const normalizedInterval =
+      typeof checkpointInterval === "string"
+        ? checkpointInterval.trim().replace(/\s+/g, "")
+        : "";
+    if (
+      !normalizedInterval ||
+      /^(?:0+(?:\.0+)?)(?:ms|s|m|min|h|d)?$/i.test(normalizedInterval) ||
+      /^PT0S$/i.test(normalizedInterval)
+    ) {
+      throw new Error("Checkpoint 间隔必须是大于 0 的时长，例如 30s");
+    }
+    const retainedCheckpoints = Number(
+      flinkConf["execution.checkpointing.num-retained"],
+    );
+    if (!Number.isInteger(retainedCheckpoints) || retainedCheckpoints < 3) {
+      throw new Error("Checkpoint 保留数量不能小于 3");
+    }
+    if (
+      String(flinkConf["execution.checkpointing.externalized-checkpoint-retention"] || "").toUpperCase() !==
+      "RETAIN_ON_CANCELLATION"
+    ) {
+      throw new Error("Checkpoint 必须配置为取消后保留");
+    }
+    if (
+      String(flinkConf["execution.checkpointing.storage"] || "").toLowerCase() !==
+      "filesystem"
+    ) {
+      throw new Error("Checkpoint 存储必须使用文件系统");
+    }
+    const checkpointDirectory = flinkConf["execution.checkpointing.dir"];
+    if (
+      checkpointDirectory !== undefined &&
+      typeof checkpointDirectory !== "string"
+    ) {
+      throw new Error("Checkpoint 目录配置无效");
+    }
+  }
 
   const startupMode = source["scan.startup.mode"];
   const runtimeMode = pipeline["execution.runtime-mode"];
@@ -578,6 +709,16 @@ export function validatePipelineDefinition(definition: unknown): asserts definit
   const sourceSet = new Set(tables);
   const databasePattern =
     tables.length === 1 ? parseDatabasePattern(tables[0]) : undefined;
+  if (explicitScope) {
+    const scopeMatches = explicitScope === "DATABASE"
+      ? (jdbcSource ? !databasePattern && tables.length > 0 : Boolean(databasePattern))
+      : explicitScope === "MULTI_TABLE"
+        ? !databasePattern && tables.length >= 2
+        : !databasePattern && tables.length === 1;
+    if (!scopeMatches) {
+      throw new Error("同步范围与来源表清单不一致");
+    }
+  }
   if (jdbcSource && databasePattern) {
     throw new Error("JDBC Source V1 需要明确选择来源表，暂不支持整库模式");
   }
@@ -717,14 +858,20 @@ export function validatePipelineDefinition(definition: unknown): asserts definit
 }
 
 /** API payloads are built directly from the same persisted Pipeline tree. */
-export function createTaskRequest(name: string, remark: string, definition: PipelineDefinition) {
-  return { name, remark, parameters: pipelineParameters(definition) };
+export function createTaskRequest(
+  name: string,
+  remark: string,
+  definition: PipelineDefinition,
+  scope: DataSyncScope,
+) {
+  return { name, remark, parameters: pipelineParameters(definition, scope) };
 }
 
 export function updateTaskRequest(
   name: string,
   remark: string,
   definition: PipelineDefinition,
+  scope: DataSyncScope,
   expectedRevision: number,
   parametersChanged: boolean,
 ) {
@@ -732,7 +879,7 @@ export function updateTaskRequest(
     name,
     remark,
     expectedRevision,
-    ...(parametersChanged ? { parameters: pipelineParameters(definition) } : {}),
+    ...(parametersChanged ? { parameters: pipelineParameters(definition, scope) } : {}),
   };
 }
 

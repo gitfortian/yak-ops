@@ -8,6 +8,8 @@ import io.yak.ops.plugin.task.api.parameters.resource.DataSourceParameters;
 import org.apache.flink.cdc.cli.utils.YamlParserUtils;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -18,6 +20,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 public final class DataSyncPipelineBuilder {
 
     private final DataSyncConnectorRegistry providers = new DataSyncConnectorRegistry();
+
+    public List<String> supportedSourceTypes(String connectorType) {
+        return providers.supportedSourceTypes(connectorType);
+    }
+
+    public List<String> supportedSinkTypes(String connectorType) {
+        return providers.supportedSinkTypes(connectorType);
+    }
+
+    /** Validates that selected datasource types have installed providers for this Pipeline. */
+    public void validateConnectors(
+            JsonNode rawDefinition,
+            DataSourceParameters sourceResource,
+            DataSourceParameters sinkResource) {
+        JsonNode source = rawDefinition.path("source");
+        JsonNode sink = rawDefinition.path("sink");
+        providers.source(sourceResource.getType(), source.path("type").asText());
+        providers.sink(sinkResource.getType(), sink.path("type").asText());
+    }
 
     public String preview(
                           JsonNode rawDefinition,
@@ -43,6 +64,15 @@ public final class DataSyncPipelineBuilder {
         sinkOptions.forEach(sink::put);
         maskPassword(source);
         maskPassword(sink);
+
+        String runtimeMode = pipeline.path("execution.runtime-mode").asText("STREAMING");
+        if ("STREAMING".equalsIgnoreCase(runtimeMode)) {
+            configureCheckpointing(pipeline);
+        } else if ("BATCH".equalsIgnoreCase(runtimeMode)) {
+            clearCheckpointing(pipeline);
+        } else {
+            throw new IllegalArgumentException("Unsupported DATA_SYNC execution.runtime-mode: " + runtimeMode);
+        }
 
         Map<String, Object> yaml = JSONUtils.parseObject(
                 JSONUtils.toJsonString(definition), new TypeReference<Map<String, Object>>() {
@@ -79,8 +109,36 @@ public final class DataSyncPipelineBuilder {
         if (!pipeline.has("parallelism")) {
             pipeline.put("parallelism", 1);
         }
-        configureCheckpointing(pipeline);
+        String runtimeMode = pipeline.path("execution.runtime-mode").asText("STREAMING");
+        if ("STREAMING".equalsIgnoreCase(runtimeMode)) {
+            configureCheckpointing(pipeline);
+        } else if ("BATCH".equalsIgnoreCase(runtimeMode)) {
+            clearCheckpointing(pipeline);
+        } else {
+            throw new IllegalArgumentException("Unsupported DATA_SYNC execution.runtime-mode: " + runtimeMode);
+        }
         return JSONUtils.toJsonString(definition);
+    }
+
+    private static void clearCheckpointing(ObjectNode pipeline) {
+        JsonNode configured = pipeline.get("flink-conf");
+        if (configured == null || configured.isNull()) {
+            return;
+        }
+        if (!configured.isObject()) {
+            throw new IllegalArgumentException("pipeline.flink-conf must be an object");
+        }
+        ObjectNode flinkConf = (ObjectNode) configured;
+        List<String> checkpointKeys = new ArrayList<>();
+        flinkConf.fieldNames().forEachRemaining(key -> {
+            if (key.startsWith("execution.checkpointing.") || "state.checkpoints.dir".equals(key)) {
+                checkpointKeys.add(key);
+            }
+        });
+        flinkConf.remove(checkpointKeys);
+        if (flinkConf.isEmpty()) {
+            pipeline.remove("flink-conf");
+        }
     }
 
     private static void configureCheckpointing(ObjectNode pipeline) {
@@ -95,7 +153,8 @@ public final class DataSyncPipelineBuilder {
         }
 
         if (!flinkConf.has("execution.checkpointing.interval")) {
-            flinkConf.put("execution.checkpointing.interval", "30s");
+            throw new IllegalArgumentException(
+                    "pipeline.flink-conf.execution.checkpointing.interval must be configured in the engine settings");
         }
         String interval = flinkConf.path("execution.checkpointing.interval").asText().replaceAll("\\s+", "");
         if (interval.isEmpty() || interval.matches("(?i)^0+(\\.0+)?(ms|s|m|min|h|d)?$")
@@ -104,43 +163,35 @@ public final class DataSyncPipelineBuilder {
                     "pipeline.flink-conf.execution.checkpointing.interval must be a positive duration");
         }
         if (!flinkConf.has("execution.checkpointing.num-retained")) {
-            flinkConf.put("execution.checkpointing.num-retained", 3);
-        } else {
-            JsonNode retained = flinkConf.get("execution.checkpointing.num-retained");
-            int retainedCount;
-            try {
-                retainedCount = retained.isNumber()
-                        ? retained.asInt()
-                        : Integer.parseInt(retained.asText());
-            } catch (NumberFormatException exception) {
-                throw new IllegalArgumentException(
-                        "pipeline.flink-conf.execution.checkpointing.num-retained must be an integer >= 3",
-                        exception);
-            }
-            if (retainedCount < 3) {
-                // The Master keeps three recovery paths; Flink must not delete one before it is used.
-                flinkConf.put("execution.checkpointing.num-retained", 3);
-            }
+            throw new IllegalArgumentException(
+                    "pipeline.flink-conf.execution.checkpointing.num-retained must be configured in the engine settings");
         }
-        String retention = flinkConf.has("execution.checkpointing.externalized-checkpoint-retention")
-                ? flinkConf.path("execution.checkpointing.externalized-checkpoint-retention").asText()
-                : "RETAIN_ON_CANCELLATION";
+        JsonNode retained = flinkConf.get("execution.checkpointing.num-retained");
+        int retainedCount;
+        try {
+            retainedCount = retained.isNumber()
+                    ? retained.asInt()
+                    : Integer.parseInt(retained.asText());
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException(
+                    "pipeline.flink-conf.execution.checkpointing.num-retained must be an integer >= 3",
+                    exception);
+        }
+        if (retainedCount < 3) {
+            // Keep enough recovery points for the Master's retention window.
+            flinkConf.put("execution.checkpointing.num-retained", 3);
+        }
+        String retention = flinkConf.path("execution.checkpointing.externalized-checkpoint-retention").asText();
         if (!"RETAIN_ON_CANCELLATION".equalsIgnoreCase(retention)) {
             throw new IllegalArgumentException(
                     "pipeline.flink-conf.execution.checkpointing.externalized-checkpoint-retention "
                             + "must be RETAIN_ON_CANCELLATION for recoverable DataSync tasks");
         }
-        flinkConf.put("execution.checkpointing.externalized-checkpoint-retention", "RETAIN_ON_CANCELLATION");
-
-        String storage = flinkConf.has("execution.checkpointing.storage")
-                ? flinkConf.path("execution.checkpointing.storage").asText()
-                : "filesystem";
+        String storage = flinkConf.path("execution.checkpointing.storage").asText();
         if (!"filesystem".equalsIgnoreCase(storage)) {
             throw new IllegalArgumentException(
                     "pipeline.flink-conf.execution.checkpointing.storage must be filesystem");
         }
-        flinkConf.put("execution.checkpointing.storage", "filesystem");
-
         if (!flinkConf.has("execution.checkpointing.dir")) {
             JsonNode legacyDirectory = flinkConf.get("state.checkpoints.dir");
             if (legacyDirectory != null && !legacyDirectory.isNull()

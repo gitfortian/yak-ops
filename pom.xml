@@ -6,7 +6,7 @@
          Spring Boot dependency versions, compiler and Java formatting rules. -->
     <groupId>io.yak.ops</groupId>
     <artifactId>yak-ops</artifactId>
-    <version>1.4.0</version>
+    <version>2.0.0</version>
     <packaging>pom</packaging>
     <name>Yak Ops</name>
     <description>Yak Ops unified Scheduler, CDC and UI Maven reactor</description>
@@ -382,6 +382,14 @@
         <dependency>
             <groupId>com.google.auto.service</groupId>
             <artifactId>auto-service</artifactId>
+            <version>${auto-service.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Keep AutoService's annotation type explicitly available to javac's
+             annotation processor classloader during reactor compilation. -->
+        <dependency>
+            <groupId>com.google.auto.service</groupId>
+            <artifactId>auto-service-annotations</artifactId>
             <version>${auto-service.version}</version>
             <scope>provided</scope>
         </dependency>

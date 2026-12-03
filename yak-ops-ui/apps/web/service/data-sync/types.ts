@@ -5,6 +5,12 @@ export type DataSyncWriteMode = "UPSERT";
 
 export type DataSyncType = "OFFLINE" | "REALTIME";
 
+export interface DataSyncCapabilities {
+  realtimeSourceTypes: string[];
+  offlineSourceTypes: string[];
+  sinkTypes: string[];
+}
+
 export type DataSyncScope = "SINGLE_TABLE" | "MULTI_TABLE" | "DATABASE";
 export type DataSyncStep = "SCHEMA" | "FULL" | "INCREMENTAL";
 
@@ -18,10 +24,10 @@ export interface DataSyncTableResult {
   status: "WAITING" | "RUNNING" | "FINISHED" | "FAILED" | "CANCELED";
   progressPercent: number | null;
   progressUnit: "SPLITS";
-  readRows: number;
-  committedRows: number;
+  readRows: number | null;
+  committedRows: number | null;
   plannedSplits: number | null;
-  completedSplits: number;
+  completedSplits: number | null;
   failureCode: string | null;
   plannedTables?: number | null;
   completedTables?: number | null;
@@ -175,6 +181,7 @@ export interface DataSyncPipelineDefinition {
 }
 
 export interface DataSyncParameters {
+  scope?: DataSyncScope;
   definition: DataSyncPipelineDefinition;
 }
 
@@ -206,7 +213,7 @@ export type DataSyncInstanceStatus = TaskInstanceStatus;
 export interface DataSyncTaskExecutionState {
   taskCode: string;
   workflow: DataSyncWorkflowInstance | null;
-  taskInstance: TaskInstanceRecord | null;
+  taskInstance: DataSyncTaskInstanceRecord | null;
 }
 
 export interface DataSyncEndpointSnapshot {
@@ -258,6 +265,17 @@ export interface DataSyncMetricsTableReport {
   ddlEvents: number | null;
 }
 
+export interface DataSyncOffsetPoint {
+  sourceKey: string;
+  offsetType: string;
+  displayValue: string;
+  positionValue: string;
+  positionDelta: string;
+  unit?: string | null;
+  sequence: number;
+  collectedAt: number;
+}
+
 export interface DataSyncMetricsExecutionReport {
   executionId: string;
   jobId: string;
@@ -274,6 +292,7 @@ export interface DataSyncMetricsExecutionReport {
   latestSnapshot: DataSyncMetricsSnapshot | null;
   finalSnapshot: DataSyncMetricsSnapshot | null;
   tables: DataSyncMetricsTableReport[];
+  offsetPoints?: DataSyncOffsetPoint[];
 }
 
 export type DataSyncInstanceAction = "STOP" | "RESUME" | "RECOVER_FAILURE" | "RERUN";
@@ -293,6 +312,10 @@ export interface DataSyncInstanceActionResult {
   sourceInstanceId: number;
   newWorkflowInstanceId?: number | null;
 }
+
+/** Latest task instance enriched with server-authoritative lifecycle actions. */
+export interface DataSyncTaskInstanceRecord extends TaskInstanceRecord, DataSyncInstanceActionMetadata {}
+
 
 export interface DataSyncInstanceRecord extends DataSyncInstanceActionMetadata {
   executionReport?: DataSyncExecutionReport;

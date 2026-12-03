@@ -83,16 +83,20 @@ export const dataSyncDurationText = (
 
 function ExecutionProgressCard({ record }: DetailProps) {
   const realtime = record.syncType === "REALTIME";
-  const summary =
-    record.executionReport && record.executionReport.version !== 1
-      ? record.executionReport
-      : undefined;
+  const report = record.executionReport;
+  const summary = report && report.version !== 1 ? report : undefined;
+  const batchReport = report?.version === 1 ? report : undefined;
 
   return (
     <div className="grid min-h-28 place-items-center border border-[#eef0f3] bg-white px-3 py-3 text-center">
       <div className="w-full">
-        {realtime || summary || record.steps.includes("SCHEMA") ? (
-          <ExecutionStages status={record.status} steps={record.steps} summary={summary} />
+        {realtime || summary || batchReport || record.steps.includes("SCHEMA") ? (
+          <ExecutionStages
+            status={record.status}
+            steps={record.steps}
+            summary={summary}
+            batchReport={batchReport}
+          />
         ) : (
           <ExecutionProgressBar
             status={record.status}
@@ -108,7 +112,6 @@ function ExecutionProgressCard({ record }: DetailProps) {
 const TABLE_SKELETON_WIDTHS = [
   "72%",
   "72%",
-  16,
   28,
   28,
   28,
@@ -126,12 +129,7 @@ const TABLE_SKELETON_WIDTHS = [
 export function DataSyncExecutionDetailSkeleton({ controls }: { controls?: ReactNode }) {
   return (
     <div className="space-y-4" role="status" aria-label="加载执行详情" aria-busy="true">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
-          <Skeleton width={56} height={12} />
-          <Skeleton width={14} height={14} className="rounded-full" />
-          <Skeleton width={42} height={12} />
-        </div>
+      <div className="flex justify-end">
         {controls ? <div className="flex items-center gap-3">{controls}</div> : null}
       </div>
 
@@ -147,15 +145,15 @@ export function DataSyncExecutionDetailSkeleton({ controls }: { controls?: React
       </div>
 
       <div className="min-w-0 overflow-x-auto pt-4">
-        <div className="min-w-[1640px]">
-          <div className="grid grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_75px_90px_90px_90px_75px_75px_75px_90px_70px_160px_160px_80px] items-center gap-3 bg-[#f2f4f7] px-3 py-2">
+        <div className="min-w-[1565px]">
+          <div className="grid grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_90px_90px_90px_75px_75px_75px_90px_70px_160px_160px_80px] items-center gap-3 bg-[#f2f4f7] px-3 py-2">
             {TABLE_SKELETON_WIDTHS.map((width, index) => (
               <div key={index} className="min-w-0">
                 <Skeleton width={width} height={12} />
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_75px_90px_90px_90px_75px_75px_75px_90px_70px_160px_160px_80px] items-center gap-3 border-b border-[#eef0f3] px-3 py-3">
+          <div className="grid grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_90px_90px_90px_75px_75px_75px_90px_70px_160px_160px_80px] items-center gap-3 border-b border-[#eef0f3] px-3 py-3">
             {TABLE_SKELETON_WIDTHS.map((width, index) => (
               <div key={index} className="min-w-0">
                 <Skeleton width={width} height={12} />
@@ -179,20 +177,9 @@ export function DataSyncExecutionDetailContent({
   controls,
   onViewScheduleHistory,
 }: DetailProps) {
-  const realtime = record.syncType === "REALTIME";
-  const meta = dataSyncInstanceStatusMeta(record.status, realtime);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 text-xs text-[#667085]" role="status">
-          <span>执行状态：</span>
-          <span aria-hidden="true">
-            <ExecutionStatusIcon status={record.status} realtime={realtime} />
-          </span>
-          <span>{meta.label}</span>
-        </div>
-        {controls ? <div className="flex items-center gap-3">{controls}</div> : null}
-      </div>
+      {controls ? <div className="flex justify-end">{controls}</div> : null}
       {record.triggerType === "SCHEDULE" ? (
         <div className="flex flex-wrap items-center gap-3 text-xs text-[#667085]">
           {record.scheduledTime ? (
@@ -212,7 +199,6 @@ export function DataSyncExecutionDetailContent({
       <div className="min-w-0 pt-4">
         <TableExecutionResults
           record={record}
-          statusIcon={<ExecutionStatusIcon status={record.status} realtime={realtime} />}
           duration={dataSyncDurationText(record)}
         />
       </div>

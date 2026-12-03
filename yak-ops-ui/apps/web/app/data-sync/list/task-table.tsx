@@ -4,13 +4,22 @@ import { useNavigate } from "react-router-dom";
 import { ExecutionProgressBar } from "../execution/execution-progress-bar";
 import { ExecutionStages } from "../execution/execution-stages";
 import { TaskRoute } from "./task-route";
-import { DataSyncTaskLifecycleActions, DataSyncTaskStatusIndicator } from "./task-lifecycle";
-import { readExecutionSummary } from "@/service/data-sync/report";
-import { canCancelTaskInstance, canManageTaskDefinition } from "@/service/data-sync/execution";
 import {
-  canStopWorkflow, isWorkflowActive, workflowStatusText,
+  DataSyncTaskLifecycleActions,
+  DataSyncTaskStatusIndicator,
+  type DataSyncTaskRuntimeMenuAction,
+} from "./task-lifecycle";
+import { readExecutionReport } from "@/service/data-sync/report";
+import { canManageTaskDefinition } from "@/service/data-sync/execution";
+import {
+  isWorkflowActive,
+  workflowStatusText,
+  type DataSyncInstanceAction,
+  type DataSyncTaskInstanceRecord,
   type DataSyncWorkflowInstance,
 } from "@/service/data-sync";
+import { dataSyncInstanceActionLabel } from "../components/instance-action-dialog";
+import { getDataSourceTypeLabel } from "@/app/datasource/constants";
 import type { DataSourceRecord } from "@/service/datasource";
 import type { UserRecord } from "@/service/user";
 import type {
@@ -18,7 +27,6 @@ import type {
   DataSyncTaskRecord,
   DataSyncUnreadableTaskRecord,
 } from "@/service/data-sync";
-import type { TaskInstanceRecord } from "@/service/task-execution/types";
 import type { TaskCommand } from "./use-task-actions";
 
 const PAGE_SIZE = 20;
@@ -36,17 +44,23 @@ function taskVersionText(
   return `最新 V${definitionVersion} · 已发布 V${publishedVersion}`;
 }
 
-function syncPlanText(record: DataSyncTaskRecord): string {
+function syncPlanText(record: DataSyncTaskRecord, sourceDbType?: string): string {
   const scope =
     record.scope === "DATABASE"
       ? "整库同步"
       : record.scope === "MULTI_TABLE"
         ? "多表同步"
         : "单表同步";
+  const source = sourceDbType
+    ? getDataSourceTypeLabel(sourceDbType)
+    : record.sourceConnector === "mysql" ? "MySQL" : "JDBC";
   const full = record.steps.includes("FULL");
   const incremental = record.steps.includes("INCREMENTAL");
-  const mode = full && incremental ? "全量 + 增量" : full ? "全量" : "增量";
-  return `MySQL · ${scope} · ${mode}`;
+  const mode = record.syncType === "OFFLINE" ? "离线" : "实时";
+  const strategy = record.syncType === "OFFLINE"
+    ? "一次性全量"
+    : full && incremental ? "全量 + 增量" : full ? "全量" : "增量";
+  return `${source} · ${scope} · ${mode} · ${strategy}`;
 }
 
 interface Data {
@@ -54,8 +68,8 @@ interface Data {
   dataSourcesLoading: boolean;
   updateUserMap: Map<string, UserRecord>;
   updateUsersLoading: boolean;
-  latestByTask: Map<string, TaskInstanceRecord>;
-  activeByTask: Map<string, TaskInstanceRecord>;
+  latestByTask: Map<string, DataSyncTaskInstanceRecord>;
+  activeByTask: Map<string, DataSyncTaskInstanceRecord>;
   workflowsByTask: Map<string, DataSyncWorkflowInstance | undefined>;
   submittedByTask: Record<string, number>;
   stateReadyByTask: Map<string, boolean>;
@@ -121,8 +135,11 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
       activeByTask.get(record.id),
     );
   const runTask = (task: DataSyncTaskRecord) => actions.command({ kind: "run", task });
-  const stopTask = (task: DataSyncTaskRecord, workflowInstanceId: number) =>
-    actions.command({ kind: "stop", task, workflowInstanceId });
+  const runInstanceAction = (
+    task: DataSyncTaskRecord,
+    instance: DataSyncTaskInstanceRecord,
+    action: DataSyncInstanceAction,
+  ) => actions.command({ kind: "instance-action", task, instanceId: instance.id, action });
   const publishTask = (task: DataSyncTaskRecord) => actions.command({ kind: "publish", task });
   const unpublishTask = (task: DataSyncTaskRecord) => actions.command({ kind: "unpublish", task });
 
@@ -168,7 +185,7 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
     {
       key: "product",
       title: "同步方案",
-      minWidth: 220,
+      minWidth: 260,
       render: (_value, record) =>
         isUnreadable(record) ? (
           <span
@@ -179,7 +196,7 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
           </span>
         ) : (
           <div className="text-xs text-[var(--yak-components-tab-text-hover)]">
-            <div>{syncPlanText(record)}</div>
+            <div>{syncPlanText(record, dataSourceMap.get(record.sourceDataSourceId)?.dbType)}</div>
             <div className="mt-0.5 text-[var(--yak-components-muted-text)]">
               {record.scope === "DATABASE" ? "整库" : record.tableMappings.length + " 张表"}
             </div>
@@ -211,7 +228,7 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
         const statusText = waiting
           ? "启动中"
           : instance?.status === "RUNNING_EXECUTION"
-            ? "运行中"
+            ? undefined
             : workflow
               ? workflowStatusText(workflow.state)
               : "暂无执行";
@@ -240,7 +257,13 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
             </button>
           );
         }
-        const summary = readExecutionSummary(instance.executionReport);
+        const report = readExecutionReport(
+          instance.executionReport,
+          record.tableMappings.length,
+          record.steps,
+        );
+        const summary = report && report.version !== 1 ? report : undefined;
+        const batchReport = report?.version === 1 ? report : undefined;
         return (
           <button
             type="button"
@@ -248,15 +271,26 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
             title="查看本次执行"
             onClick={() => navigate(`/data-sync/${record.id}/detail?executionId=${instance.id}`)}
           >
-            <div className="mb-1 text-xs text-[var(--yak-components-tab-text-hover)]">{statusText}</div>
-            {summary ? (
-              <ExecutionStages compact status={instance.status} summary={summary} />
-            ) : (
-              <ExecutionProgressBar
+            {statusText ? (
+              <div className="mb-1 text-xs text-[var(--yak-components-tab-text-hover)]">{statusText}</div>
+            ) : null}
+            {summary || batchReport ? (
+              <ExecutionStages
+                compact
                 status={instance.status}
-                percent={instance.progressPercent}
-                realtime={record.syncType === "REALTIME"}
+                steps={record.steps}
+                summary={summary}
+                batchReport={batchReport}
               />
+            ) : (
+              <>
+                <div className="mb-1 text-xs text-[var(--yak-components-tab-text-hover)]">执行进度</div>
+                <ExecutionProgressBar
+                  status={instance.status}
+                  percent={instance.progressPercent}
+                  realtime={record.syncType === "REALTIME"}
+                />
+              </>
             )}
           </button>
         );
@@ -309,49 +343,73 @@ export function TaskTable({ records, pageNo, total, loading, failed, data, actio
             workflowActive={workflowActive(record)}
             instanceStateReady={stateReadyByTask.get(record.id) === true}
             actionKey={actionKey}
-            runtimeAction={{
-              label: workflowActive(record)
+            runtimeAction={(() => {
+              const latest = latestByTask.get(record.id);
+              const available = latest?.availableActions ?? [];
+              const primaryAction: DataSyncInstanceAction | undefined =
+                available.includes("STOP")
+                  ? "STOP"
+                  : available.includes("RESUME")
+                    ? "RESUME"
+                    : available.includes("RECOVER_FAILURE")
+                      ? "RECOVER_FAILURE"
+                      : available.includes("RERUN")
+                        ? "RERUN"
+                        : undefined;
+              const activeWorkflow = workflowActive(record);
+              const fallbackLabel = activeWorkflow
                 ? awaitingSubmission(record)
                   ? "启动中"
-                  : workflowFor(record)?.state === "SERIAL_WAIT"
-                    ? "取消"
-                    : workflowFor(record)?.state === "READY_STOP"
-                      ? "停止中"
-                      : workflowFor(record)?.state === "PAUSE"
-                        ? "已暂停"
-                        : canStopWorkflow(workflowFor(record)!.state)
-                          ? "停止"
-                          : workflowStatusText(workflowFor(record)!.state)
-                : activeByTask.has(record.id)
-                  ? "停止"
+                  : workflowFor(record)
+                    ? workflowStatusText(workflowFor(record)!.state)
+                    : "状态同步中"
+                : latest
+                  ? "暂无可用操作"
                   : record.syncType === "REALTIME"
                     ? "启动"
-                    : "运行",
-              className: workflowActive(record) || activeByTask.has(record.id)
-                ? "text-[var(--yak-components-danger-text)]"
-                : "text-[var(--yak-color-primary)]",
-              loading: actionKey === `${record.id}:run` || actionKey === `${record.id}:stop`,
-              disabled: stateReadyByTask.get(record.id) !== true || (workflowActive(record)
-                ? awaitingSubmission(record) ||
-                  !workflowFor(record) ||
-                  !canStopWorkflow(workflowFor(record)!.state)
-                : activeByTask.has(record.id)
-                  ? !canCancelTaskInstance(activeByTask.get(record.id)!.status)
-                  : record.status !== "ONLINE"),
-              onClick: () => {
-                const workflow = workflowFor(record);
-                const active = activeByTask.get(record.id);
-                if (workflowActive(record)) {
-                  if (!awaitingSubmission(record) && workflow && canStopWorkflow(workflow.state)) {
-                    stopTask(record, workflow.id);
+                    : "运行";
+
+              return {
+                label: primaryAction
+                  ? dataSyncInstanceActionLabel(record.syncType, primaryAction)
+                  : fallbackLabel,
+                className: primaryAction === "STOP"
+                  ? "text-[var(--yak-components-danger-text)]"
+                  : primaryAction || (!latest && !activeWorkflow && record.status === "ONLINE")
+                    ? "text-[var(--yak-color-primary)]"
+                    : "text-[var(--yak-components-collapse-section-icon)]",
+                loading: actionKey === `${record.id}:instance-action` || actionKey === `${record.id}:run`,
+                disabled: stateReadyByTask.get(record.id) !== true || (
+                  primaryAction
+                    ? false
+                    : activeWorkflow || Boolean(latest) || record.status !== "ONLINE"
+                ),
+                onClick: () => {
+                  if (primaryAction && latest) {
+                    runInstanceAction(record, latest, primaryAction);
+                  } else if (!latest && !activeWorkflow) {
+                    runTask(record);
                   }
-                } else if (active && active.workflowInstanceId) {
-                  stopTask(record, active.workflowInstanceId);
-                } else {
-                  runTask(record);
-                }
-              },
-            }}
+                },
+              };
+            })()}
+            runtimeMenuActions={(() => {
+              const latest = latestByTask.get(record.id);
+              if (!latest) return [];
+              const ordered: DataSyncInstanceAction[] = ["STOP", "RESUME", "RECOVER_FAILURE", "RERUN"];
+              const primaryAction: DataSyncInstanceAction | undefined =
+                ordered.find((action) => latest.availableActions?.includes(action));
+              return (latest.availableActions ?? [])
+                .filter((action) => action !== primaryAction)
+                .map((action): DataSyncTaskRuntimeMenuAction => ({
+                  key: action,
+                  label: dataSyncInstanceActionLabel(record.syncType, action),
+                  disabled: stateReadyByTask.get(record.id) !== true,
+                  loading: actionKey === `${record.id}:instance-action`,
+                  className: "text-[var(--yak-color-primary)]",
+                  onClick: () => runInstanceAction(record, latest, action),
+                }));
+            })()}
             onPublish={(value) => publishTask(value)}
             onUnpublish={(value) => unpublishTask(value)}
             onAlertConfig={(value) => actions.alert(value)}

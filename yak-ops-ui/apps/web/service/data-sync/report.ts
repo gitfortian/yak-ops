@@ -26,13 +26,16 @@ export function readExecutionReport(
     if (expectedSteps) {
       const observed =
         report?.version === 1
-          ? [report.tables?.[0]?.step === "INCREMENTAL" ? "INCREMENTAL" : "FULL"]
+          ? Array.isArray(report.tables)
+            ? [...new Set(report.tables.map((table: { step: DataSyncStep }) => table.step))]
+            : []
           : report?.stages?.map((stage: DataSyncStageResult) => stage.step);
       if (
         !Array.isArray(observed) ||
         observed.length === 0 ||
         observed.some((step: string) => !expectedSteps.includes(step as DataSyncStep)) ||
-        expectedSteps.includes("SCHEMA") !== observed.includes("SCHEMA") ||
+        (report?.version === 3 &&
+          expectedSteps.includes("SCHEMA") !== observed.includes("SCHEMA")) ||
         (expectedSteps.includes("FULL") &&
           !expectedSteps.includes("INCREMENTAL") &&
           observed.includes("INCREMENTAL"))
@@ -95,9 +98,7 @@ export function readExecutionReport(
         !["FULL", "INCREMENTAL"].includes(table.step) ||
         table.progressUnit !== "SPLITS" ||
         !["WAITING", "RUNNING", "FINISHED", "FAILED", "CANCELED"].includes(table.status) ||
-        ![table.readRows, table.committedRows, table.completedSplits].every(
-          (value) => Number.isSafeInteger(value) && value >= 0,
-        ) ||
+        ![table.readRows, table.committedRows, table.completedSplits].every(nullableCount) ||
         (table.progressPercent !== null &&
           (!Number.isInteger(table.progressPercent) ||
             table.progressPercent < 0 ||
@@ -133,10 +134,11 @@ function validStages(stages: unknown): stages is DataSyncStageResult[] {
           stage.progressPercent >= 0 &&
           stage.progressPercent <= 100)) &&
       (index === 0 ||
-        (stage.progressPercent === null &&
-          stage.plannedSplits === null &&
+        (stage.plannedSplits === null &&
           stage.completedSplits === null &&
-          stage.status !== "FINISHED")) &&
+          (stage.status === "FINISHED"
+            ? stage.progressPercent === 100
+            : stage.progressPercent === null))) &&
       (stage.status !== "FINISHED" || stage.progressPercent === 100) &&
       (stage.failureCode === null || ["READ_FAILED", "WRITE_FAILED"].includes(stage.failureCode)),
   );

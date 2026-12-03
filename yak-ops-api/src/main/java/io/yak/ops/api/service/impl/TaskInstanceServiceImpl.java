@@ -231,6 +231,11 @@ public class TaskInstanceServiceImpl extends BaseServiceImpl implements TaskInst
         Result result = new Result();
         TaskInstance taskInstance = requireWritableTaskInstance(loginUser, projectCode, taskInstanceId);
         ensureWorkflowNotFailingOver(taskInstance);
+        if ("DATA_SYNC".equals(taskInstance.getTaskType())
+                && taskInstance.getTaskExecuteType() != TaskExecuteType.STREAM) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
+                    "DATA_SYNC BATCH tasks do not support Savepoint");
+        }
         String host = taskInstance.getHost();
         if (StringUtils.isBlank(host)) {
             throw new ServiceException("Task instance has not been dispatched to a worker");

@@ -936,7 +936,7 @@ CREATE TABLE t_yak_ops_version (
   version varchar(63) NOT NULL,
   PRIMARY KEY (id)
 ) ;
-create index version_index on t_yak_ops_version(version);
+create unique index version_unique on t_yak_ops_version(version);
 
 --
 -- Table structure for table t_yak_ops_worker_group
@@ -1086,8 +1086,6 @@ VALUES (NULL, 1, 'default admin warning group', 'default admin warning group', '
 INSERT INTO t_yak_ops_queue(queue_name, queue, create_time, update_time)
 VALUES ('default', 'default', '2018-11-29 10:22:33', '2018-11-29 10:22:33');
 
--- Records of t_yak_ops_queue,default queue name : default
-INSERT INTO t_yak_ops_version(version) VALUES ('3.4.3');
 
 --
 -- Table structure for table t_yak_ops_plugin_define
@@ -1498,3 +1496,22 @@ CREATE INDEX idx_data_sync_recovery_used_workflow
 CREATE INDEX idx_data_sync_recovery_used_instance
     ON t_yak_ops_data_sync_recovery_point(used_by_instance_id);
 
+
+
+-- CDC Source Offset time-series history
+CREATE TABLE t_yak_ops_data_sync_offset_point (
+    id BIGSERIAL PRIMARY KEY,
+    execution_id VARCHAR(64) NOT NULL,
+    source_key VARCHAR(256) NOT NULL,
+    sequence BIGINT NOT NULL,
+    collected_at BIGINT NOT NULL,
+    offset_type VARCHAR(32) NOT NULL,
+    display_value VARCHAR(512) NOT NULL,
+    position_value DECIMAL(38,0) NOT NULL,
+    position_unit VARCHAR(32),
+    create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_data_sync_offset_execution_source_sequence
+        UNIQUE (execution_id, source_key, sequence)
+);
+CREATE INDEX idx_data_sync_offset_execution_collected
+    ON t_yak_ops_data_sync_offset_point(execution_id, collected_at);

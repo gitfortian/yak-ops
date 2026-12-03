@@ -2,6 +2,7 @@ package io.yak.ops.plugin.task.datasync;
 
 import io.yak.ops.plugin.task.api.TaskExecutionContext;
 import io.yak.ops.plugin.task.datasync.execution.DataSyncExecutionCoordinator;
+import io.yak.ops.plugin.task.datasync.execution.DataSyncExecutionMode;
 
 import org.apache.flink.cdc.cli.parser.YamlPipelineDefinitionParser;
 import org.apache.flink.cdc.common.configuration.Configuration;
@@ -42,18 +43,25 @@ final class DataSyncJobRunner {
         if (coordinator.isCancelRequested()) {
             return;
         }
+        String pipelineDefinition = pipelineBuilder.build(context, parameters);
         PipelineDef pipeline = new YamlPipelineDefinitionParser().parse(
-                pipelineBuilder.build(context, parameters), new Configuration());
+                pipelineDefinition, new Configuration());
         if (coordinator.isCancelRequested()) {
             return;
         }
         org.apache.flink.configuration.Configuration flinkConfig =
                 new org.apache.flink.configuration.Configuration();
+        YamlPipelineDefinitionParser.getFlinkConfigFromPipelineDef(pipelineDefinition)
+                .forEach(flinkConfig::setString);
+        // The embedded MiniCluster must keep its REST endpoint bound to the local host.
         flinkConfig.setString("rest.bind-address", "127.0.0.1");
         FlinkPipelineComposer composer =
                 FlinkPipelineComposer.ofMiniCluster(flinkConfig, Collections.emptyList());
         FlinkPipelineExecution execution = (FlinkPipelineExecution) composer.compose(pipeline);
-        coordinator.execute(execution, parameters.getTableMappings(), restorePath, recoveryPointId);
+        DataSyncExecutionMode executionMode = DataSyncExecutionMode.fromRuntimeMode(
+                parameters.getDefinition().path("pipeline").path("execution.runtime-mode").asText());
+        coordinator.execute(
+                execution, parameters.getTableMappings(), restorePath, recoveryPointId, executionMode);
         log.info("DATA_SYNC completed, taskInstanceId={}, cancelled={}",
                 context.getTaskInstanceId(), coordinator.isCancellationConfirmed());
     }

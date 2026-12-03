@@ -243,6 +243,36 @@ class DataSyncParametersTest {
         assertFalse(parameters.checkParameters());
     }
 
+    @Test
+    void acceptsOfflineDatabaseScopeWithFixedExplicitTableList() {
+        DataSyncParameters parameters = valid();
+        ObjectNode definition = (ObjectNode) parameters.getDefinition();
+        ObjectNode source = (ObjectNode) definition.path("source");
+        source.put("type", "jdbc");
+        source.remove("scan.startup.mode");
+        source.put("tables", "src_db.orders,src_db.customers");
+        ((ObjectNode) definition.path("pipeline")).put("execution.runtime-mode", "BATCH");
+        definition.putArray("route")
+                .addObject()
+                .put("source-table", "src_db.orders")
+                .put("sink-table", "dst_db.orders");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) definition.path("route"))
+                .addObject()
+                .put("source-table", "src_db.customers")
+                .put("sink-table", "dst_db.customers");
+        parameters.setScope("DATABASE");
+
+        assertTrue(parameters.checkParameters());
+    }
+
+    @Test
+    void rejectsExplicitScopeThatDoesNotMatchSelectedTables() {
+        DataSyncParameters parameters = valid();
+        parameters.setScope("MULTI_TABLE");
+
+        assertFalse(parameters.checkParameters());
+    }
+
     static DataSyncParameters valid() {
         Map<String, Object> source = new LinkedHashMap<>();
         source.put("type", "mysql");
@@ -255,10 +285,16 @@ class DataSyncParametersTest {
         sink.put("exclude.schema.changes", List.of("drop.column", "truncate.table", "drop.table"));
         Map<String, Object> route = Map.of("source-table", "src_db.orders",
                 "sink-table", "dst_db.orders");
-        Map<String, Object> pipeline = Map.of(
-                "execution.runtime-mode", "STREAMING",
-                "parallelism", 1,
-                "schema.change.behavior", "evolve");
+        Map<String, Object> flinkConf = new LinkedHashMap<>();
+        flinkConf.put("execution.checkpointing.interval", "30s");
+        flinkConf.put("execution.checkpointing.num-retained", 3);
+        flinkConf.put("execution.checkpointing.externalized-checkpoint-retention", "RETAIN_ON_CANCELLATION");
+        flinkConf.put("execution.checkpointing.storage", "filesystem");
+        Map<String, Object> pipeline = new LinkedHashMap<>();
+        pipeline.put("execution.runtime-mode", "STREAMING");
+        pipeline.put("parallelism", 1);
+        pipeline.put("schema.change.behavior", "evolve");
+        pipeline.put("flink-conf", flinkConf);
         Map<String, Object> definition = new LinkedHashMap<>();
         definition.put("source", source);
         definition.put("sink", sink);

@@ -1,0 +1,147 @@
+name: yak-ops
+
+services:
+  mysql:
+    image: mysql:8.0
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-yak_ops}
+      MYSQL_USER: ${DB_USERNAME:-yak_ops}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/standalone/.env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in deploy/standalone/.env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      - yak-ops
+
+  yak-ops:
+    image: yak-ops-standalone:${YAK_OPS_IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,mysql}
+        MAVEN_OPTS: ${MAVEN_OPTS:-}
+        YAK_OPS_ASSET_VERSION: ${YAK_OPS_ASSET_VERSION:-}
+      extra_hosts:
+        - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE: mysql
+      DB_URL: ${DB_URL:-jdbc:mysql://mysql:3306/yak_ops?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
+      DB_USERNAME: ${DB_USERNAME:-yak_ops}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/standalone/.env}
+      SERVER_PORT: ${SERVER_PORT:-12345}
+      MASTER_LISTEN_PORT: "5678"
+      WORKER_LISTEN_PORT: "1234"
+      ALERT_PORT: "50052"
+      SPRING_JACKSON_TIME_ZONE: ${SPRING_JACKSON_TIME_ZONE:-UTC}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms512m -Xmx2g -XX:+HeapDumpOnOutOfMemoryError -XX:+ExitOnOutOfMemoryError}
+      LOG_BASE: /var/log/yak-ops
+      DATA_BASEDIR_PATH: /data
+      RESOURCE_STORAGE_UPLOAD_BASE_PATH: /data/resources
+      YAK_OPS_INIT_SCHEMA: ${YAK_OPS_INIT_SCHEMA:-true}
+      PYTHON_LAUNCHER: python
+    volumes:
+      - ./data/app:/data
+      - ./data/logs:/var/log/yak-ops
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5
+          http://127.0.0.1:$$SERVER_PORT/yak-ops/actuator/health)
+          && { [ "$$code" = "200" ] || [ "$$code" = "401" ]; }
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - yak-ops
+
+  gateway:
+    image: nginx:1.28-alpine
+    environment:
+      SERVER_PORT: ${SERVER_PORT:-12345}
+      YAK_AGENT_SERVICE_TOKEN: ${YAK_AGENT_SERVICE_TOKEN:-}
+      NGINX_ENVSUBST_FILTER: "^(SERVER_PORT|YAK_AGENT_SERVICE_TOKEN)$"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "${SERVER_BIND_ADDRESS:-0.0.0.0}:${SERVER_PORT:-12345}:8080"
+    depends_on:
+      yak-ops:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/gateway-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - yak-ops
+
+  yak-ops-agent:
+    profiles: ["agent"]
+    image: yak-ops-agent:${YAK_AGENT_IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.agent
+      args:
+        # Agent build networking is isolated from the generic npm/Maven proxy.
+        # Configure these only when the Agent build needs an outbound proxy.
+        HTTP_PROXY: ${YAK_AGENT_BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${YAK_AGENT_BUILD_HTTPS_PROXY:-}
+        NO_PROXY: ${YAK_AGENT_BUILD_NO_PROXY:-localhost,127.0.0.1,mysql,yak-ops,yak-ops-agent}
+        YAK_AGENT_PIP_INDEX_URL: ${YAK_AGENT_PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
+      extra_hosts:
+        - "host.docker.internal:host-gateway"
+    env_file:
+      - path: .env.agent
+        required: false
+    environment:
+      YAK_AGENT_HOST: 0.0.0.0
+      YAK_AGENT_PORT: "8090"
+      YAK_OPS_BASE_URL: http://yak-ops:${SERVER_PORT:-12345}/yak-ops
+      YAK_AGENT_SERVICE_TOKEN: ${YAK_AGENT_SERVICE_TOKEN:-}
+      YAK_AGENT_SESSION_DIR: /data/sessions
+      YAK_AGENT_MEMORY_DIR: /data/memory
+      YAK_AGENT_AUDIT_DIR: /data/audit
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - ./data/agent:/data
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=5).close()"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 30s
+    networks:
+      - yak-ops
+
+volumes:
+  mysql_data:
+    name: yak-ops-mysql-data
+
+networks:
+  yak-ops:
+    name: yak-ops-network
