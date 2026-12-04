@@ -35,6 +35,7 @@
 | UC-0002 | 2026-11-25 | UI / 品牌 | 产品显示名 `Yak Ops` → `Data Ops`（标题、界面文案、README） | 商业品牌统一 | `yak-ops-ui/apps/web/index.html`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx`、`app/login/LoginPanel.tsx`、`app/data-agent/**`、`app/management/tokens/page.tsx`、`README.md` | 本分支 | 商业版保留 | Agent 身份改名随 #1907 的 `AGENT.md` |
 | UC-0003 | 2026-11-25 | UI / 品牌 | 联通数科专属 logo、favicon、apple-touch-icon | 替换自有品牌资产 | `yak-ops-ui/apps/web/public/brand/**`、`public/favicon.ico`、`public/apple-touch-icon.png`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx` | 本分支 | 商业版保留 | 位图源（无 SVG）；顶栏用单 logo 反白版，横版留给文档/登录 |
 | UC-0004 | 2026-11-27 | 测试 / UI | 修正 shell 任务编辑器契约测试把 `{1000}` 等当成正则量词，以及派生指标测试的 CRLF 归一化 | 使本地（Windows / Node 24）与上游 CI 结果一致；上游 UI CI 在 `53c6ce4b2c` 已红 | `yak-ops-ui/tests/shell-task-editor-contract.test.mjs`、`yak-ops-ui/tests/derivative-indicator-form-contract.test.mjs` | 本分支 | 已失效 | 上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，同步后改动不再存在 |
+| UC-0005 | 2026-12-04 | 测试 / DataSync | 修复上游 main 的 data-sync 测试缺陷：JSON 字符串使用双反斜杠转义导致 testCompile 失败；recovery point 断言未按 STREAMING 模式执行 | 恢复商业分支测试可运行 | `FlinkRestDataSyncMetricsServiceTest.java`、`DataSyncExecutionCoordinatorTest.java` | 本分支 | 待提交上游 | JDK 21 下 Mockito 3.12.4 需临时覆盖 byte-buddy 版本，未修改项目依赖 |
 
 上游状态取值：
 

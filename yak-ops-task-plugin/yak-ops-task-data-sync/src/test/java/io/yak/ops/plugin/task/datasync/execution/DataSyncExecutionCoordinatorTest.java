@@ -186,7 +186,8 @@ class DataSyncExecutionCoordinatorTest {
 
         DataSyncExecutionCoordinator coordinator = new DataSyncExecutionCoordinator(
                 context, () -> executionService, metricsService, reportPublisher);
-        coordinator.execute(pipeline, "file:///checkpoints/chk-12", "source-execution:checkpoint:12");
+        coordinator.execute(pipeline, Collections.emptyList(), "file:///checkpoints/chk-12",
+                "source-execution:checkpoint:12", true);
 
         ArgumentCaptor<DataSyncReportRequest> reports =
                 ArgumentCaptor.forClass(DataSyncReportRequest.class);
