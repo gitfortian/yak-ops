@@ -1,1 +1,143 @@
-# Data Ops
+<p align="center">
+  <img src="yak-ops-ui/apps/web/public/brand/logo-lockup.png" alt="Data Ops Logo" height="100" />
+</p>
+
+<p align="center">
+  <strong>An Integrated DataOps Platform</strong>
+</p>
+
+<p align="center">
+  Unify data integration, development, workflow orchestration, data modeling, and operations in one platform.
+</p>
+<img width="1920" height="945" alt="image" src="https://github.com/user-attachments/assets/5580047e-b49f-4340-803f-e45059a0c9e5" />
+<p align="center">
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#key-features">Key Features</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#upstream-projects">Upstream Projects</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License" />
+  </a>
+  <a href="https://github.com/weifuwan/yak-ops/stargazers">
+    <img src="https://img.shields.io/github/stars/weifuwan/yak-ops?style=social" alt="GitHub Stars" />
+  </a>
+</p>
+
+---
+
+Data Ops is an open-source DataOps platform designed to simplify the entire data engineering lifecycle.
+
+Built upon and extended from **Apache DolphinScheduler** and **Apache Flink CDC**, Data Ops brings data integration, development, workflow orchestration, data modeling, and operations together in a unified workspace, featuring a completely redesigned frontend and an independent product experience.
+
+## Quick Start
+
+The easiest way to deploy Data Ops is through Docker Compose.
+
+**Requirements**
+
+- Ubuntu or Debian
+- Docker Engine and Docker Compose
+
+**Installation**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/weifuwan/yak-ops/main/deploy/standalone/install.sh | sudo bash
+```
+
+Once installed, access Data Ops at:
+
+```text
+http://SERVER_IP:12345/yak-ops/login
+```
+
+For detailed instructions, see the [Standalone Deployment Guide](deploy/standalone/README.md).
+
+## Key Features
+
+**1. Data Integration**
+
+Build and manage batch and real-time data synchronization pipelines with unified support for single-table, multi-table, and database-level operations.
+
+**2. Data Development**
+
+Develop and manage data processing tasks using SQL, Java, Python, Shell, HTTP, and other task types in an integrated development environment.
+
+**3. Workflow Orchestration**
+
+Design, schedule, and execute complex data workflows through a visual DAG editor with conditional branching, version management, and task recovery.
+
+**4. Data Modeling**
+
+Plan data warehouses, manage Kimball dimensional models, define business metrics, and publish data models through automated DDL generation.
+
+**5. Operations & Monitoring**
+
+Monitor workflow and synchronization instances, track execution metrics and logs, and manage task lifecycle and recovery through a unified operations center.
+
+**6. Data Agent**
+
+Integrate AI-assisted data interaction and agent capabilities into the data engineering workflow.
+
+## Product Preview
+
+<!-- Add Data Ops product screenshots here. -->
+
+## Documentation
+
+- [Standalone Deployment](deploy/standalone/README.md)
+- [Data Integration](docs/data-sync/)
+- [Data Modeling](docs/data-modeling/)
+- [Workflow & Scheduler](docs/scheduler/)
+- [Data Agent](docs/agent/)
+
+## Technology Stack
+
+- **Frontend:** React, TypeScript, Tailwind CSS
+- **Backend:** Java, Spring Boot
+- **Workflow Orchestration:** Apache DolphinScheduler
+- **Data Integration:** Apache Flink CDC
+- **AI Agent:** Python
+- **Deployment:** Docker, Docker Compose
+
+## Upstream Projects
+
+Data Ops builds upon and adapts the following open-source projects:
+
+- **[Apache DolphinScheduler](https://github.com/apache/dolphinscheduler)** — Backend scheduling, workflow orchestration, and related infrastructure.
+- **[Apache Flink CDC](https://github.com/apache/flink-cdc)** — CDC runtime and data integration connectors, based on Flink CDC 3.7.0.
+
+Data Ops substantially restructures and extends these upstream components to support its own architecture and product requirements.
+
+The frontend has been completely redesigned and reimplemented, providing an independent user interface and product experience.
+
+## License & Acknowledgements
+
+Data Ops is distributed under the [Apache License 2.0](LICENSE), subject to applicable third-party license terms.
+
+This project incorporates and adapts source code from Apache DolphinScheduler and Apache Flink CDC.
+
+We sincerely thank the Apache Software Foundation and all upstream contributors for their valuable work.
+
+Please refer to the following files for license information and attribution notices:
+
+- [LICENSE](LICENSE)
+- [NOTICE](NOTICE)
+- [UPSTREAM.md](UPSTREAM.md)
+- [Flink CDC LICENSE](yak-ops-cdc/LICENSE)
+- [Flink CDC NOTICE](yak-ops-cdc/NOTICE)
+- [Flink CDC UPSTREAM](yak-ops-cdc/UPSTREAM.md)
+
+Data Ops is an independent project and is not an official Apache Software Foundation project or endorsed by the Apache Software Foundation.
+
+## Community & Contributions
+
+- [GitHub Repository](https://github.com/weifuwan/yak-ops)
+- [GitHub Issues](https://github.com/weifuwan/yak-ops/issues)
+
+---
+
+<img width="200" height="320" alt="4a9239454a647110489a2e578816796e" src="https://github.com/user-attachments/assets/a5bc11a2-7aee-47d4-bfcc-d44a5cd1f27d" />
+

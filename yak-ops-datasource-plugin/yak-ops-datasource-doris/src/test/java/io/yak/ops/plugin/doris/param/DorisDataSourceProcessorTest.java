@@ -38,23 +38,49 @@ public class DorisDataSourceProcessorTest {
                     .createConnectionParams(dorisDatasourceParamDTO);
             Assertions.assertEquals("jdbc:mysql:loadbalance://localhost:3306", connectionParams.getAddress());
             Assertions.assertEquals("jdbc:mysql:loadbalance://localhost:3306/default", connectionParams.getJdbcUrl());
+            Assertions.assertEquals(8030, connectionParams.getHttpPort());
         }
 
         dorisDatasourceParamDTO.setUserName("root");
         dorisDatasourceParamDTO.setPassword("123456");
         dorisDatasourceParamDTO.setHost("localhost,localhost1");
         dorisDatasourceParamDTO.setPort(3306);
+        dorisDatasourceParamDTO.setHttpPort(18030);
         dorisDatasourceParamDTO.setDatabase("default");
         dorisDatasourceParamDTO.setOther(props);
         try (MockedStatic<PasswordUtils> mockedPasswordUtils = Mockito.mockStatic(PasswordUtils.class)) {
             Mockito.when(PasswordUtils.encodePassword(Mockito.anyString())).thenReturn("test");
             DorisConnectionParam connectionParams = (DorisConnectionParam) dorisDatasourceProcessor
                     .createConnectionParams(dorisDatasourceParamDTO);
+            Assertions.assertEquals(18030, connectionParams.getHttpPort());
             Assertions.assertEquals("jdbc:mysql:loadbalance://localhost:3306,localhost1:3306",
                     connectionParams.getAddress());
             Assertions.assertEquals("jdbc:mysql:loadbalance://localhost:3306,localhost1:3306/default",
                     connectionParams.getJdbcUrl());
         }
+    }
+
+    @Test
+    public void restoresDorisFeHttpPortFromStoredConnectionParameters() {
+        String connectionJson = "{\"user\":\"root\",\"password\":\"encoded\","
+                + "\"address\":\"jdbc:mysql:loadbalance://localhost:9030\","
+                + "\"database\":\"default\","
+                + "\"jdbcUrl\":\"jdbc:mysql:loadbalance://localhost:9030/default\","
+                + "\"httpPort\":18030}";
+        DorisDataSourceParamDTO datasourceParam =
+                (DorisDataSourceParamDTO) dorisDatasourceProcessor.createDatasourceParamDTO(connectionJson);
+        Assertions.assertEquals(18030, datasourceParam.getHttpPort());
+    }
+
+    @Test
+    public void defaultsDorisFeHttpPortForLegacyConnectionParameters() {
+        String connectionJson = "{\"user\":\"root\",\"password\":\"encoded\","
+                + "\"address\":\"jdbc:mysql:loadbalance://localhost:9030\","
+                + "\"database\":\"default\","
+                + "\"jdbcUrl\":\"jdbc:mysql:loadbalance://localhost:9030/default\"}";
+        DorisDataSourceParamDTO datasourceParam =
+                (DorisDataSourceParamDTO) dorisDatasourceProcessor.createDatasourceParamDTO(connectionJson);
+        Assertions.assertEquals(8030, datasourceParam.getHttpPort());
     }
 
     @Test

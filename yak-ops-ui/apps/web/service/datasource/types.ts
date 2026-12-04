@@ -14,6 +14,8 @@ export interface DataSourceRecord {
   remark?: string;
   /** Detail only. Sensitive values are returned as ******. */
   originalJson?: string;
+  /** Whether the datasource already has a password configured. */
+  passwordConfigured?: boolean;
   createTime?: string;
   updateTime?: string;
 }
@@ -30,6 +32,8 @@ export interface DataSourceConnectionParams {
   jdbcUrl?: string;
   host?: string;
   port?: number;
+  /** Doris FE HTTP port used by the Pipeline Sink; defaults to 8030. */
+  httpPort?: number;
   database?: string;
   username: string;
   password: string;

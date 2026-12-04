@@ -20,7 +20,7 @@ import type { useDataSourceForm } from "./use-data-source-form";
 import { AdvancedProperties } from "./advanced-properties";
 
 export function DataSourceFormFields({ form }: { form: ReturnType<typeof useDataSourceForm> }) {
-  const { intl, values, errors, patch, isOracle, isSSH, isOceanBase, optionRules } = form;
+  const { intl, values, errors, patch, isOracle, isSSH, isOceanBase, isDoris, optionRules, passwordConfigured } = form;
 
   const nameField = (
     <Field
@@ -131,6 +131,36 @@ export function DataSourceFormFields({ form }: { form: ReturnType<typeof useData
     </div>
   );
 
+  const dorisHttpPortField = (
+    <Field
+      invalid={Boolean(errors.httpPort)}
+      className="grid grid-cols-[104px_minmax(0,1fr)] items-start !gap-3"
+    >
+      <FieldLabel required htmlFor="datasource-doris-http-port" className="pt-1.5 text-xs leading-4">
+        {intl.formatMessage({ id: "pages.datasource.form.dorisHttpPort" })}
+      </FieldLabel>
+      <div className="min-w-0">
+        <Input
+          id="datasource-doris-http-port"
+          required
+          size="small"
+          variant="outlined"
+          inputMode="numeric"
+          value={values.httpPort}
+          aria-invalid={Boolean(errors.httpPort) || undefined}
+          placeholder="8030"
+          onChange={(event) => patch("httpPort", event.target.value)}
+        />
+        <p className="mt-1 text-xs text-[var(--yak-components-muted-text)]">
+          {intl.formatMessage({ id: "pages.datasource.form.dorisHttpPortHint" })}
+        </p>
+        <FieldError match={Boolean(errors.httpPort)} className="mt-1">
+          {errors.httpPort}
+        </FieldError>
+      </div>
+    </Field>
+  );
+
   const databaseField = (
     <Field
       invalid={Boolean(errors.database)}
@@ -223,7 +253,9 @@ export function DataSourceFormFields({ form }: { form: ReturnType<typeof useData
         variant="outlined"
         value={values.password}
         placeholder={intl.formatMessage({
-          id: "pages.datasource.form.passwordPlaceholder",
+          id: passwordConfigured
+            ? "pages.datasource.form.passwordConfiguredPlaceholder"
+            : "pages.datasource.form.passwordPlaceholder",
         })}
         onChange={(event) => patch("password", event.target.value)}
       />
@@ -348,6 +380,7 @@ export function DataSourceFormFields({ form }: { form: ReturnType<typeof useData
     <>
       {jdbcPreviewField}
       {connectionAddressField}
+      {isDoris ? dorisHttpPortField : null}
       {databaseField}
       {isOceanBase ? oceanBaseModeField : null}
       {accessIdentityField}

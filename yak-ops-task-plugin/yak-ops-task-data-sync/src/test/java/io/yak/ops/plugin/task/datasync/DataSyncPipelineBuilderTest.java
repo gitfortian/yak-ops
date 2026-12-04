@@ -198,6 +198,66 @@ class DataSyncPipelineBuilderTest {
     }
 
     @Test
+    void buildsDorisStreamingSinkFromDatasourceConfiguration() throws Exception {
+        DataSyncParameters parameters = DataSyncParametersTest.valid();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) parameters.getDefinition().path("sink"))
+                .put("type", "doris");
+
+        JsonNode pipeline = YAML.readTree(
+                new DataSyncPipelineBuilder().build(dorisContext(), parameters));
+        new YamlPipelineDefinitionParser().parse(
+                new DataSyncPipelineBuilder().build(dorisContext(), parameters), new Configuration());
+
+        JsonNode sink = pipeline.path("sink");
+        assertEquals("doris", sink.path("type").asText());
+        assertEquals("doris-fe:8030,doris-fe-2:8030", sink.path("fenodes").asText());
+        assertEquals("writer", sink.path("username").asText());
+        assertEquals("secret_target", sink.path("password").asText());
+        assertEquals("jdbc:mysql:loadbalance://doris-fe:9030,doris-fe-2:9030/dst_db",
+                sink.path("jdbc-url").asText());
+        assertTrue(sink.path("auto-redirect").asBoolean());
+        assertFalse(sink.path("sink.enable.batch-mode").asBoolean());
+        assertFalse(pipeline.toString().contains("datasource-id"));
+    }
+
+    @Test
+    void usesConfiguredDorisFeHttpPort() throws Exception {
+        DataSyncParameters parameters = DataSyncParametersTest.valid();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) parameters.getDefinition().path("sink"))
+                .put("type", "doris");
+
+        JsonNode pipeline = YAML.readTree(
+                new DataSyncPipelineBuilder().build(dorisContext(18030), parameters));
+        assertEquals("doris-fe:18030,doris-fe-2:18030",
+                pipeline.path("sink").path("fenodes").asText());
+    }
+
+    @Test
+    void selectsDorisBatchSinkForOfflinePipelines() throws Exception {
+        DataSyncParameters parameters = DataSyncParametersTest.valid();
+        com.fasterxml.jackson.databind.node.ObjectNode source =
+                (com.fasterxml.jackson.databind.node.ObjectNode) parameters.getDefinition().path("source");
+        source.put("type", "jdbc");
+        source.remove("scan.startup.mode");
+        source.put("scan.fetch-size", 1000);
+        source.put("scan.split-size", 100000);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) parameters.getDefinition().path("sink"))
+                .put("type", "doris");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) parameters.getDefinition().path("pipeline"))
+                .put("execution.runtime-mode", "BATCH");
+
+        JsonNode pipeline = YAML.readTree(
+                new DataSyncPipelineBuilder().build(dorisContext(), parameters));
+        assertTrue(pipeline.path("sink").path("sink.enable.batch-mode").asBoolean());
+        assertTrue(pipeline.path("pipeline").get("flink-conf") == null);
+    }
+
+    @Test
+    void advertisesDorisWhenItsSinkProviderIsInstalled() {
+        assertTrue(new DataSyncPipelineBuilder().supportedSinkTypes().contains("DORIS"));
+    }
+
+    @Test
     void decryptsCredentialsThroughDatasourceFacility() throws Exception {
         try (MockedStatic<PropertyUtils> properties = Mockito.mockStatic(PropertyUtils.class)) {
             properties.when(() -> PropertyUtils.getBoolean(
@@ -252,6 +312,29 @@ class DataSyncPipelineBuilderTest {
     private static TaskExecutionContext context() {
         return context("secret_source", "secret_target");
     }
+
+    private static TaskExecutionContext dorisContext() {
+        return dorisContext(null);
+    }
+
+    private static TaskExecutionContext dorisContext(Integer httpPort) {
+        TaskExecutionContext context = context();
+        DataSourceParameters target = (DataSourceParameters) context.getResourceParametersHelper()
+                .getResourceParameters(ResourceType.DATASOURCE, 2);
+        target.setType(DbType.DORIS);
+        java.util.Map<String, Object> connectionParams = new java.util.LinkedHashMap<>();
+        connectionParams.put("address", "jdbc:mysql:loadbalance://doris-fe:9030,doris-fe-2:9030");
+        connectionParams.put("jdbcUrl", "jdbc:mysql:loadbalance://doris-fe:9030,doris-fe-2:9030/dst_db");
+        connectionParams.put("database", "dst_db");
+        connectionParams.put("user", "writer");
+        connectionParams.put("password", "secret_target");
+        if (httpPort != null) {
+            connectionParams.put("httpPort", httpPort);
+        }
+        target.setConnectionParams(JSONUtils.toJsonString(connectionParams));
+        return context;
+    }
+
 
     private static TaskExecutionContext context(String sourcePassword, String targetPassword) {
         ResourceParametersHelper helper = new ResourceParametersHelper();
