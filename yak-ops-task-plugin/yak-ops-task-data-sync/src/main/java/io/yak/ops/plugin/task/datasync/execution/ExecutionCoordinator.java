@@ -5,6 +5,7 @@ import io.yak.ops.plugin.task.datasync.pipeline.TableMapping;
 import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
 import io.yak.ops.plugin.task.datasync.metrics.MetricsService;
 import io.yak.ops.plugin.task.datasync.report.ExecutionReporter;
+import io.yak.ops.plugin.task.datasync.report.ExecutionSummaryTracker;
 import io.yak.ops.plugin.task.datasync.report.ReportPublisher;
 
 import org.apache.flink.cdc.composer.flink.FlinkPipelineExecution;

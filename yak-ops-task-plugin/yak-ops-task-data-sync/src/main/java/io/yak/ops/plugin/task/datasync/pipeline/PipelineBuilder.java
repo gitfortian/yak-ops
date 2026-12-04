@@ -72,8 +72,8 @@ public final class PipelineBuilder {
         ObjectNode sink = (ObjectNode) definition.path("sink");
         ObjectNode pipeline = (ObjectNode) definition.path("pipeline");
 
-        DataSourceParameters sourceResource = resolve(context, DataSyncParameters.datasourceId(source));
-        DataSourceParameters sinkResource = resolve(context, DataSyncParameters.datasourceId(sink));
+        DataSourceParameters sourceResource = resolve(context, PipelineValidator.datasourceId(source));
+        DataSourceParameters sinkResource = resolve(context, PipelineValidator.datasourceId(sink));
         int parallelism = pipeline.has("parallelism") ? pipeline.get("parallelism").asInt() : 1;
         Map<String, String> sourceOptions = connectors
                 .source(sourceResource.getType(), source.path("type").asText())

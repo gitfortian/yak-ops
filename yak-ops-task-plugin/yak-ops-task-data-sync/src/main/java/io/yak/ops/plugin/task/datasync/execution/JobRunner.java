@@ -39,7 +39,7 @@ public final class JobRunner {
         execute(parameters, restorePath, null);
     }
 
-    void execute(DataSyncParameters parameters, String restorePath, String recoveryPointId) throws Exception {
+    public void execute(DataSyncParameters parameters, String restorePath, String recoveryPointId) throws Exception {
         if (coordinator.isCancelRequested()) {
             return;
         }

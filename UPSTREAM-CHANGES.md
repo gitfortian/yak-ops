@@ -15,7 +15,7 @@
 | 上游仓库 | https://github.com/weifuwan/yak-ops |
 | 上游分支 | `upstream/main` |
 | 商业分支 | `commercial/2.0.0` |
-| 基线提交 | `4ef1ba6683`（2026-12-04） |
+| 基线提交 | `84135ccc59`（2026-12-04） |
 | 产品版本 | 2.0.0 |
 | 目标产品显示名 | **Data Ops**（内部标识仍为 yak-ops） |
 
@@ -36,6 +36,7 @@
 | UC-0003 | 2026-11-25 | UI / 品牌 | 联通数科专属 logo、favicon、apple-touch-icon | 替换自有品牌资产 | `yak-ops-ui/apps/web/public/brand/**`、`public/favicon.ico`、`public/apple-touch-icon.png`、`app/layout/TopBar.tsx`、`app/router/WorkspaceGate.tsx` | 本分支 | 商业版保留 | 位图源（无 SVG）；顶栏用单 logo 反白版，横版留给文档/登录 |
 | UC-0004 | 2026-11-27 | 测试 / UI | 修正 shell 任务编辑器契约测试把 `{1000}` 等当成正则量词，以及派生指标测试的 CRLF 归一化 | 使本地（Windows / Node 24）与上游 CI 结果一致；上游 UI CI 在 `53c6ce4b2c` 已红 | `yak-ops-ui/tests/shell-task-editor-contract.test.mjs`、`yak-ops-ui/tests/derivative-indicator-form-contract.test.mjs` | 本分支 | 已失效 | 上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，同步后改动不再存在 |
 | UC-0005 | 2026-12-04 | 测试 / DataSync | 修复上游 main 的 data-sync 测试缺陷：JSON 字符串使用双反斜杠转义导致 testCompile 失败；recovery point 断言未按 STREAMING 模式执行 | 恢复商业分支测试可运行 | `FlinkRestDataSyncMetricsServiceTest.java`、`DataSyncExecutionCoordinatorTest.java` | 本分支 | 待提交上游 | JDK 21 下 Mockito 3.12.4 需临时覆盖 byte-buddy 版本，未修改项目依赖 |
+| UC-0006 | 2026-12-04 | 构建 / DataSync | 修复上游 `84135ccc59` 包结构重构的编译缺口：补齐 `ExecutionSummaryTracker` 导入、放开 `JobRunner` 三参数 `execute`、`PipelineBuilder` 改用 `PipelineValidator.datasourceId`、测试补 `TableMapping` 导入 | 使商业分支可编译 | `ExecutionCoordinator.java`、`JobRunner.java`、`PipelineBuilder.java`、`DataSyncParametersTest.java` | 本分支 | 待提交上游 | 上游 main 该提交本身未通过 compile |
 
 上游状态取值：
 
@@ -62,6 +63,7 @@
 | 2026-11-27 | `c62348866b` | 合并 `upstream/main`（273 commits） | 3 个 UI 测试文件 modify/delete 冲突：上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，接受上游删除（UC-0004 随之失效） | — |
 | 2026-12-03 | `5adfae4a41` | 合并 `upstream/main`（371 commits，上游版本已升至 2.0.0） | 4 处冲突均保留商业版品牌：`index.html`、`TopBar.tsx`、`WorkspaceGate.tsx` 的 Data Ops 标题/logo；`.gitignore` 同时保留 `/reports/` 与上游新增的 `/deploy/standalone/data/` | — |
 | 2026-12-04 | `4ef1ba6683` | 合并 `upstream/main`（60 commits，含 Doris Data Sync sink 接入），并新建 `commercial/2.0.0` 承接 2.0.0；`commercial/1.4.0` 恢复到 1.4.0 最后提交 `f933da33f8` | 2 处冲突：`README.md` 采用上游完整内容并保留 Data Ops 品牌；data-sync 技能沿用本地 `create-task` 目录名，描述更新为支持 Doris Sink | — |
+| 2026-12-04 | `84135ccc59` | 合并 `upstream/main`（1 commit，DataSync 任务模块包结构重构） | 1 处冲突：协调器测试同时适配 `ExecutionCoordinator` 重命名与 STREAMING 恢复点断言；另修复上游重构遗漏的 4 处编译问题 | — |
 
 ## 维护规则
 
