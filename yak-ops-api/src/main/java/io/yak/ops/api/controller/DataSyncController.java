@@ -145,6 +145,16 @@ public class DataSyncController extends BaseController {
         return Result.success();
     }
 
+    @PostMapping("/tasks/batch-delete")
+    @Operation(summary = "batchDeleteDataSyncTasks", description = "Batch delete data synchronization tasks")
+    @OperatorLog(auditType = AuditType.DATA_SYNC_BATCH_DELETE)
+    public Result<Void> batchDeleteTasks(@RequestAttribute(Constants.SESSION_USER) User user,
+                                         @PathVariable long projectCode,
+                                         @RequestParam("taskCodes") String taskCodes) {
+        dataSyncService.deleteTasks(user, projectCode, taskCodes);
+        return Result.success();
+    }
+
     @GetMapping("/tasks/{taskCode}/versions/{version}")
     public Result<DataSyncTaskVersionVO> version(
                                                  @RequestAttribute(Constants.SESSION_USER) User user,

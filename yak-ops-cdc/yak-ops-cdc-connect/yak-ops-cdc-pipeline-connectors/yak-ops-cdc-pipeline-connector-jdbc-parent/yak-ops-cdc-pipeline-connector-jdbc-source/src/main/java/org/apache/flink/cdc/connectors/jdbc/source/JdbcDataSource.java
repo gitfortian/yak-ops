@@ -6,8 +6,9 @@ import org.apache.flink.cdc.common.source.DataSource;
 import org.apache.flink.cdc.common.source.EventSourceProvider;
 import org.apache.flink.cdc.common.source.FlinkSourceProvider;
 import org.apache.flink.cdc.common.source.MetadataAccessor;
-import org.apache.flink.cdc.connectors.jdbc.catalog.JdbcCatalog;
 import org.apache.flink.cdc.connectors.jdbc.config.JdbcSourceConfig;
+import org.apache.flink.cdc.connectors.jdbc.source.catalog.JdbcSourceCatalog;
+import org.apache.flink.cdc.connectors.jdbc.source.dialect.JdbcSourceDialectResolver;
 
 import javax.annotation.Nullable;
 
@@ -40,29 +41,37 @@ public final class JdbcDataSource implements DataSource {
 
 final class JdbcMetadataAccessor implements MetadataAccessor {
 
-    private final JdbcCatalog catalog;
+    private final JdbcSourceConfig config;
+    private JdbcSourceCatalog catalog;
 
     JdbcMetadataAccessor(JdbcSourceConfig config) {
-        this.catalog = new JdbcCatalog(config);
+        this.config = config;
+    }
+
+    private JdbcSourceCatalog catalog() {
+        if (catalog == null) {
+            catalog = JdbcSourceDialectResolver.createCatalog(config);
+        }
+        return catalog;
     }
 
     @Override
     public List<String> listNamespaces() {
-        return catalog.listNamespaces();
+        return catalog().listNamespaces();
     }
 
     @Override
     public List<String> listSchemas(@Nullable String namespace) {
-        return catalog.listSchemas(namespace);
+        return catalog().listSchemas(namespace);
     }
 
     @Override
     public List<TableId> listTables(@Nullable String namespace, @Nullable String schemaName) {
-        return catalog.listTables(namespace, schemaName);
+        return catalog().listTables(namespace, schemaName);
     }
 
     @Override
     public Schema getTableSchema(TableId tableId) {
-        return catalog.getTableSchema(tableId);
+        return catalog().getTableSchema(tableId);
     }
 }

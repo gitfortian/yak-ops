@@ -13,6 +13,7 @@ import io.yak.ops.api.service.datasync.lifecycle.DataSyncLifecycleContext;
 import io.yak.ops.api.service.datasync.lifecycle.DataSyncLifecycleStrategyResolver;
 import io.yak.ops.api.service.ProjectService;
 import io.yak.ops.api.service.WorkflowDefinitionService;
+import io.yak.ops.api.service.WorkflowInstanceService;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.DataSyncCapabilitiesVO;
 import io.yak.ops.api.vo.DataSyncDefinitionVO;
@@ -106,6 +107,7 @@ public class DataSyncServiceImpl extends BaseServiceImpl implements DataSyncServ
 
     private static final String TASK_TYPE = "DATA_SYNC";
     private static final int MAX_EXECUTION_STATE_TASK_CODES = 100;
+    private static final int MAX_BATCH_DELETE_TASK_CODES = 100;
     private final ProjectService projectService;
     private final DataSourceDao dataSourceDao;
     private final TaskDefinitionDao taskDefinitionDao;
@@ -114,6 +116,7 @@ public class DataSyncServiceImpl extends BaseServiceImpl implements DataSyncServ
     private final WorkflowInstanceDao workflowInstanceDao;
     private final WorkflowTaskRelationDao workflowTaskRelationDao;
     private final WorkflowDefinitionService workflowDefinitionService;
+    private final WorkflowInstanceService workflowInstanceService;
     private final DataSyncExecutionReportService dataSyncExecutionReportService;
     private final DataSyncRecoveryPointDao dataSyncRecoveryPointDao;
     private final DataSyncLifecycleStrategyResolver lifecycleStrategyResolver;
@@ -161,8 +164,11 @@ public class DataSyncServiceImpl extends BaseServiceImpl implements DataSyncServ
     @Override
     public DataSyncCapabilitiesVO getCapabilities(User user, long projectCode) {
         authorizeRead(user, projectCode);
+        Set<String> realtimeSources = new LinkedHashSet<>(
+                connectorRegistry.supportedSourceTypes("mysql"));
+        realtimeSources.addAll(connectorRegistry.supportedSourceTypes("postgres"));
         return DataSyncCapabilitiesVO.builder()
-                .realtimeSourceTypes(connectorRegistry.supportedSourceTypes("mysql"))
+                .realtimeSourceTypes(new ArrayList<>(realtimeSources))
                 .offlineSourceTypes(connectorRegistry.supportedSourceTypes("jdbc"))
                 .sinkTypes(connectorRegistry.supportedSinkTypes())
                 .build();
@@ -459,6 +465,85 @@ public class DataSyncServiceImpl extends BaseServiceImpl implements DataSyncServ
             throw new ServiceException(Status.WORKFLOW_DEFINITION_NOT_ALLOWED_EDIT, workflow.getCode());
         }
         TaskDefinition definition = requireTask(projectCode, taskCode);
+        releasePostgresReplicationSlot(definition, workflow, projectCode);
+        archiveTask(definition, workflow);
+    }
+
+    @Override
+    @Transactional
+    public void deleteTasks(User user, long projectCode, String taskCodes) {
+        authorizeWrite(user, projectCode);
+        if (taskCodes == null || taskCodes.trim().isEmpty()) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "taskCodes");
+        }
+
+        List<Long> parsedTaskCodes;
+        try {
+            parsedTaskCodes = Arrays.stream(taskCodes.split(",", -1))
+                    .map(String::trim)
+                    .map(Long::valueOf)
+                    .collect(Collectors.toList());
+        } catch (NumberFormatException error) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "taskCodes");
+        }
+        if (parsedTaskCodes.isEmpty() || parsedTaskCodes.size() > MAX_BATCH_DELETE_TASK_CODES
+                || parsedTaskCodes.stream().anyMatch(code -> code <= 0)) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "taskCodes");
+        }
+
+        List<Long> uniqueTaskCodes = new ArrayList<>(new LinkedHashSet<>(parsedTaskCodes));
+        List<TaskDefinition> definitions = new ArrayList<>(uniqueTaskCodes.size());
+        List<WorkflowDefinition> workflows = new ArrayList<>(uniqueTaskCodes.size());
+
+        // Validate every task before changing any definition, so the batch is all-or-nothing.
+        for (Long taskCode : uniqueTaskCodes) {
+            WorkflowDefinition workflow = requireWorkflow(projectCode, taskCode);
+            ensureStopped(workflow.getCode());
+            if (workflow.getReleaseState() == ReleaseState.ONLINE) {
+                throw new ServiceException(Status.WORKFLOW_DEFINITION_NOT_ALLOWED_EDIT, workflow.getCode());
+            }
+            definitions.add(requireTask(projectCode, taskCode));
+            workflows.add(workflow);
+        }
+
+        for (int i = 0; i < definitions.size(); i++) {
+            releasePostgresReplicationSlot(definitions.get(i), workflows.get(i), projectCode);
+            archiveTask(definitions.get(i), workflows.get(i));
+        }
+
+        log.info("Batch deleted {} data sync tasks, projectCode: {}", uniqueTaskCodes.size(), projectCode);
+    }
+
+    private void releasePostgresReplicationSlot(
+            TaskDefinition definition, WorkflowDefinition workflow, long projectCode) {
+        try {
+            JsonNode source = JSONUtils.parseObject(definition.getTaskParams())
+                    .path("definition").path("source");
+            if (!"postgres".equalsIgnoreCase(source.path("type").asText())) {
+                return;
+            }
+            int datasourceId = Integer.parseInt(source.path("datasource-id").asText());
+            DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(datasourceId, projectCode);
+            if (dataSource == null) {
+                log.warn("Cannot release PostgreSQL replication slot because datasource is unavailable, "
+                                + "taskCode={}, datasourceId={}",
+                        definition.getCode(), datasourceId);
+                return;
+            }
+            DataSourceParameters parameters = toDataSourceParameters(dataSource);
+            connectorRegistry.source(dataSource.getType(), "postgres")
+                    .releaseResources(parameters, workflow.getCode());
+        } catch (RuntimeException exception) {
+            // Archiving the task must not be blocked by an unavailable PostgreSQL server.
+            // The stable slot name is logged so an administrator can remove it manually if needed.
+            log.warn("Could not release PostgreSQL replication slot for archived DATA_SYNC task, "
+                            + "taskCode={}, workflowCode={}",
+                    definition.getCode(), workflow.getCode(), exception);
+        }
+    }
+
+    private void archiveTask(TaskDefinition definition, WorkflowDefinition workflow) {
+        workflowInstanceService.deleteWorkflowInstanceByWorkflowDefinitionCode(workflow.getCode());
         definition.setFlag(Flag.NO);
         workflow.setFlag(Flag.NO);
         if (!taskDefinitionDao.updateById(definition)) {

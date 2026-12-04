@@ -121,6 +121,12 @@ export const deleteDataSyncTask = async (id: string) => {
   await HttpUtils.deleteData<void>(url("/tasks/" + encodeURIComponent(id)));
 };
 
+export const deleteDataSyncTasks = async (taskCodes: string[]) => {
+  await HttpUtils.postData<void>(
+    url("/tasks/batch-delete?" + qp({ taskCodes: taskCodes.join(",") })),
+  );
+};
+
 export const publishDataSyncTask = async (
   id: string,
   payload: PublishTaskRequest,
