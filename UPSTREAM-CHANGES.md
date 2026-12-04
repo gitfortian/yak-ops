@@ -14,9 +14,9 @@
 | --- | --- |
 | 上游仓库 | https://github.com/weifuwan/yak-ops |
 | 上游分支 | `upstream/main` |
-| 商业分支 | `commercial/1.4.0` |
-| 基线提交 | `5adfae4a41`（2026-12-03） |
-| 产品版本 | 1.4.0 |
+| 商业分支 | `commercial/2.0.0` |
+| 基线提交 | `4ef1ba6683`（2026-12-04） |
+| 产品版本 | 2.0.0 |
 | 目标产品显示名 | **Data Ops**（内部标识仍为 yak-ops） |
 
 每次同步上游后更新基线提交；同步前先看本文件。
@@ -59,7 +59,8 @@
 | 2026-11-25 | `5f13584ced` | 创建商业分支基线 | 无 | — |
 | 2026-11-27 | `d8b42787b9` | 合并 `upstream/main`（486 commits，含 #1906 / #1907 / #1909） | 无冲突；品牌差异 21 个文件保留 | — |
 | 2026-11-27 | `c62348866b` | 合并 `upstream/main`（273 commits） | 3 个 UI 测试文件 modify/delete 冲突：上游 `fc59527f19` 整体删除 `yak-ops-ui/tests/`，接受上游删除（UC-0004 随之失效） | — |
-| 2026-12-03 | `5adfae4a41` | 合并 `upstream/main`（371 commits） | 4 处冲突均保留商业版品牌：`index.html`、`TopBar.tsx`、`WorkspaceGate.tsx` 的 Data Ops 标题/logo；`.gitignore` 同时保留 `/reports/` 与上游新增的 `/deploy/standalone/data/` | — |
+| 2026-12-03 | `5adfae4a41` | 合并 `upstream/main`（371 commits，上游版本已升至 2.0.0） | 4 处冲突均保留商业版品牌：`index.html`、`TopBar.tsx`、`WorkspaceGate.tsx` 的 Data Ops 标题/logo；`.gitignore` 同时保留 `/reports/` 与上游新增的 `/deploy/standalone/data/` | — |
+| 2026-12-04 | `4ef1ba6683` | 合并 `upstream/main`（60 commits，含 Doris Data Sync sink 接入），并新建 `commercial/2.0.0` 承接 2.0.0；`commercial/1.4.0` 恢复到 1.4.0 最后提交 `f933da33f8` | 2 处冲突：`README.md` 采用上游完整内容并保留 Data Ops 品牌；data-sync 技能沿用本地 `create-task` 目录名，描述更新为支持 Doris Sink | — |
 
 ## 维护规则
 
@@ -69,9 +70,10 @@
 
    ```bash
    git fetch upstream
-   git log --oneline upstream/main..commercial/1.4.0
-   git diff --stat upstream/main...commercial/1.4.0
+   git log --oneline upstream/main..commercial/2.0.0
+   git diff --stat upstream/main...commercial/2.0.0
    ```
 
 4. 上游已合并同类改动时，把状态改为 `已合并上游`，同步时删除商业版对应实现，避免双份逻辑。
 5. 商业版差异不修改内部标识（见「命名与边界约定」），如需重命名请单独立项做全量迁移。
+6. 上游 `pom.xml` 版本发生变化时，必须从当前商业分支新建 `commercial/<上游版本>` 分支承接新版本，禁止继续在旧版本分支合并；旧分支保持原版本冻结，并同步更新本文件的「商业分支」「基线提交」「产品版本」。
