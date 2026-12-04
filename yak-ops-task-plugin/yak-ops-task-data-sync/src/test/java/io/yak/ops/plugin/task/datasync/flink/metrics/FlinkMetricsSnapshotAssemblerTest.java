@@ -1,21 +1,24 @@
-package io.yak.ops.plugin.task.datasync.metrics;
+package io.yak.ops.plugin.task.datasync.flink.metrics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import io.yak.ops.plugin.task.datasync.pipeline.TableMapping;
-import io.yak.ops.plugin.task.datasync.execution.ExecutionHandle;
+import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
+import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-class AbstractDataSyncMetricsServiceTest {
+class FlinkMetricsSnapshotAssemblerTest {
 
     @Test
-    void aggregatesExecutionAndTableCountersWithoutDoubleCounting() throws Exception {
+    void aggregatesExecutionAndTableCountersWithoutDoubleCounting() {
         Map<String, Long> rawMetrics = new LinkedHashMap<>();
         rawMetrics.put("source.numSnapshotRecords", 100L);
         rawMetrics.put("source.numInsertDMLRecords", 5L);
@@ -23,17 +26,7 @@ class AbstractDataSyncMetricsServiceTest {
         rawMetrics.put("source.namespace.db.schema..table.orders.numSnapshotRecords", 100L);
         rawMetrics.put("sink.namespace..schema.db.table.orders.numCommittedRecords", 80L);
 
-        AbstractMetricsService service = new AbstractMetricsService() {
-
-            @Override
-            protected RawMetrics collectRawMetrics(ExecutionHandle handle) {
-                return RawMetrics.ofCounters(rawMetrics);
-            }
-        };
-
-        ExecutionSnapshot snapshot = service.collect(
-                ExecutionHandle.builder().executionId("execution-1").build());
-
+        ExecutionSnapshot snapshot = assemble(rawMetrics);
         assertEquals(105L, snapshot.getReadRecords());
         assertEquals(100L, snapshot.getSnapshotRecords());
         assertEquals(5L, snapshot.getIncrementalRecords());
@@ -50,31 +43,19 @@ class AbstractDataSyncMetricsServiceTest {
     }
 
     @Test
-    void correlatesDifferentSourceAndSinkNamesUsingTheConfiguredRoute() throws Exception {
+    void correlatesDifferentSourceAndSinkNamesUsingTheConfiguredRoute() {
         Map<String, Long> rawMetrics = new LinkedHashMap<>();
         rawMetrics.put("source.namespace.source_db.schema..table.orders.numSnapshotRecords", 10L);
         rawMetrics.put("source.namespace.source_db.schema..table.orders.numInsertDMLRecords", 2L);
         rawMetrics.put(
                 "sink.namespace..schema.target_db.table.orders_target.numCommittedRecords", 12L);
 
-        AbstractMetricsService service = new AbstractMetricsService() {
-
-            @Override
-            protected RawMetrics collectRawMetrics(ExecutionHandle handle) {
-                return RawMetrics.ofCounters(rawMetrics);
-            }
-        };
         TableMapping mapping = TableMapping.builder()
                 .sourceTable("source_db.orders")
                 .sinkTable("target_db.orders_target")
                 .build();
 
-        ExecutionSnapshot snapshot = service.collect(
-                ExecutionHandle.builder()
-                        .executionId("execution-mapped")
-                        .tableMappings(java.util.Collections.singletonList(mapping))
-                        .build());
-
+        ExecutionSnapshot snapshot = assemble(rawMetrics, mapping);
         assertEquals(1, snapshot.getTables().size());
         TableMetrics table = snapshot.getTables().get(0);
         assertEquals("source_db.orders", table.getSourceTable());
@@ -85,25 +66,13 @@ class AbstractDataSyncMetricsServiceTest {
     }
 
     @Test
-    void retainsConfiguredTableNamesWhenNoTableCountersAreAvailable() throws Exception {
-        AbstractMetricsService service = new AbstractMetricsService() {
-
-            @Override
-            protected RawMetrics collectRawMetrics(ExecutionHandle handle) {
-                return RawMetrics.ofCounters(java.util.Collections.emptyMap());
-            }
-        };
+    void retainsConfiguredTableNamesWhenNoTableCountersAreAvailable() {
         TableMapping mapping = TableMapping.builder()
                 .sourceTable("source_db.orders")
                 .sinkTable("target_db.orders_target")
                 .build();
 
-        ExecutionSnapshot snapshot = service.collect(
-                ExecutionHandle.builder()
-                        .executionId("execution-no-metrics")
-                        .tableMappings(java.util.Collections.singletonList(mapping))
-                        .build());
-
+        ExecutionSnapshot snapshot = assemble(Collections.emptyMap(), mapping);
         assertEquals("UNAVAILABLE", snapshot.getMetricsState());
         assertEquals(1, snapshot.getTables().size());
         TableMetrics table = snapshot.getTables().get(0);
@@ -115,30 +84,18 @@ class AbstractDataSyncMetricsServiceTest {
     }
 
     @Test
-    void expandsDatabaseScopeRoutesForObservedTables() throws Exception {
+    void expandsDatabaseScopeRoutesForObservedTables() {
         Map<String, Long> rawMetrics = new LinkedHashMap<>();
         rawMetrics.put("source.namespace.source_db.schema..table.orders.numSnapshotRecords", 5L);
         rawMetrics.put("sink.namespace..schema.target_db.table.orders.numCommittedRecords", 5L);
 
-        AbstractMetricsService service = new AbstractMetricsService() {
-
-            @Override
-            protected RawMetrics collectRawMetrics(ExecutionHandle handle) {
-                return RawMetrics.ofCounters(rawMetrics);
-            }
-        };
         TableMapping mapping = TableMapping.builder()
                 .sourceTable("source_db.\\.*")
                 .sinkTable("target_db.<>")
                 .databaseScope(true)
                 .build();
 
-        ExecutionSnapshot snapshot = service.collect(
-                ExecutionHandle.builder()
-                        .executionId("execution-database-scope")
-                        .tableMappings(java.util.Collections.singletonList(mapping))
-                        .build());
-
+        ExecutionSnapshot snapshot = assemble(rawMetrics, mapping);
         assertEquals(1, snapshot.getTables().size());
         TableMetrics table = snapshot.getTables().get(0);
         assertEquals("source_db.orders", table.getSourceTable());
@@ -148,48 +105,36 @@ class AbstractDataSyncMetricsServiceTest {
     }
 
     @Test
-    void derivesExecutionTotalsFromTableCountersWhenRootCountersAreUnavailable() throws Exception {
+    void derivesExecutionTotalsFromTableCountersWhenRootCountersAreUnavailable() {
         Map<String, Long> rawMetrics = new LinkedHashMap<>();
         rawMetrics.put("source.namespace.db.schema..table.orders.numSnapshotRecords", 12L);
         rawMetrics.put("source.namespace.db.schema..table.customers.numSnapshotRecords", 8L);
         rawMetrics.put("sink.namespace..schema.db.table.orders.numCommittedRecords", 10L);
         rawMetrics.put("sink.namespace..schema.db.table.customers.numCommittedRecords", 8L);
 
-        AbstractMetricsService service = new AbstractMetricsService() {
-
-            @Override
-            protected RawMetrics collectRawMetrics(ExecutionHandle handle) {
-                return RawMetrics.ofCounters(rawMetrics);
-            }
-        };
-
-        ExecutionSnapshot snapshot = service.collect(
-                ExecutionHandle.builder().executionId("execution-2").build());
-
+        ExecutionSnapshot snapshot = assemble(rawMetrics);
         assertEquals(20L, snapshot.getReadRecords());
         assertEquals(18L, snapshot.getCommittedRecords());
         assertEquals("AVAILABLE", snapshot.getMetricsState());
     }
 
     @Test
-    void marksTableMetricsPartialWhenOnlyOneSideIsAvailable() throws Exception {
+    void marksTableMetricsPartialWhenOnlyOneSideIsAvailable() {
         Map<String, Long> rawMetrics = new LinkedHashMap<>();
         rawMetrics.put("source.namespace.db.schema..table.orders.numSnapshotRecords", 12L);
 
-        AbstractMetricsService service = new AbstractMetricsService() {
-
-            @Override
-            protected RawMetrics collectRawMetrics(ExecutionHandle handle) {
-                return RawMetrics.ofCounters(rawMetrics);
-            }
-        };
-
-        ExecutionSnapshot snapshot = service.collect(
-                ExecutionHandle.builder().executionId("execution-partial").build());
-
+        ExecutionSnapshot snapshot = assemble(rawMetrics);
         assertEquals("PARTIAL", snapshot.getMetricsState());
         assertEquals(1, snapshot.getTables().size());
         assertEquals("PARTIAL", snapshot.getTables().get(0).getMetricsState());
         assertNull(snapshot.getTables().get(0).getCommittedRecords());
+    }
+
+    private static ExecutionSnapshot assemble(
+            Map<String, Long> metrics, TableMapping... mappings) {
+        return new FlinkMetricsSnapshotAssembler().assemble(
+                RawFlinkMetrics.ofCounters(metrics),
+                List.of(mappings),
+                System.currentTimeMillis());
     }
 }

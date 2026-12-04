@@ -1,10 +1,12 @@
-package io.yak.ops.plugin.task.datasync.metrics;
+package io.yak.ops.plugin.task.datasync.flink.metrics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.yak.ops.plugin.task.datasync.execution.ExecutionHandle;
+import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
+import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
 import org.apache.flink.cdc.connectors.base.source.metrics.SourceOffset;
 
 import java.io.IOException;
@@ -16,7 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import com.sun.net.httpserver.HttpServer;
 
-class FlinkRestDataSyncMetricsServiceTest {
+class FlinkRestMetricsCollectorTest {
 
     @Test
     void aggregatesCountersAcrossSubtasksInsteadOfOverwritingMetricIds() throws Exception {
@@ -69,7 +71,7 @@ class FlinkRestDataSyncMetricsServiceTest {
                     .build();
 
             ExecutionSnapshot snapshot =
-                    new FlinkRestMetricsService().collect(handle);
+                    new FlinkRestMetricsCollector().collect(handle);
 
             assertEquals(39L, snapshot.getReadRecords());
             assertEquals(20L, snapshot.getCommittedRecords());
@@ -140,7 +142,7 @@ class FlinkRestDataSyncMetricsServiceTest {
                     .build();
 
             ExecutionSnapshot snapshot =
-                    new FlinkRestMetricsService().collect(handle);
+                    new FlinkRestMetricsCollector().collect(handle);
 
             assertEquals(Boolean.TRUE, snapshot.getSnapshotting());
             assertEquals(Boolean.FALSE, snapshot.getStreamReading());
@@ -209,12 +211,51 @@ class FlinkRestDataSyncMetricsServiceTest {
                     .build();
 
             ExecutionSnapshot snapshot =
-                    new FlinkRestMetricsService().collect(handle);
+                    new FlinkRestMetricsCollector().collect(handle);
 
             assertEquals(Boolean.TRUE, snapshot.getSnapshotting());
             assertEquals(1, snapshot.getSchemaTablesPrepared());
             assertTrue(snapshot.getSchemaPreparedTables().contains("target_db.orders_target"));
             assertEquals("PARTIAL", snapshot.getMetricsState());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+
+    @Test
+    void includesVertexAndSubtaskWhenMetricEndpointsFail() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            boolean jobDetails = "/jobs/job-1".equals(path);
+            String body = jobDetails
+                    ? "{\"jid\":\"job-1\",\"vertices\":[{\"id\":\"source\",\"parallelism\":1}]}"
+                    : "{\"errors\":[\"metrics are not ready\"]}";
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(jobDetails ? 200 : 503, bytes.length);
+            try (java.io.OutputStream output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            ExecutionHandle handle = ExecutionHandle.builder()
+                    .executionId("execution-metrics-unavailable")
+                    .jobId("job-1")
+                    .restEndpoint(endpoint)
+                    .build();
+
+            IOException exception = assertThrows(
+                    IOException.class,
+                    () -> new FlinkRestMetricsCollector().collect(handle));
+
+            assertTrue(exception.getMessage().contains("jobId=job-1"));
+            assertTrue(exception.getMessage().contains("vertexId=source"));
+            assertTrue(exception.getMessage().contains("subtask=0"));
+            assertTrue(exception.getCause().getMessage().contains("HTTP 503"));
         } finally {
             server.stop(0);
         }
@@ -243,7 +284,7 @@ class FlinkRestDataSyncMetricsServiceTest {
 
             IOException exception = assertThrows(
                     IOException.class,
-                    () -> new FlinkRestMetricsService().collect(handle));
+                    () -> new FlinkRestMetricsCollector().collect(handle));
 
             assertTrue(exception.getMessage().contains("HTTP 404"));
             assertTrue(exception.getMessage().contains("Job not found in dispatcher"));
