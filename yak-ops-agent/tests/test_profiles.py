@@ -22,7 +22,9 @@ _BASE = {
     "llm_context_size": 64000,
 }
 
-_DOMAIN_BASIC = {
+_TASK_TOOLS = {"TaskCreate", "TaskList", "TaskGet", "TaskUpdate"}
+
+_DOMAIN_BASIC = _TASK_TOOLS | {
     "list_sync_tasks",
     "get_sync_task",
     "preview_sync_task",
@@ -48,7 +50,7 @@ _DOMAIN_BASIC = {
     "get_current_time",
 }
 
-_PLANNING_BASIC = {
+_PLANNING_BASIC = _TASK_TOOLS | {
     "get_current_time",
     "list_data_sources",
     "get_data_source",

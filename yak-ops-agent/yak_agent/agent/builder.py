@@ -105,6 +105,7 @@ def build_agent(
         prompt_dir=settings.prompt_dir,
         include_ptc=any(tool.name == "run_analysis_script" for tool in surface.all_tools()),
         include_workspace=workspace is not None,
+        include_tasks=any(tool.name == "TaskCreate" for tool in surface.all_tools()),
         profile=memory_profile,
         context_block=render_context(context, project_code=project_code),
     )

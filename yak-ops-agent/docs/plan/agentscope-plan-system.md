@@ -131,34 +131,24 @@ EXPLORE 模式：权限引擎只走只读快路径，不调用 `check_permission
 
 ## 7. 对 yak-ops-agent 的结论
 
-现状：没有注册四个任务工具，复杂流程靠 system prompt 的工作规范约束。
+状态（2026-12-05）：**已接入四个任务工具**，所有 profile 常驻 `basic` 组：
 
-引入价值：
+- 注册：`yak_agent/tools/task_tools.py` 的 `build_task_tools()`；
+- 提示词：`yak_agent/prompts/sections/tasks.md`（何时使用、状态流转、依赖、
+  典型任务链），由 `build_agent` 按工具存在性注入；
+- 持久化：任务随 `AgentState.tasks_context` 写入 `sessions/{sid}.json`，
+  压缩和重启后保留；
+- 权限：DEFAULT 模式下 `check_permissions` 恒 ALLOW，不触发 HITL；任务只做
+  进度跟踪，不改变写操作的确认规则；
+- 可见性：首期只做后端能力，任务调用通过现有 `tool_start`/`tool_result`
+  事件展示；尚无 `GET /agent/sessions/{sid}/tasks`、`task_*` SSE 或计划面板。
 
-- 多步写流程（create → preview → publish → verify）和跨实例排障可显式跟踪进度；
-- 任务状态在 AgentState 中，重启和压缩都不丢；
-- AgentScope 自己的 Agent as Service 默认始终开启这四个工具
-  （`app/_service/_toolkit.py:165`）。
+后续（backlog 3.2）：需要专门进度面板时，新增只读任务接口或 SSE 事件，并在
+前端活动时间线补充 `Task*` 的标签与分类。EXPLORE 模式仍不兼容任务工具
+（`TaskList`/`TaskGet` 也被标记为非只读），不要用 EXPLORE 搭配任务工具。
 
-成本与风险：
-
-| 项 | 影响 |
-| --- | --- |
-| 工具 schema | 4 个工具，TaskCreate/TaskUpdate 描述很长，明显增加上下文 token |
-| 无 SSE 事件 | 任务变化不会推给前端；展示进度需额外 API/事件 |
-| 状态持久化 | tasks_context 进 AgentState；任务描述可能含业务信息 |
-| 依赖 advisory | 不能当硬约束，写操作安全仍靠 HITL 和权限 |
-| EXPLORE 模式 | 任务工具会被 DENY |
-| 提示词引导 | 需要说明"≥3 步/多任务使用，简单查询不用" |
-
-建议：
-
-1. 若要引入，先小范围验证：注册四个工具 + system prompt 加使用规则，
-   测量 schema token 增量；
-2. 任务工具放 `basic` 组（跨领域通用）；
-3. 前端若展示进度，新增 `GET /agent/sessions/{sid}/tasks` 或 SSE 事件；
-4. 不要用 EXPLORE 模式搭配任务工具；
-5. token 成本不可接受时，保持 system prompt 工作流即可。
+成本：四个 schema 实测约 2144 tokens，模型可见工具数增加 4；当前
+`tool_count_warn=20` 只告警，无硬上限，需在长会话中观察 schema 增量与实际使用率。
 
 ## 8. 源码索引
 

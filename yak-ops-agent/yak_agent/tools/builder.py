@@ -39,6 +39,7 @@ from yak_agent.tools.registry import is_read_only, load_allowlist_entries, load_
 from yak_agent.tools.runtime import execute
 from yak_agent.tools.schema import build_schema
 from yak_agent.tools.skill_tools import build_skill_tools
+from yak_agent.tools.task_tools import build_task_tools
 from yak_agent.tools.time_tools import build_time_tools
 from yak_agent.tools.validation import ToolConfigurationError, validate_registry
 from yak_agent.tools.workspace_tools import build_workspace_tools
@@ -71,12 +72,12 @@ _ANALYSIS_GROUP_INSTRUCTIONS = (
 class ToolSurface:
     """The always-on tools, optional tool groups, and their skill catalog."""
 
-    basic: list[FunctionTool]
+    basic: list[Any]
     groups: list[ToolGroup]
     skills: list[Skill]
     profile: str
 
-    def all_tools(self) -> list[FunctionTool]:
+    def all_tools(self) -> list[Any]:
         """Every built tool, flattened (group visibility is a runtime concern)."""
         return [*self.basic, *(tool for group in self.groups for tool in group.tools)]
 
@@ -181,6 +182,7 @@ def build_tool_surface(
         tool = _operation_tool(op, auth, project_code)
         basic_tools.append(tool)
     basic_tools.extend(build_time_tools())
+    basic_tools.extend(build_task_tools())
 
     # PTC tool: opt-in only (`YAK_AGENT_PTC_ENABLED`). Code execution is never
     # auto-approved: if enabled, the tool is registered as a non-read-only
@@ -264,7 +266,7 @@ def build_tools(
     workspace: Any | None = None,
     project_code: int | None = None,
     profile: str | None = None,
-) -> list[FunctionTool]:
+) -> list[Any]:
     """Every tool the active profile builds, flattened — kept for tests and
     non-Agent callers. The grouped profile intentionally omits
     `run_analysis_script`; the Agent itself uses `build_tool_surface` so

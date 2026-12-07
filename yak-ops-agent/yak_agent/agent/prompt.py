@@ -44,6 +44,7 @@ def compose_system_prompt(
     prompt_dir: Path = DEFAULT_PROMPT_DIR,
     include_ptc: bool = False,
     include_workspace: bool = False,
+    include_tasks: bool = False,
     profile: str | None = None,
     context_block: str | None = None,
 ) -> str:
@@ -59,6 +60,8 @@ def compose_system_prompt(
         parts.append(load_section(prompt_dir, "ptc"))
     if include_workspace:
         parts.append(load_section(prompt_dir, "workspace"))
+    if include_tasks:
+        parts.append(load_section(prompt_dir, "tasks"))
     if profile:
         parts.append(profile)
     if context_block:
@@ -99,5 +102,5 @@ def validate_prompt_bundle(prompt_dir: Path, domains: Iterable[str]) -> None:
     load_core_prompt(prompt_dir)
     for domain in domains:
         load_domain_prompt(prompt_dir, domain)
-    for section in ("ptc", "workspace"):
+    for section in ("ptc", "workspace", "tasks"):
         load_section(prompt_dir, section)

@@ -256,29 +256,31 @@ mcp / skill / manage-tools），以及 `tool`、`skill`、`mcp`、`permission` �
 
 ### P0
 
-#### 3.1 是否引入任务规划工具（决策项）
+#### 3.1 是否引入任务规划工具（已实施）
 
-- **现象**：当前没有注册 `TaskCreate/TaskList/TaskGet/TaskUpdate`，
+- **状态**：2026-12-05 已接入，所有 profile 常驻 `basic` 组
+  （`yak_agent/tools/task_tools.py`），提示词规则见
+  `yak_agent/prompts/sections/tasks.md`。
+- **现象**：此前没有注册 `TaskCreate/TaskList/TaskGet/TaskUpdate`，
   多步流程靠 system prompt 的工作规范约束。
 - **收益**：多步写流程（create → preview → publish → verify）和跨实例排障可显式跟踪；
   任务在 `AgentState.tasks_context` 中，重启和压缩都不丢。
-- **成本**：4 个工具 schema（TaskCreate/TaskUpdate 描述很长）明显增加上下文 token；
-  没有 SSE/API 暴露任务进度；任务描述进入状态文件。
-- **建议**：时间盒试用，测量 schema token 增量与任务工具实际使用率；
-  收益不足则保持现有 prompt 工作流。
+- **成本**：4 个工具 schema 实测约 2144 tokens；任务描述进入状态文件。
+- **待观察**：测量实际使用率与 schema token 增量；收益不足时再评估是否收缩。
 - **依据**：`tool/_task/*`、`state/_task.py`、`app/_service/_toolkit.py:165`。
 
 ### P1
 
 #### 3.2 任务进度可见性
 
-- 若引入任务工具，任务状态只在 `AgentState` 里，前端看不到；
-  需要 `GET /agent/sessions/{sid}/tasks` 或 SSE `task_*` 事件。
+- 任务状态在 `AgentState` 里，当前通过普通 `tool_start`/`tool_result`
+  事件可见，但没有独立面板；
+  需要时新增 `GET /agent/sessions/{sid}/tasks` 或 SSE `task_*` 事件。
 
-#### 3.3 任务工具的使用规则
+#### 3.3 任务工具的使用规则（已实施）
 
-- 需要在 system prompt 明确：≥3 步或多任务时使用；简单查询、单步操作不使用，
-  避免为琐碎问题建任务。
+- 规则已写入 `yak_agent/prompts/sections/tasks.md`：≥3 步或多任务时使用；
+  简单查询、单步操作不使用，避免为琐碎问题建任务。
 - 依据：`TaskCreate` 工具描述。
 
 ### P2

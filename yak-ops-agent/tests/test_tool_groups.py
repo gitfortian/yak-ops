@@ -151,6 +151,7 @@ class AgentToolkitTests(unittest.TestCase):
             prompt = asyncio.run(agent._get_system_prompt())
 
         self.assertIn("reset_tools", tools)
+        self.assertIn("TaskCreate", tools)
         self.assertTrue(_ANALYSIS_TOOLS.isdisjoint(tools))
         self.assertIn("<name>data-sync-troubleshooting</name>", prompt)
         self.assertIn("<name>data-sync-create-task</name>", prompt)

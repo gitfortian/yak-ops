@@ -50,14 +50,17 @@ class PromptBundleTests(unittest.TestCase):
         base = compose_system_prompt(["data-sync"])
         self.assertNotIn("run_analysis_script", base)
         self.assertNotIn("read_workspace_file", base)
+        self.assertNotIn("多阶段复杂任务使用任务工具", base)
 
         full = compose_system_prompt(
             ["data-sync"],
             include_ptc=True,
             include_workspace=True,
+            include_tasks=True,
         )
         self.assertIn("run_analysis_script", full)
         self.assertIn("read_workspace_file", full)
+        self.assertIn("多阶段复杂任务使用任务工具", full)
 
     def test_profile_block_is_appended_last(self) -> None:
         block = "## 工作区记忆（用户显式指定，优先于默认角色描述）\n\n- 助手称呼：狗蛋"
