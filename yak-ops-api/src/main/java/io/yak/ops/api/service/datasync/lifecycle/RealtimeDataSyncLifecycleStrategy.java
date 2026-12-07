@@ -48,7 +48,11 @@ public class RealtimeDataSyncLifecycleStrategy extends AbstractDataSyncLifecycle
     public Integer execute(DataSyncLifecycleContext context, DataSyncInstanceAction action) {
         switch (action) {
             case STOP:
-                stopWithSavepoint(context);
+                if (context.isSavepointEnabled()) {
+                    stopWithSavepoint(context);
+                } else {
+                    stopWithoutSavepoint(context);
+                }
                 return null;
             case RESUME:
             case RECOVER_FAILURE:
@@ -60,18 +64,30 @@ public class RealtimeDataSyncLifecycleStrategy extends AbstractDataSyncLifecycle
         }
     }
 
+    private void stopWithoutSavepoint(DataSyncLifecycleContext context) {
+        if (recoveryPointDao.queryCreatingByTaskInstanceId(context.getTaskInstance().getId()) != null) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
+                    "该实例的恢复点正在生成，请稍后刷新");
+        }
+
+        taskInstanceService.cancelStreamingDataSyncTask(
+                context.getUser(), context.getProjectCode(), context.getTaskInstance().getId());
+        log.info("Submitted realtime DATA_SYNC cancellation without creating a Savepoint, taskInstanceId={}",
+                context.getTaskInstance().getId());
+    }
+
     private void stopWithSavepoint(DataSyncLifecycleContext context) {
         int instanceId = context.getTaskInstance().getId();
         DataSyncRecoveryPoint existing = context.getRecoveryPoint();
+        if (recoveryPointDao.queryCreatingByTaskInstanceId(instanceId) != null) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
+                    "该实例的恢复点正在生成，请稍后刷新");
+        }
         if (existing != null
                 && "SAVEPOINT".equals(existing.getRecoveryType())
                 && hasUsableRecoveryPoint(existing)) {
             // A retried stop request returns the already persisted Savepoint.
             return;
-        }
-        if (existing != null && "CREATING".equals(existing.getState())) {
-            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
-                    "该实例的恢复点正在生成，请稍后刷新");
         }
 
         DataSyncRecoveryPoint point = DataSyncRecoveryPoint.builder()

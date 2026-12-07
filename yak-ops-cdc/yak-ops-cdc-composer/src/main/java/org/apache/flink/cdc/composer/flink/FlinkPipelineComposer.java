@@ -11,9 +11,11 @@ import org.apache.flink.cdc.common.pipeline.PipelineOptions;
 import org.apache.flink.cdc.common.pipeline.RuntimeExecutionMode;
 import org.apache.flink.cdc.common.pipeline.SchemaChangeBehavior;
 import org.apache.flink.cdc.common.sink.DataSink;
+import org.apache.flink.cdc.common.sink.MetadataApplier;
 import org.apache.flink.cdc.common.sink.DefaultDataChangeEventHashFunctionProvider;
 import org.apache.flink.cdc.common.sink.TableIdHashFunctionProvider;
 import org.apache.flink.cdc.common.source.DataSource;
+import org.apache.flink.cdc.common.source.SupportedMetadataColumn;
 import org.apache.flink.cdc.composer.PipelineComposer;
 import org.apache.flink.cdc.composer.PipelineExecution;
 import org.apache.flink.cdc.composer.definition.PipelineDef;
@@ -24,8 +26,10 @@ import org.apache.flink.cdc.composer.flink.translator.OperatorUidGenerator;
 import org.apache.flink.cdc.composer.flink.translator.PartitioningTranslator;
 import org.apache.flink.cdc.composer.flink.translator.SchemaOperatorTranslator;
 import org.apache.flink.cdc.composer.flink.translator.TransformTranslator;
+import org.apache.flink.cdc.composer.utils.FactoryDiscoveryUtils;
 import org.apache.flink.cdc.runtime.partitioning.PartitioningEvent;
 import org.apache.flink.cdc.runtime.serializer.event.EventSerializer;
+import org.apache.flink.configuration.CoreOptions;
 import org.apache.flink.core.fs.Path;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
@@ -64,10 +68,57 @@ public class FlinkPipelineComposer implements PipelineComposer {
                     "Only local Flink execution is supported; unsupported target: " + target);
         }
         flinkConfig.set(org.apache.flink.configuration.DeploymentOptions.TARGET, "local");
+        configurePluginClassLoading(flinkConfig);
         StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(flinkConfig);
         addAdditionalJars(env, additionalJars);
         return new FlinkPipelineComposer(env, true);
+    }
+
+    /**
+     * Keeps Flink/CDC APIs shared with the parent while loading connector implementations and
+     * connector-private dependencies from the current job's pipeline.jars.
+     *
+     * <p>Flink's default parent-first patterns include all org.apache.flink.* packages. That would
+     * prevent connector implementations under org.apache.flink.cdc.connectors.* and
+     * org.apache.flink.connector.jdbc.* from being loaded from the job's plugin JARs.
+     */
+    private static void configurePluginClassLoading(
+            org.apache.flink.configuration.Configuration flinkConfig) {
+        flinkConfig.set(CoreOptions.CLASSLOADER_RESOLVE_ORDER, "child-first");
+        flinkConfig.set(
+                CoreOptions.ALWAYS_PARENT_FIRST_LOADER_PATTERNS,
+                List.of(
+                        "java.",
+                        "scala.",
+                        "org.apache.flink.api.",
+                        "org.apache.flink.annotation.",
+                        "org.apache.flink.configuration.",
+                        "org.apache.flink.connector.base.",
+                        "org.apache.flink.core.",
+                        "org.apache.flink.metrics.",
+                        "org.apache.flink.runtime.",
+                        "org.apache.flink.shaded.",
+                        "org.apache.flink.streaming.",
+                        "org.apache.flink.table.",
+                        "org.apache.flink.types.",
+                        "org.apache.flink.util.",
+                        "org.apache.flink.cdc.common.",
+                        "org.apache.flink.cdc.composer.",
+                        "org.apache.flink.cdc.runtime.",
+                        "com.esotericsoftware.kryo",
+                        "org.apache.hadoop.",
+                        "javax.annotation.",
+                        "org.xml",
+                        "javax.xml",
+                        "org.apache.xerces",
+                        "org.w3c",
+                        "org.rocksdb.",
+                        "org.slf4j",
+                        "org.apache.log4j",
+                        "org.apache.logging",
+                        "org.apache.commons.logging",
+                        "ch.qos.logback"));
     }
 
     private static void addAdditionalJars(
@@ -157,14 +208,26 @@ public class FlinkPipelineComposer implements PipelineComposer {
                 sourceTranslator.createDataSource(pipelineDef.getSource(), pipelineDefConfig, env);
         DataSink dataSink =
                 sinkTranslator.createDataSink(pipelineDef.getSink(), pipelineDefConfig, env);
+        ClassLoader sourceClassLoader = dataSource.getClass().getClassLoader();
+        ClassLoader sinkClassLoader = dataSink.getClass().getClassLoader();
         HashFunctionProvider<DataChangeEvent> sinkDefinedHashFunctionProvider =
-                dataSink.getDataChangeEventHashFunctionProvider(parallelism);
+                FactoryDiscoveryUtils.withContextClassLoader(
+                        sinkClassLoader,
+                        () -> dataSink.getDataChangeEventHashFunctionProvider(parallelism));
         validatePartitioningStrategyCompatibility(pipelineDef, sinkDefinedHashFunctionProvider);
 
         HashFunctionProvider<DataChangeEvent> hashFunctionProvider =
                 resolveHashFunctionProvider(pipelineDefConfig, sinkDefinedHashFunctionProvider);
 
-        boolean isParallelMetadataSource = dataSource.isParallelMetadataSource();
+        boolean isParallelMetadataSource =
+                FactoryDiscoveryUtils.withContextClassLoader(
+                        sourceClassLoader, dataSource::isParallelMetadataSource);
+        SupportedMetadataColumn[] supportedMetadataColumns =
+                FactoryDiscoveryUtils.withContextClassLoader(
+                        sourceClassLoader, dataSource::supportedMetadataColumns);
+        MetadataApplier metadataApplier =
+                FactoryDiscoveryUtils.withContextClassLoader(
+                        sinkClassLoader, dataSink::getMetadataApplier);
 
         // O ---> Source
         DataStream<Event> stream =
@@ -182,7 +245,7 @@ public class FlinkPipelineComposer implements PipelineComposer {
                         pipelineDef.getTransforms(),
                         pipelineDef.getUdfs(),
                         pipelineDef.getModels(),
-                        dataSource.supportedMetadataColumns());
+                        supportedMetadataColumns);
 
         // PreTransform ---> PostTransform
         if (pipelineDefConfig.get(PipelineOptions.PIPELINE_TRANSFORM_ASYNC_EXECUTION_ENABLED)) {
@@ -195,7 +258,7 @@ public class FlinkPipelineComposer implements PipelineComposer {
                                     PipelineOptions.PIPELINE_TRANSFORM_DECIMAL_PRECISION_MODE),
                             pipelineDef.getUdfs(),
                             pipelineDef.getModels(),
-                            dataSource.supportedMetadataColumns(),
+                            supportedMetadataColumns,
                             operatorUidGenerator,
                             pipelineDefConfig.get(
                                     PipelineOptions.PIPELINE_TRANSFORM_ASYNC_EXECUTION_TIMEOUT),
@@ -215,7 +278,7 @@ public class FlinkPipelineComposer implements PipelineComposer {
                                     PipelineOptions.PIPELINE_TRANSFORM_DECIMAL_PRECISION_MODE),
                             pipelineDef.getUdfs(),
                             pipelineDef.getModels(),
-                            dataSource.supportedMetadataColumns(),
+                            supportedMetadataColumns,
                             operatorUidGenerator,
                             env);
         }
@@ -232,11 +295,12 @@ public class FlinkPipelineComposer implements PipelineComposer {
                     schemaOperatorTranslator.translateDistributed(
                             partitionedStream,
                             parallelism,
-                            dataSink.getMetadataApplier()
-                                    .setAcceptedSchemaEvolutionTypes(
+                            FactoryDiscoveryUtils.withContextClassLoader(
+                                    sinkClassLoader,
+                                    () -> metadataApplier.setAcceptedSchemaEvolutionTypes(
                                             pipelineDef
                                                     .getSink()
-                                                    .getIncludedSchemaEvolutionTypes()),
+                                                    .getIncludedSchemaEvolutionTypes())),
                             pipelineDef.getRoute(),
                             pipelineDef.getRouteMode());
 
@@ -248,11 +312,12 @@ public class FlinkPipelineComposer implements PipelineComposer {
                             stream,
                             parallelism,
                             isBatchMode,
-                            dataSink.getMetadataApplier()
-                                    .setAcceptedSchemaEvolutionTypes(
+                            FactoryDiscoveryUtils.withContextClassLoader(
+                                    sinkClassLoader,
+                                    () -> metadataApplier.setAcceptedSchemaEvolutionTypes(
                                             pipelineDef
                                                     .getSink()
-                                                    .getIncludedSchemaEvolutionTypes()),
+                                                    .getIncludedSchemaEvolutionTypes())),
                             pipelineDef.getRoute(),
                             pipelineDef.getRouteMode());
 

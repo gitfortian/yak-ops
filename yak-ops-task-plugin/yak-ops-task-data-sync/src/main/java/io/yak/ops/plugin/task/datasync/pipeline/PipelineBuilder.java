@@ -5,16 +5,22 @@ import io.yak.ops.plugin.task.api.TaskExecutionContext;
 import io.yak.ops.plugin.task.datasync.DataSyncParameters;
 import io.yak.ops.plugin.task.datasync.execution.ExecutionMode;
 import io.yak.ops.plugin.task.datasync.connector.ConnectorRegistry;
+import io.yak.ops.plugin.task.datasync.connector.ConnectorOption;
+import io.yak.ops.plugin.task.datasync.connector.sink.SinkProvider;
 import io.yak.ops.plugin.task.api.enums.ResourceType;
 import io.yak.ops.plugin.task.api.parameters.resource.DataSourceParameters;
 
 import org.apache.flink.cdc.cli.utils.YamlParserUtils;
 
 import java.io.File;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,6 +28,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Compiles a connector-independent Pipeline definition into executable Flink CDC YAML. */
 public final class PipelineBuilder {
+
+    private static final Pattern RESTART_DELAY_PATTERN =
+            Pattern.compile("^(\\d+)(ms|s|min|m|h|d)$", Pattern.CASE_INSENSITIVE);
 
     private final ConnectorRegistry connectors = new ConnectorRegistry();
 
@@ -33,15 +42,17 @@ public final class PipelineBuilder {
         ObjectNode source = (ObjectNode) definition.path("source");
         ObjectNode sink = (ObjectNode) definition.path("sink");
         ObjectNode pipeline = (ObjectNode) definition.path("pipeline");
+        connectors.validateConnectors(definition, sourceResource, sinkResource);
+        connectors.validateConnectorOptions(definition, sourceResource, sinkResource);
         int parallelism = pipeline.has("parallelism") ? pipeline.get("parallelism").asInt() : 1;
         ExecutionMode executionMode = executionMode(pipeline);
 
         Map<String, String> sourceOptions = connectors
                 .source(sourceResource.getType(), source.path("type").asText())
                 .connectionOptions(sourceResource, 0L, parallelism);
-        Map<String, String> sinkOptions = new LinkedHashMap<>(connectors
-                .sink(sinkResource.getType(), sink.path("type").asText())
-                .connectionOptions(sinkResource));
+        SinkProvider sinkProvider = connectors.sink(sinkResource.getType(), sink.path("type").asText());
+        Map<String, String> sinkOptions = new LinkedHashMap<>(sinkProvider.connectionOptions(sinkResource));
+        applySinkOptionDefaults(sink, sinkProvider.getOptions(), sinkOptions);
         configureSinkMode(sink, sinkOptions, executionMode);
 
         sourceOptions.remove("server-id");
@@ -75,16 +86,31 @@ public final class PipelineBuilder {
         DataSourceParameters sinkResource = resolve(context, PipelineValidator.datasourceId(sink));
         int parallelism = pipeline.has("parallelism") ? pipeline.get("parallelism").asInt() : 1;
         ExecutionMode executionMode = executionMode(pipeline);
+        connectors.validateConnectors(definition, sourceResource, sinkResource);
+        connectors.validateConnectorOptions(definition, sourceResource, sinkResource);
         long logicalTaskId = context.getWorkflowDefinitionCode() == null
                 ? 0L
                 : context.getWorkflowDefinitionCode();
+        if ("postgres".equalsIgnoreCase(source.path("type").asText()) && logicalTaskId <= 0) {
+            throw new IllegalArgumentException(
+                    "PostgreSQL CDC requires a stable workflow definition code for its replication slot");
+        }
+        String sourceDatabase = null;
+        if ("postgres".equalsIgnoreCase(source.path("type").asText())) {
+            String sourceTables = source.path("tables").asText();
+            int separator = sourceTables.indexOf('.');
+            if (separator > 0) {
+                sourceDatabase = sourceTables.substring(0, separator);
+            }
+        }
         Map<String, String> sourceOptions = connectors
                 .source(sourceResource.getType(), source.path("type").asText())
                 .connectionOptions(
-                        sourceResource, context.getTaskInstanceId(), parallelism, logicalTaskId);
-        Map<String, String> sinkOptions = new LinkedHashMap<>(connectors
-                .sink(sinkResource.getType(), sink.path("type").asText())
-                .connectionOptions(sinkResource));
+                        sourceResource, context.getTaskInstanceId(), parallelism,
+                        logicalTaskId, sourceDatabase);
+        SinkProvider sinkProvider = connectors.sink(sinkResource.getType(), sink.path("type").asText());
+        Map<String, String> sinkOptions = new LinkedHashMap<>(sinkProvider.connectionOptions(sinkResource));
+        applySinkOptionDefaults(sink, sinkProvider.getOptions(), sinkOptions);
         configureSinkMode(sink, sinkOptions, executionMode);
 
         source.remove("datasource-id");
@@ -111,6 +137,26 @@ public final class PipelineBuilder {
         return ExecutionMode.fromRuntimeMode(pipeline.path("execution.runtime-mode").asText());
     }
 
+    /**
+     * Keeps user-configured schema options authoritative and materializes schema defaults
+     * when the connector itself does not provide a value.
+     */
+    private static void applySinkOptionDefaults(
+            ObjectNode sink, List<ConnectorOption> options, Map<String, String> sinkOptions) {
+        for (ConnectorOption option : options) {
+            String key = option.getKey();
+            JsonNode configured = sink.get(key);
+            if (configured != null && !configured.isNull()) {
+                sinkOptions.remove(key);
+                continue;
+            }
+            Object defaultValue = option.getDefaultValue();
+            if (defaultValue != null && !sinkOptions.containsKey(key)) {
+                sinkOptions.put(key, String.valueOf(defaultValue));
+            }
+        }
+    }
+
     private static void configureSinkMode(
             ObjectNode sink, Map<String, String> sinkOptions, ExecutionMode executionMode) {
         if (!"doris".equalsIgnoreCase(sink.path("type").asText())) {
@@ -130,7 +176,9 @@ public final class PipelineBuilder {
         ObjectNode flinkConf = (ObjectNode) configured;
         List<String> checkpointKeys = new ArrayList<>();
         flinkConf.fieldNames().forEachRemaining(key -> {
-            if (key.startsWith("execution.checkpointing.") || "state.checkpoints.dir".equals(key)) {
+            if (key.startsWith("execution.checkpointing.")
+                    || key.startsWith("restart-strategy.")
+                    || "state.checkpoints.dir".equals(key)) {
                 checkpointKeys.add(key);
             }
         });
@@ -201,6 +249,61 @@ public final class PipelineBuilder {
             }
         }
         flinkConf.remove("state.checkpoints.dir");
+        configureRestartStrategy(flinkConf);
+    }
+
+    private static void configureRestartStrategy(ObjectNode flinkConf) {
+        // DataSync streaming jobs must never inherit Flink's unbounded default restart strategy.
+        flinkConf.put("restart-strategy.type", "fixed-delay");
+
+        String attemptsKey = "restart-strategy.fixed-delay.attempts";
+        JsonNode configuredAttempts = flinkConf.get(attemptsKey);
+        int attempts = 3;
+        if (configuredAttempts != null && !configuredAttempts.isNull()) {
+            try {
+                if (configuredAttempts.isIntegralNumber() && configuredAttempts.canConvertToInt()) {
+                    attempts = configuredAttempts.intValue();
+                } else if (configuredAttempts.isTextual()) {
+                    attempts = Integer.parseInt(configuredAttempts.asText().trim());
+                } else {
+                    throw new NumberFormatException("unsupported value");
+                }
+            } catch (NumberFormatException exception) {
+                throw new IllegalArgumentException(
+                        attemptsKey + " must be an integer between 0 and 100", exception);
+            }
+        }
+        if (attempts < 0 || attempts > 100) {
+            throw new IllegalArgumentException(attemptsKey + " must be an integer between 0 and 100");
+        }
+        flinkConf.put(attemptsKey, attempts);
+
+        String delayKey = "restart-strategy.fixed-delay.delay";
+        JsonNode configuredDelay = flinkConf.get(delayKey);
+        String delay = configuredDelay == null || configuredDelay.isNull()
+                ? "10s"
+                : configuredDelay.asText().trim();
+        if (!isPositiveDuration(delay)) {
+            throw new IllegalArgumentException(delayKey + " must be a positive duration, for example 10s");
+        }
+        flinkConf.put(delayKey, delay);
+    }
+
+    private static boolean isPositiveDuration(String value) {
+        String normalized = value.replaceAll("\\s+", "");
+        Matcher matcher = RESTART_DELAY_PATTERN.matcher(normalized);
+        if (matcher.matches()) {
+            try {
+                return Long.parseLong(matcher.group(1)) > 0;
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+        }
+        try {
+            return Duration.parse(normalized).compareTo(Duration.ZERO) > 0;
+        } catch (DateTimeParseException ignored) {
+            return false;
+        }
     }
 
     private static String checkpointDirectory() {

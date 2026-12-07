@@ -16,6 +16,7 @@ import {
   setPipelineSourceTable,
   setPipelineTargetTableName,
   setPipelineTransformValue,
+  sourceConnectorForDataSourceType,
   sourceTables,
   targetTableName,
   transformValue,
@@ -63,6 +64,13 @@ export function SingleTableTaskEditor(props: TaskEditorProps) {
     sourceSchema,
   );
 
+  useEffect(() => {
+    if (!postgresSource || sourceSchema || !sourceCatalog.schemas.length) return;
+    setSourceSchema(
+      sourceCatalog.schemas.includes("public") ? "public" : sourceCatalog.schemas[0],
+    );
+  }, [postgresSource, sourceSchema, sourceCatalog.schemas]);
+
   const selectedMetadataQuery = useQuery({
     queryKey: [
       "data-sync-selected-table-metadata",
@@ -83,6 +91,7 @@ export function SingleTableTaskEditor(props: TaskEditorProps) {
             database: source.database,
             schema: source.schema,
             name: source.table,
+            remarks: object.comment || undefined,
             primaryKeys: object.primaryKeys || [],
           };
         }));
@@ -121,7 +130,7 @@ export function SingleTableTaskEditor(props: TaskEditorProps) {
   const sourceTableOptions = useMemo(() => {
     const tables = new Map(
       [...sourceCatalog.tables, ...(selectedMetadataQuery.data ?? [])].map(
-        (table) => [table.name, table],
+        (table) => [postgresSource ? tableKey(catalogPath(table)) : table.name, table],
       ),
     );
     return Array.from(tables.values()).map((table) => ({
@@ -146,7 +155,11 @@ export function SingleTableTaskEditor(props: TaskEditorProps) {
     setSourceTableSearch("");
     setSourceTableKeyword("");
     setSourceSchema("");
-    edit(setPipelineDatasource(editor.definition, "source", value));
+    const source = editor.dataSources.find((item) => item.id === value);
+    const sourceConnector = editor.definition.source.type === "jdbc"
+      ? "jdbc"
+      : sourceConnectorForDataSourceType(source?.dbType);
+    edit(setPipelineDatasource(editor.definition, "source", value, undefined, sourceConnector));
   };
 
   const changeSink = (value: string) => {

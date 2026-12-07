@@ -1,0 +1,102 @@
+package io.yak.ops.plugin.task.datasync;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.yak.ops.plugin.task.api.parameters.resource.DataSourceParameters;
+import io.yak.ops.plugin.task.datasync.connector.ConnectorRegistry;
+import io.yak.ops.spi.enums.DbType;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.Test;
+
+class ConnectorRegistryTest {
+    private final ConnectorRegistry registry = new ConnectorRegistry();
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    @Test
+    void exposesConnectorSpecificSchemasAndCustomPrefixes() {
+        assertTrue(registry.source(DbType.MYSQL, "mysql").getOptions().stream()
+                .anyMatch(option -> "treat-tinyint1-as-boolean.enabled".equals(option.getKey())));
+        assertTrue(registry.source(DbType.MYSQL, "mysql").getCustomOptionPrefixes()
+                .contains("debezium."));
+        assertTrue(registry.source(DbType.POSTGRESQL, "postgres").getCustomOptionPrefixes()
+                .contains("jdbc.properties."));
+        assertFalse(registry.source(DbType.POSTGRESQL, "postgres").getOptions().stream()
+                .anyMatch(option -> "treat-tinyint1-as-boolean.enabled".equals(option.getKey())));
+        assertTrue(registry.sink(DbType.DORIS, "doris").getOptions().stream()
+                .anyMatch(option -> "table.create.properties.replication_num".equals(option.getKey())));
+        assertTrue(registry.sink(DbType.DORIS, "doris").getOptions().stream()
+                .anyMatch(option -> "auto-redirect".equals(option.getKey())
+                        && Boolean.FALSE.equals(option.getDefaultValue())));
+        assertTrue(registry.sink(DbType.DORIS, "doris").getOptions().stream()
+                .anyMatch(option -> "charset-encoding".equals(option.getKey())
+                        && "UTF-8".equals(option.getDefaultValue())));
+        assertTrue(registry.sink(DbType.DORIS, "doris").getCustomOptionPrefixes()
+                .contains("table.create.properties."));
+        assertTrue(registry.sink(DbType.MYSQL, "jdbc").getCustomOptionPrefixes()
+                .contains("jdbc.properties."));
+    }
+
+    @Test
+    void acceptsDeclaredSourceCustomProperties() {
+        ObjectNode definition = definition();
+        ((ObjectNode) definition.path("source"))
+                .put("debezium.snapshot.mode", "initial")
+                .put("jdbc.properties.requireSSL", "true");
+
+        assertDoesNotThrow(() -> registry.validateConnectorOptions(
+                definition, datasource(DbType.MYSQL), datasource(DbType.DORIS)));
+    }
+
+    @Test
+    void acceptsSingleBackendReplicationConfiguration() {
+        ObjectNode definition = definition();
+        ((ObjectNode) definition.path("sink")).put("table.create.properties.replication_num", 1);
+        assertDoesNotThrow(() -> registry.validateConnectorOptions(
+                definition, datasource(DbType.MYSQL), datasource(DbType.DORIS)));
+    }
+
+    @Test
+    void rejectsInvalidDorisReplicationConfiguration() {
+        ObjectNode definition = definition();
+        ((ObjectNode) definition.path("sink")).put("table.create.properties.replication_num", 0);
+        assertThrows(IllegalArgumentException.class, () -> registry.validateConnectorOptions(
+                definition, datasource(DbType.MYSQL), datasource(DbType.DORIS)));
+    }
+
+    @Test
+    void rejectsCustomPropertiesOwnedByAnotherConnector() {
+        ObjectNode definition = definition();
+        ((ObjectNode) definition.path("sink")).put("jdbc.properties.useSSL", "true");
+        assertThrows(IllegalArgumentException.class, () -> registry.validateConnectorOptions(
+                definition, datasource(DbType.MYSQL), datasource(DbType.DORIS)));
+    }
+
+    @Test
+    void rejectsCredentialsInsideCustomConnectorProperties() {
+        ObjectNode definition = mapper.createObjectNode();
+        definition.putObject("source").put("type", "mysql");
+        definition.putObject("sink").put("type", "jdbc")
+                .put("jdbc.properties.trustStorePassword", "do-not-store-here");
+
+        assertThrows(IllegalArgumentException.class, () -> registry.validateConnectorOptions(
+                definition, datasource(DbType.MYSQL), datasource(DbType.MYSQL)));
+    }
+
+    private ObjectNode definition() {
+        ObjectNode definition = mapper.createObjectNode();
+        definition.putObject("source").put("type", "mysql");
+        definition.putObject("sink").put("type", "doris");
+        return definition;
+    }
+
+    private DataSourceParameters datasource(DbType type) {
+        DataSourceParameters parameters = new DataSourceParameters();
+        parameters.setType(type);
+        return parameters;
+    }
+}

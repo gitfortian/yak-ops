@@ -126,7 +126,7 @@ function parsePostgresDatabaseRouteSource(value: unknown): string | undefined {
 
 function parsePostgresDatabaseSinkPattern(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const match = /^([A-Za-z0-9_$-]+)\\.\\$1__\\$2$/.exec(value);
+  const match = /^([A-Za-z0-9_$-]+)_\$1\.\$2$/.exec(value);
   return match?.[1];
 }
 
@@ -135,10 +135,6 @@ function sourceTablePathForConnector(value: string, connector: string): boolean 
   if (connector === "postgres") return parts.length === 3 && TABLE_PATH.test(value);
   if (connector === "mysql") return parts.length === 2 && TABLE_PATH.test(value);
   return (parts.length === 2 || parts.length === 3) && TABLE_PATH.test(value);
-}
-
-function defaultTargetTable(source: PipelineTable): string {
-  return source.schema ? source.schema + "__" + source.table : source.table;
 }
 
 function databaseTablePattern(database: string): string {
@@ -242,6 +238,7 @@ export function setPipelineSteps(
       throw new Error("JDBC Source V1 仅支持全量离线同步");
     }
     next.source.type = "jdbc";
+    delete next.source["tables.exclude"];
     delete next.source["scan.startup.mode"];
     next.pipeline["execution.runtime-mode"] = "BATCH";
     return withDefaultCheckpointConfig(next);
@@ -382,6 +379,9 @@ const DEFAULT_CHECKPOINT_CONFIG: Record<string, unknown> = {
   "execution.checkpointing.num-retained": 3,
   "execution.checkpointing.externalized-checkpoint-retention": "RETAIN_ON_CANCELLATION",
   "execution.checkpointing.storage": "filesystem",
+  "restart-strategy.type": "fixed-delay",
+  "restart-strategy.fixed-delay.attempts": 3,
+  "restart-strategy.fixed-delay.delay": "10s",
 };
 
 function withDefaultCheckpointConfig(definition: PipelineDefinition): PipelineDefinition {
@@ -393,7 +393,11 @@ function withDefaultCheckpointConfig(definition: PipelineDefinition): PipelineDe
   if (definition.pipeline["execution.runtime-mode"] !== "STREAMING") {
     const flinkConf = object(configured) ? { ...configured } : {};
     for (const key of Object.keys(flinkConf)) {
-      if (key.startsWith("execution.checkpointing.") || key === "state.checkpoints.dir") {
+      if (
+        key.startsWith("execution.checkpointing.") ||
+        key.startsWith("restart-strategy.") ||
+        key === "state.checkpoints.dir"
+      ) {
         delete flinkConf[key];
       }
     }
@@ -503,12 +507,13 @@ export function setPipelineDatabaseScope(
   sourceConnector: PipelineSourceConnector = "mysql",
 ): PipelineDefinition {
   const next = structuredClone(definition);
+  delete next.source["tables.exclude"];
   if (sourceConnector === "postgres") {
     next.source.tables = sourceDatabase + ".\\.*.\\.*";
     delete next.source["scan.incremental.snapshot.chunk.key-column"];
     next.route = [{
       "source-table": sourceDatabase + ".(.*).(.*)",
-      "sink-table": targetDatabase ? targetDatabase + ".$1__$2" : "",
+      "sink-table": targetDatabase ? targetDatabase + "_$1.$2" : "",
     }];
   } else {
     const sourcePattern = databaseTablePattern(sourceDatabase);
@@ -524,12 +529,52 @@ export function setPipelineDatabaseScope(
   return next;
 }
 
+export function databaseExcludedTablePaths(definition: PipelineDefinition): string[] {
+  const value = definition.source["tables.exclude"];
+  if (typeof value !== "string") return [];
+  return Array.from(new Set(value.split(",").map((item) => item.trim()).filter(Boolean)));
+}
+
+export function setPipelineDatabaseExcludedTables(
+  definition: PipelineDefinition,
+  tablePaths: string[],
+): PipelineDefinition {
+  const next = structuredClone(definition);
+  const sourcePatterns = next.source.tables.split(",").map((item) => item.trim()).filter(Boolean);
+  const sourceDatabase = sourcePatterns.length === 1
+    ? (next.source.type === "postgres"
+        ? parsePostgresDatabasePattern(sourcePatterns[0])
+        : next.source.type === "mysql"
+          ? parseDatabasePattern(sourcePatterns[0])
+          : undefined)
+    : undefined;
+  if (!sourceDatabase) {
+    throw new Error("排除表仅支持 MySQL / PostgreSQL 实时整库同步");
+  }
+
+  const paths = Array.from(new Set(tablePaths.map((item) => item.trim()).filter(Boolean)));
+  if (paths.some((path) =>
+    !sourceTablePathForConnector(path, String(next.source.type)) ||
+    path.split(".")[0] !== sourceDatabase
+  )) {
+    throw new Error("排除表必须属于当前来源数据库");
+  }
+
+  if (paths.length) {
+    next.source["tables.exclude"] = paths.join(",");
+  } else {
+    delete next.source["tables.exclude"];
+  }
+  return next;
+}
+
 export function setPipelineDatabaseTables(
   definition: PipelineDefinition,
   tables: PipelineTable[],
   targetDatabase = "",
 ): PipelineDefinition {
   const next = structuredClone(definition);
+  delete next.source["tables.exclude"];
   const existingRoutes = new Map(
     next.route.map((route) => [String(route["source-table"] || ""), route]),
   );
@@ -539,12 +584,13 @@ export function setPipelineDatabaseTables(
     const source = parseTablePath(path)!;
     const existing = existingRoutes.get(path);
     const targetTable = existing
-      ? parseTablePath(existing["sink-table"])?.table || defaultTargetTable(source)
-      : defaultTargetTable(source);
+      ? parseTablePath(existing["sink-table"])?.table || source.table
+      : source.table;
+    const targetDatabaseName = source.schema ? targetDatabase + "_" + source.schema : targetDatabase;
     return {
       "source-table": path,
-      "sink-table": targetDatabase && targetTable
-        ? targetDatabase + "." + targetTable
+      "sink-table": targetDatabaseName && targetTable
+        ? targetDatabaseName + "." + targetTable
         : "",
     };
   });
@@ -558,10 +604,13 @@ export function setPipelineDatasource(
   side: PipelineEndpoint,
   id: string,
   sinkConnector?: PipelineSinkConnector,
+  sourceConnector?: PipelineSourceConnector,
 ): PipelineDefinition {
   const next = structuredClone(definition);
   if (side === "source") {
     next.source["datasource-id"] = id;
+    delete next.source["tables.exclude"];
+    if (sourceConnector) next.source.type = sourceConnector;
     next.source.tables = "";
     delete next.source["scan.incremental.snapshot.chunk.key-column"];
     next.route = [];
@@ -583,6 +632,7 @@ export function setPipelineSourceTable(
   const next = structuredClone(definition);
   const path = tablePath(table);
   next.source.tables = path;
+  delete next.source["tables.exclude"];
   delete next.source["scan.incremental.snapshot.chunk.key-column"];
   next.route = [{ "source-table": path, "sink-table": "" }];
   delete next.transform;
@@ -604,13 +654,16 @@ export function addPipelineSourceTables(
   ]));
 
   next.source.tables = paths.join(",");
+  delete next.source["tables.exclude"];
   next.route = paths.map((path) => {
     const existing = existingRoutes.get(path);
     if (existing) return existing;
     const source = parseTablePath(path)!;
     return {
       "source-table": path,
-      "sink-table": targetDatabase ? targetDatabase + "." + defaultTargetTable(source) : "",
+      "sink-table": targetDatabase
+        ? (source.schema ? targetDatabase + "_" + source.schema : targetDatabase) + "." + source.table
+        : "",
     };
   });
   return next;
@@ -622,6 +675,7 @@ export function removePipelineSourceTable(
 ): PipelineDefinition {
   const next = structuredClone(definition);
   const path = tablePath(source);
+  delete next.source["tables.exclude"];
   next.route = next.route.filter((route) => route["source-table"] !== path);
   next.source.tables = next.route
     .map((route) => String(route["source-table"] || ""))
@@ -658,16 +712,20 @@ export function setPipelineSinkDatabase(
       };
     }
     if (parsePostgresDatabaseRouteSource(route["source-table"])) {
-      const next = { ...route, "sink-table": database ? database + ".$1__$2" : "" };
+      const next = {
+        ...route,
+        "sink-table": database ? database + "_$1.$2" : "",
+      } as PipelineDefinition["route"][number];
       delete next["replace-symbol"];
       return next;
     }
     const source = parseTablePath(route["source-table"]);
     const currentTarget = parseTablePath(route["sink-table"]);
-    const table = currentTarget?.table || (source ? defaultTargetTable(source) : "");
+    const table = currentTarget?.table || source?.table || "";
+    const targetDatabase = source?.schema ? database + "_" + source.schema : database;
     return {
       ...route,
-      "sink-table": database && table ? database + "." + table : "",
+      "sink-table": targetDatabase && table ? targetDatabase + "." + table : "",
     };
   });
   return next;
@@ -684,8 +742,9 @@ export function setPipelineTargetTableName(
   const route = next.route.find((item) => item["source-table"] === sourcePath);
   if (!route) throw new Error("来源表映射不存在");
   const targetTable = table.trim();
-  route["sink-table"] = database && targetTable
-    ? database + "." + targetTable
+  const targetDatabase = source.schema ? database + "_" + source.schema : database;
+  route["sink-table"] = targetDatabase && targetTable
+    ? targetDatabase + "." + targetTable
     : "";
   return next;
 }
@@ -815,12 +874,14 @@ export function validatePipelineDefinition(
   }
   const tables = source.tables.split(",").map((item) => item.trim()).filter(Boolean);
   const sourceSet = new Set(tables);
-  const databasePattern = tables.length === 1
-    ? parseDatabasePattern(tables[0]) || parsePostgresDatabasePattern(tables[0])
-    : undefined;
   const postgresDatabasePattern = Boolean(
-    tables.length === 1 && parsePostgresDatabasePattern(tables[0]),
+    postgresSource && tables.length === 1 && parsePostgresDatabasePattern(tables[0]),
   );
+  const databasePattern = tables.length === 1
+    ? (postgresSource
+        ? parsePostgresDatabasePattern(tables[0])
+        : parseDatabasePattern(tables[0]))
+    : undefined;
   if (explicitScope) {
     const scopeMatches = explicitScope === "DATABASE"
       ? (jdbcSource ? !databasePattern && tables.length > 0 : Boolean(databasePattern))
@@ -833,6 +894,26 @@ export function validatePipelineDefinition(
   }
   if (jdbcSource && databasePattern) {
     throw new Error("JDBC Source V1 需要明确选择来源表，暂不支持整库模式");
+  }
+  const excludedTablesValue = source["tables.exclude"];
+  if (excludedTablesValue !== undefined) {
+    if (jdbcSource || !databasePattern) {
+      throw new Error("排除表仅支持 MySQL / PostgreSQL 实时整库同步");
+    }
+    if (typeof excludedTablesValue !== "string" || !excludedTablesValue.trim()) {
+      throw new Error("排除表配置无效");
+    }
+    const excludedTables = excludedTablesValue.split(",").map((item) => item.trim());
+    if (
+      excludedTables.some((item) =>
+        !item ||
+        !sourceTablePathForConnector(item, String(source.type)) ||
+        item.split(".")[0] !== databasePattern
+      ) ||
+      new Set(excludedTables).size !== excludedTables.length
+    ) {
+      throw new Error("排除表必须是当前来源数据库中不重复的表");
+    }
   }
   if (databasePattern) {
     if (definition.route.length !== 1) {

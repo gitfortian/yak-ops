@@ -5,6 +5,7 @@ import { Alert, Button, Input } from "@yak-ops/yak-ui";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
 import {
+  listDataSourceCatalogColumns,
   listDataSourceColumns,
   pageDataSourceTables,
 } from "@/service/datasource";
@@ -43,6 +44,9 @@ export function FieldMappingSection({
 
   const sourceDataSourceId = definition.source["datasource-id"];
   const targetDataSourceId = definition.sink["datasource-id"];
+  const targetCatalogDatabase = source.schema
+    ? targetDatabase + "_" + source.schema
+    : targetDatabase;
   const targetTable = targetTableName(definition, source);
   const ready = Boolean(
     sourceDataSourceId &&
@@ -60,14 +64,21 @@ export function FieldMappingSection({
       currentWorkspace?.id,
       sourceDataSourceId,
       source.database,
+      source.schema,
       source.table,
     ],
-    queryFn: ({ signal }) =>
-      listDataSourceColumns(
-        sourceDataSourceId,
-        { database: source.database, table: source.table },
-        signal,
-      ),
+    queryFn: ({ signal }) => source.schema
+      ? listDataSourceCatalogColumns(sourceDataSourceId, {
+          database: source.database,
+          schema: source.schema,
+          objectName: source.table,
+          objectType: "TABLE",
+        }, signal)
+      : listDataSourceColumns(
+          sourceDataSourceId,
+          { database: source.database, table: source.table },
+          signal,
+        ),
     enabled: ready,
     retry: false,
   });
@@ -78,14 +89,14 @@ export function FieldMappingSection({
       currentUser?.id,
       currentWorkspace?.id,
       targetDataSourceId,
-      targetDatabase,
+      targetCatalogDatabase,
       targetTable,
     ],
     queryFn: ({ signal }) =>
       pageDataSourceTables(
         targetDataSourceId,
         {
-          database: targetDatabase,
+          database: targetCatalogDatabase,
           keyword: targetTable,
           offset: 0,
           limit: 100,
@@ -106,13 +117,13 @@ export function FieldMappingSection({
       currentUser?.id,
       currentWorkspace?.id,
       targetDataSourceId,
-      targetDatabase,
+      targetCatalogDatabase,
       targetTable,
     ],
     queryFn: ({ signal }) =>
       listDataSourceColumns(
         targetDataSourceId,
-        { database: targetDatabase, table: targetTable },
+        { database: targetCatalogDatabase, table: targetTable },
         signal,
       ),
     enabled: ready && targetTableQuery.isSuccess && targetExists,
@@ -208,6 +219,11 @@ export function FieldMappingSection({
         </div>
       ) : (
         <>
+          {source.schema ? (
+            <div className="mb-2 text-xs text-[var(--yak-components-muted-text)]">
+              目标位置：{targetCatalogDatabase}.{targetTable || "表名"}
+            </div>
+          ) : null}
           <ContentField label="目标同步主键">
             <Input
               size="small"

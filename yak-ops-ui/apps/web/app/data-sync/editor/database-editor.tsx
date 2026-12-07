@@ -4,10 +4,13 @@ import { Alert, Button } from "@yak-ops/yak-ui";
 
 import { listAllDataSourceTables } from "@/service/datasource";
 import {
+  databaseExcludedTablePaths,
   pipelineDatabaseRoute,
+  setPipelineDatabaseExcludedTables,
   setPipelineDatabaseScope,
   setPipelineDatabaseTables,
   setPipelineDatasource,
+  sourceConnectorForDataSourceType,
   sinkConnectorForDataSourceType,
   setPipelineSinkDatabase,
   sourceTables,
@@ -17,6 +20,8 @@ import { DataSourceSection } from "./data-source-section";
 import { TaskEditorFrame } from "./task-editor-frame";
 import { useTaskEditorController } from "./use-task-editor-controller";
 import type { TaskEditorProps } from "./editor-types";
+import { tablePathLabel } from "./table-catalog";
+import { DatabaseExcludeTablesDialog } from "./database-exclude-tables-dialog";
 
 const ANCHORS = [
   { id: "datasource", label: "数据源" },
@@ -28,6 +33,8 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
   const editor = useTaskEditorController(props, "DATABASE");
   const offline = editor.definition.source.type === "jdbc";
   const [replaceTableList, setReplaceTableList] = useState(!editor.task);
+  const [excludeDialogOpen, setExcludeDialogOpen] = useState(false);
+  const excludedTablePaths = databaseExcludedTablePaths(editor.definition);
   const tablesQuery = useQuery({
     queryKey: [
       "data-sync-offline-database-tables",
@@ -57,7 +64,8 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
       return;
     }
     const tables = tablesQuery.data.map((table) => ({
-      database: table.database || table.schema || editor.sourceDatasource!.database!,
+      database: table.database || editor.sourceDatasource!.database!,
+      schema: table.schema,
       table: table.name,
     }));
     const next = setPipelineDatabaseTables(
@@ -82,8 +90,14 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
   ]);
 
   const changeSource = (value: string) => {
-    let next = setPipelineDatasource(editor.definition, "source", value);
+    setExcludeDialogOpen(false);
     const source = editor.dataSources.find((item) => item.id === value);
+    const sourceConnector = editor.definition.source.type === "jdbc"
+      ? "jdbc"
+      : sourceConnectorForDataSourceType(source?.dbType);
+    let next = setPipelineDatasource(
+      editor.definition, "source", value, undefined, sourceConnector,
+    );
     if (offline) {
       setReplaceTableList(true);
     } else if (source?.database) {
@@ -91,6 +105,7 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
         next,
         source.database,
         editor.sinkDatasource?.database || "",
+        sourceConnectorForDataSourceType(source.dbType),
       );
     }
     editor.edit(next);
@@ -130,6 +145,7 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
   };
 
   return (
+    <>
     <TaskEditorFrame
       editor={editor}
       anchorItems={ANCHORS}
@@ -160,7 +176,7 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
                   当前数据库表清单
                 </div>
                 <div className="mt-1 text-xs text-[var(--yak-components-muted-text)]">
-                  {selectedTables.length} 张表 · 创建时获取并固定，新增表不会自动纳入本次任务
+                  {selectedTables.length} 张表
                 </div>
               </div>
               <Button
@@ -184,37 +200,53 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
               <div className="text-xs text-[var(--yak-components-muted-text)]">正在读取数据库中的表...</div>
             ) : null}
             {!selectedTables.length && !tablesQuery.isFetching && editor.sourceId && !tablesQuery.isError ? (
-              <div className="text-xs text-[var(--yak-components-muted-text)]">尚未获取表清单，或当前数据库没有可同步的表。</div>
+              <div className="text-xs text-[var(--yak-components-muted-text)]">暂无表</div>
             ) : null}
             {selectedTables.length ? (
               <div className="grid max-h-56 grid-cols-1 gap-x-6 gap-y-2 overflow-y-auto rounded-sm bg-[var(--yak-color-hover)] p-3 md:grid-cols-2">
                 {selectedTables.map((table) => (
                   <div key={table.database + "." + table.table} className="truncate text-xs text-[var(--yak-components-field-label)]">
-                    {table.database}.{table.table}
+                    {tablePathLabel(table)}
                   </div>
                 ))}
               </div>
             ) : null}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="rounded-sm border border-[var(--yak-components-panel-border)] bg-white px-4 py-4">
-              <div className="text-xs text-[var(--yak-components-muted-text)]">来源数据库</div>
-              <div className="mt-1 text-sm font-medium text-[var(--yak-components-field-label)]">
-                {editor.sourceDatasource?.database || "请选择来源数据源"}
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-sm border border-[var(--yak-components-panel-border)] bg-white px-4 py-3">
+                <div className="text-xs text-[var(--yak-components-muted-text)]">来源数据库</div>
+                <div className="mt-1 text-sm font-medium text-[var(--yak-components-field-label)]">
+                  {editor.sourceDatasource?.database || "-"}
+                </div>
               </div>
-              <div className="mt-2 text-xs text-[var(--yak-components-muted-text)]">
-                自动匹配数据库下的全部表，不需要逐表选择。
+              <div className="rounded-sm border border-[var(--yak-components-panel-border)] bg-white px-4 py-3">
+                <div className="text-xs text-[var(--yak-components-muted-text)]">表匹配</div>
+                <div className="mt-1 font-mono text-sm text-[var(--yak-components-field-label)]">
+                  {editor.sourceDatasource?.database
+                    ? editor.sourceDatasource.database + (
+                        editor.definition.source.type === "postgres" ? ".\\.*.\\.*" : ".\\.*"
+                      )
+                    : "-"}
+                </div>
               </div>
             </div>
-            <div className="rounded-sm border border-[var(--yak-components-panel-border)] bg-white px-4 py-4">
-              <div className="text-xs text-[var(--yak-components-muted-text)]">Flink CDC 表匹配</div>
-              <div className="mt-1 font-mono text-sm text-[var(--yak-components-field-label)]">
-                {editor.sourceDatasource?.database ? editor.sourceDatasource.database + ".\\.*" : "-"}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-[var(--yak-components-panel-border)] bg-white px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-xs text-[var(--yak-components-muted-text)]">排除表</div>
+                <div className="mt-1 text-sm text-[var(--yak-components-field-label)]">
+                  {excludedTablePaths.length ? `已排除 ${excludedTablePaths.length} 张表` : "未设置"}
+                </div>
               </div>
-              <div className="mt-2 text-xs text-[var(--yak-components-muted-text)]">
-                新增到来源库中的表也会由整库规则统一匹配。
-              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={!editor.sourceId || !editor.sourceDatasource?.database}
+                onClick={() => setExcludeDialogOpen(true)}
+              >
+                {excludedTablePaths.length ? "编辑排除表" : "选择排除表"}
+              </Button>
             </div>
           </div>
         )}
@@ -226,17 +258,28 @@ export function DatabaseTaskEditor(props: TaskEditorProps) {
             {offline ? "离线固定表映射" : "实时整库路由"}
           </div>
           <div className="mt-1 font-mono text-sm font-medium text-[var(--yak-components-field-label)]">
-            {offline
-              ? (editor.sourceDatasource?.database || "-") + ".* → " + (editor.sinkDatasource?.database || "-") + ".*"
-              : (editor.sourceDatasource?.database || "-") + ".* → " + (editor.sinkDatasource?.database || "-") + ".*"}
-          </div>
-          <div className="mt-2 text-xs text-[var(--yak-components-muted-text)]">
-            {offline
-              ? "已获取的表会逐张生成固定 Route，目标表默认保留来源表名。"
-              : "使用 Flink CDC replace-symbol 路由，目标表默认保留来源表名。"}
+            {editor.definition.source.type === "postgres" || selectedTables.some((table) => table.schema)
+              ? (editor.sourceDatasource?.database || "-") + ".<schema>.<table> → " +
+                (editor.sinkDatasource?.database || "-") + "_<schema>.<table>"
+              : (editor.sourceDatasource?.database || "-") + ".* → " +
+                (editor.sinkDatasource?.database || "-") + ".*"}
           </div>
         </div>
       </ContentSection>
     </TaskEditorFrame>
+    {excludeDialogOpen && !offline && editor.sourceId && editor.sourceDatasource?.database ? (
+      <DatabaseExcludeTablesDialog
+        key={editor.sourceId + ":" + editor.sourceDatasource.database}
+        dataSourceId={editor.sourceId}
+        database={editor.sourceDatasource.database}
+        excludedPaths={excludedTablePaths}
+        onCancel={() => setExcludeDialogOpen(false)}
+        onConfirm={(paths) => {
+          editor.edit(setPipelineDatabaseExcludedTables(editor.definition, paths));
+          setExcludeDialogOpen(false);
+        }}
+      />
+    ) : null}
+    </>
   );
 }

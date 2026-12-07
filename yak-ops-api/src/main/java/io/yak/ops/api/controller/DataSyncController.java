@@ -11,6 +11,7 @@ import io.yak.ops.api.service.DataSyncService;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.utils.Result;
 import io.yak.ops.api.vo.DataSyncCapabilitiesVO;
+import io.yak.ops.api.vo.DataSyncConnectorOptionsVO;
 import io.yak.ops.api.vo.DataSyncDefinitionVO;
 import io.yak.ops.api.vo.DataSyncExecutionReportVO;
 import io.yak.ops.api.vo.DataSyncExecutionStatsVO;
@@ -61,6 +62,17 @@ public class DataSyncController extends BaseController {
             @RequestAttribute(Constants.SESSION_USER) User user,
             @PathVariable long projectCode) {
         return Result.success(dataSyncService.getCapabilities(user, projectCode));
+    }
+
+    @GetMapping("/connectors/options")
+    public Result<DataSyncConnectorOptionsVO> connectorOptions(
+            @RequestAttribute(Constants.SESSION_USER) User user,
+            @PathVariable long projectCode,
+            @RequestParam String direction,
+            @RequestParam String dbType,
+            @RequestParam String connectorType) {
+        return Result.success(dataSyncService.getConnectorOptions(
+                user, projectCode, direction, dbType, connectorType));
     }
 
     @GetMapping("/overview/executions")
@@ -210,7 +222,9 @@ public class DataSyncController extends BaseController {
         if (request == null || request.getAction() == null) {
             throw new IllegalArgumentException("action is required");
         }
-        return Result.success(dataSyncService.performInstanceAction(user, projectCode, id, request.getAction()));
+        boolean savepoint = request.getSavepoint() == null || request.getSavepoint();
+        return Result.success(dataSyncService.performInstanceAction(
+                user, projectCode, id, request.getAction(), savepoint));
     }
 
     @GetMapping("/instances/{id}/report")

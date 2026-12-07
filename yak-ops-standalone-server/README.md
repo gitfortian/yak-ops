@@ -60,9 +60,26 @@ The distribution contains:
 - `bin/init-schema.sh`: database initialization and schema validation
 - `conf/application.yaml`, `conf/logback-spring.xml`, `conf/yak-ops_env.sh`
 - `sql/`: database initialization SQL
-- `libs/`: StandaloneServer and all runtime/transitive JAR dependencies
+- `libs/`: StandaloneServer and shared application runtime dependencies
+- `plugins/cdc/`: isolated CDC connector plugins
 - `web/`: built frontend served at the servlet context root
 - `deploy/systemd/yak-ops-standalone.service`: example systemd unit
+
+Connector plugins are packaged separately from the application classpath:
+
+```text
+plugins/cdc/
+├── mysql/       # MySQL CDC source and its shaded runtime
+├── postgresql/  # PostgreSQL CDC source and its shaded runtime
+├── jdbc/        # JDBC source and sink
+└── doris/       # Doris sink
+```
+
+Each plugin directory has its own child-first plugin class loader. Flink CDC SPI, Flink runtime and CDC common APIs are shared from the application class loader. During pipeline composition, the selected Source and Sink plugin JARs are attached to `pipeline.jars`; Flink then loads the submitted job with its own per-job user-code class loader. The job loader keeps connector implementation namespaces child-first while shared Flink/CDC API packages remain parent-first.
+
+All connector JARs selected by one job share that job's user-code class loader. If two connectors used by the same job bring incompatible versions of the same private library, that dependency must be shaded or relocated in the corresponding plugin artifact; separate plugin discovery class loaders alone cannot isolate conflicting classes inside one Flink job.
+
+Keep connector JARs under their plugin directories rather than copying them into `libs/`. Plugin class loaders are initialized lazily and retained for the lifetime of the StandaloneServer process, so restart the server after replacing a plugin JAR.
 
 ## Deploy on Ubuntu
 
@@ -118,6 +135,7 @@ Supported environment settings include:
 | `ALERT_PORT` | `50052` | Alert internal port |
 | `SPRING_JACKSON_TIME_ZONE` | `UTC` | JVM and Jackson timezone |
 | `LOG_BASE` | `logs` | Log directory, relative to distribution home or absolute |
+| `YAK_OPS_PLUGIN_DIR` | `plugins` | Connector plugin root directory, relative to distribution home or absolute |
 | `JAVA_OPTS` | `-Xms512m -Xmx2g` | JVM options |
 
 ### 4. Initialize or validate the database

@@ -5,6 +5,19 @@ import {
   readNativeDraft,
   writeNativeDraft,
 } from "../apps/web/service/data-sync/native-draft.ts";
+import {
+  createPipelineDefinition,
+  databaseExcludedTablePaths,
+  pipelineDatabaseRoute,
+  pipelineScope,
+  setPipelineDatabaseExcludedTables,
+  setPipelineDatabaseScope,
+  setPipelineSinkDatabase,
+  setPipelineSteps,
+  validatePipelineDefinition,
+  setPipelineSourceTable,
+  sourceConnectorForDataSourceType,
+} from "../apps/web/service/data-sync/native-pipeline.ts";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 
@@ -57,6 +70,33 @@ function createRealtimeDraft(targetType, sinkConnector) {
   };
 }
 
+test("uses a bounded fixed-delay restart policy for realtime pipelines", () => {
+  const definition = createPipelineDefinition(
+    ["SCHEMA", "FULL", "INCREMENTAL"],
+    "mysql",
+  );
+  const flinkConf = definition.pipeline["flink-conf"];
+
+  assert.equal(flinkConf["restart-strategy.type"], "fixed-delay");
+  assert.equal(flinkConf["restart-strategy.fixed-delay.attempts"], 3);
+  assert.equal(flinkConf["restart-strategy.fixed-delay.delay"], "10s");
+});
+
+test("does not keep streaming restart settings when switching to batch mode", () => {
+  const definition = createPipelineDefinition(
+    ["SCHEMA", "FULL", "INCREMENTAL"],
+    "mysql",
+  );
+  const batchDefinition = setPipelineSteps(
+    definition,
+    ["SCHEMA", "FULL"],
+    "mysql",
+  );
+
+  assert.equal(definition.pipeline["flink-conf"]["restart-strategy.type"], "fixed-delay");
+  assert.equal(batchDefinition.pipeline["flink-conf"], undefined);
+});
+
 test("round-trips a Doris sink draft without falling back to MySQL", () => {
   installSessionStorage();
   const draft = createRealtimeDraft("DORIS", "doris");
@@ -84,4 +124,100 @@ test("rejects a draft when the selected target type and Pipeline sink disagree",
   writeNativeDraft("draft", createRealtimeDraft("DORIS", "jdbc"));
 
   assert.equal(readNativeDraft("draft"), undefined);
+});
+
+
+test("builds a PostgreSQL database-wide route with schema-specific target databases", () => {
+  const definition = createPipelineDefinition(
+    ["SCHEMA", "FULL", "INCREMENTAL"],
+    "postgres",
+  );
+  const databaseDefinition = setPipelineDatabaseScope(
+    definition,
+    "src_db",
+    "dst_db",
+    "postgres",
+  );
+
+  assert.equal(databaseDefinition.source.tables, "src_db.\\.*.\\.*");
+  assert.equal(databaseDefinition.route[0]["source-table"], "src_db.(.*).(.*)");
+  assert.equal(databaseDefinition.route[0]["sink-table"], "dst_db_$1.$2");
+  assert.equal(pipelineScope(databaseDefinition), "DATABASE");
+  assert.deepEqual(pipelineDatabaseRoute(databaseDefinition), {
+    sourceDatabase: "src_db",
+    targetDatabase: "dst_db",
+    schemaAware: true,
+  });
+  assert.equal(sourceConnectorForDataSourceType("POSTGRE_SQL"), "postgres");
+});
+
+test("persists and validates excluded MySQL tables for database sync", () => {
+  const definition = createPipelineDefinition(["SCHEMA", "FULL", "INCREMENTAL"], "mysql");
+  const databaseDefinition = setPipelineDatabaseScope(
+    definition,
+    "src_db",
+    "dst_db",
+    "mysql",
+  );
+  const excluded = setPipelineDatabaseExcludedTables(databaseDefinition, [
+    "src_db.sys_log",
+    "src_db.temp_data",
+  ]);
+
+  assert.equal(excluded.source["tables.exclude"], "src_db.sys_log,src_db.temp_data");
+  assert.deepEqual(databaseExcludedTablePaths(excluded), [
+    "src_db.sys_log",
+    "src_db.temp_data",
+  ]);
+  validatePipelineDefinition(excluded, "DATABASE");
+
+  const cleared = setPipelineDatabaseExcludedTables(excluded, []);
+  assert.equal(cleared.source["tables.exclude"], undefined);
+});
+
+test("persists PostgreSQL exclusions with database, schema and table paths", () => {
+  const definition = createPipelineDefinition(["SCHEMA", "FULL", "INCREMENTAL"], "postgres");
+  const databaseDefinition = setPipelineDatabaseScope(
+    definition,
+    "src_db",
+    "dst_db",
+    "postgres",
+  );
+  const excluded = setPipelineDatabaseExcludedTables(databaseDefinition, [
+    "src_db.public.sys_log",
+  ]);
+
+  assert.equal(excluded.source["tables.exclude"], "src_db.public.sys_log");
+  validatePipelineDefinition(excluded, "DATABASE");
+});
+
+test("rejects excluded tables outside the selected source database", () => {
+  const definition = createPipelineDefinition(["SCHEMA", "FULL", "INCREMENTAL"], "mysql");
+  const databaseDefinition = setPipelineDatabaseScope(
+    definition,
+    "src_db",
+    "dst_db",
+    "mysql",
+  );
+
+  assert.throws(() =>
+    setPipelineDatabaseExcludedTables(databaseDefinition, ["other_db.sys_log"]),
+  );
+});
+
+test("routes an explicitly selected PostgreSQL table to its schema-specific target database", () => {
+  const definition = createPipelineDefinition(
+    ["SCHEMA", "FULL", "INCREMENTAL"],
+    "postgres",
+  );
+  const sourceDefinition = setPipelineSourceTable(definition, {
+    database: "src_db",
+    schema: "public",
+    table: "orders",
+  });
+  const mappedDefinition = setPipelineSinkDatabase(sourceDefinition, "dst_db");
+
+  assert.equal(mappedDefinition.source.tables, "src_db.public.orders");
+  assert.equal(mappedDefinition.route[0]["source-table"], "src_db.public.orders");
+  assert.equal(mappedDefinition.route[0]["sink-table"], "dst_db_public.orders");
 });

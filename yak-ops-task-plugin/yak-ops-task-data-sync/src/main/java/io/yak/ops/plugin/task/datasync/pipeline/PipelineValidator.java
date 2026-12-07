@@ -87,7 +87,7 @@ public final class PipelineValidator {
             }
             if (!source.path("scan.startup.mode").isMissingNode()) {
                 throw new IllegalArgumentException(
-                        "source.scan.startup.mode is only supported by MySQL CDC");
+                        "source.scan.startup.mode is only supported by CDC sources");
             }
             validatePositiveInteger(source, "scan.fetch-size");
             validatePositiveInteger(source, "scan.split-size");
@@ -113,6 +113,31 @@ public final class PipelineValidator {
                         ? isPostgresDatabasePattern(sourceTables.get(0))
                         : isDatabasePattern(sourceTables.get(0)));
         validateScope(scope, jdbcSource, databaseScope, sourceTables);
+
+        JsonNode excludedTablesNode = source.path("tables.exclude");
+        if (!excludedTablesNode.isMissingNode()) {
+            if (jdbcSource || !databaseScope) {
+                throw new IllegalArgumentException(
+                        "source.tables.exclude is only supported for MySQL / PostgreSQL database sync");
+            }
+            if (!excludedTablesNode.isTextual() || excludedTablesNode.asText().trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "source.tables.exclude: non-empty comma-separated table paths required");
+            }
+            List<String> excludedTables = Arrays.stream(excludedTablesNode.asText().split(",", -1))
+                    .map(String::trim)
+                    .collect(Collectors.toList());
+            String database = sourceDatabase(sourceTables.get(0));
+            if (excludedTables.stream().anyMatch(value ->
+                            value.isEmpty()
+                                    || !isSourceTablePath(value, sourceType)
+                                    || !database.equals(sourceDatabase(value)))
+                    || new LinkedHashSet<>(excludedTables).size() != excludedTables.size()) {
+                throw new IllegalArgumentException(
+                        "source.tables.exclude: tables must be unique and belong to the source database");
+            }
+        }
+
         if (jdbcSource && databaseScope) {
             throw new IllegalArgumentException(
                     "JDBC source V1 requires explicit tables and does not support database-wide patterns");
@@ -124,6 +149,13 @@ public final class PipelineValidator {
             throw new IllegalArgumentException(
                     "source.tables: expected unique database.table or database.schema.table values "
                             + "or one database-wide pattern");
+        }
+        if (postgresSource && sourceTables.stream()
+                .map(PipelineValidator::sourceDatabase)
+                .distinct()
+                .count() > 1) {
+            throw new IllegalArgumentException(
+                    "source.tables: PostgreSQL CDC tables must belong to the same database");
         }
 
         JsonNode routes = definition.path("route");
@@ -216,7 +248,7 @@ public final class PipelineValidator {
 
         JsonNode chunkKeyColumn =
                 source.path("scan.incremental.snapshot.chunk.key-column");
-        if (jdbcSource && !chunkKeyColumn.isMissingNode()) {
+        if (!mysqlSource && !chunkKeyColumn.isMissingNode()) {
             throw new IllegalArgumentException(
                     "source.scan.incremental.snapshot.chunk.key-column is only supported by MySQL CDC");
         }
@@ -344,6 +376,11 @@ public final class PipelineValidator {
         }
     }
 
+    private static String sourceDatabase(String tablePath) {
+        int separator = tablePath.indexOf('.');
+        return separator < 0 ? tablePath : tablePath.substring(0, separator);
+    }
+
     private static boolean isSourceTablePath(String value, String sourceType) {
         if ("postgres".equals(sourceType)) {
             return isThreePartTablePath(value);
@@ -381,7 +418,7 @@ public final class PipelineValidator {
         }
         String expectedSource = sourcePattern.substring(0, separator) + ".(.*).(.*)";
         return expectedSource.equals(routeSource)
-                && routeSink.matches("[A-Za-z0-9_$-]+\\.\\$1__\\$2")
+                && routeSink.matches("[A-Za-z0-9_$-]+_\\$1\\.\\$2")
                 && route.path("replace-symbol").isMissingNode();
     }
 

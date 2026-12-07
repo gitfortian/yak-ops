@@ -63,6 +63,7 @@ public final class JobRunner {
                 .forEach(flinkConfig::setString);
         // The embedded MiniCluster must keep its REST endpoint bound to the local host.
         flinkConfig.setString("rest.bind-address", "127.0.0.1");
+
         FlinkPipelineComposer composer =
                 FlinkPipelineComposer.ofMiniCluster(flinkConfig, Collections.emptyList());
         FlinkPipelineExecution execution = (FlinkPipelineExecution) composer.compose(pipeline);

@@ -72,7 +72,21 @@
             <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-datasource-all</artifactId>
             <version>${project.version}</version>
-            <scope>provided</scope>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- SSH datasource types required by API compilation -->
+        <dependency>
+            <groupId>io.yak.ops</groupId>
+            <artifactId>yak-ops-datasource-ssh</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- DataSync implementation types required by API compilation -->
+        <dependency>
+            <groupId>io.yak.ops</groupId>
+            <artifactId>yak-ops-task-data-sync</artifactId>
+            <version>${project.version}</version>
         </dependency>
 
         <dependency>
@@ -83,7 +97,7 @@
         <dependency>
             <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-task-all</artifactId>
-            <scope>provided</scope>
+            <scope>runtime</scope>
         </dependency>
 
         <dependency>
@@ -104,7 +118,7 @@
         <dependency>
             <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-storage-all</artifactId>
-            <scope>provided</scope>
+            <scope>runtime</scope>
         </dependency>
 
         <dependency>
@@ -242,6 +256,19 @@
                         <exclude>*.xml</exclude>
                     </excludes>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <executions><execution>
+                    <id>production-server-distribution</id><phase>package</phase>
+                    <goals><goal>single</goal></goals>
+                    <configuration>
+                        <skipAssembly>${production.distribution.skip}</skipAssembly>
+                        <finalName>distribution</finalName><appendAssemblyId>false</appendAssemblyId>
+                        <descriptors><descriptor>../yak-ops-dist/src/main/assembly/server.xml</descriptor></descriptors>
+                    </configuration>
+                </execution></executions>
             </plugin>
         </plugins>
     </build>
