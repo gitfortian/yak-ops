@@ -43,9 +43,9 @@ export function TableExecutionResults({
   record: DataSyncInstanceRecord;
   duration: string;
 }) {
-  const metricsReport = record.metricsReport;
-  const metricSnapshot = selectMetricsSnapshot(metricsReport);
   const realtime = record.syncType === "REALTIME";
+  const metricsReport = realtime ? record.metricsReport : undefined;
+  const metricSnapshot = realtime ? selectMetricsSnapshot(metricsReport) : undefined;
   const snapshot = record.definitionSnapshot;
   const mappings: DataSyncTableMapping[] = snapshot?.tableMappings?.length
     ? snapshot.tableMappings
@@ -54,7 +54,7 @@ export function TableExecutionResults({
       : [];
   const report = record.executionReport;
   const stale = useObservationStale(record.status, report?.observedAt);
-  const showStageColumns = !metricsReport;
+  const showStageColumns = realtime && !metricsReport;
   const hasIncremental = showStageColumns && report
     ? report.version === 1
       ? report.tables.some((table) => table.step === "INCREMENTAL")
@@ -97,7 +97,9 @@ export function TableExecutionResults({
       schema,
       full,
       incremental,
-      metrics: matchedMetrics ?? (mappings.length === 1 ? metricSnapshot : undefined),
+      metrics: realtime
+        ? matchedMetrics ?? (mappings.length === 1 ? metricSnapshot : undefined)
+        : undefined,
     };
   });
 
@@ -113,7 +115,7 @@ export function TableExecutionResults({
     });
   }
 
-  const showCdcMetrics = realtime || Boolean(metricsReport);
+  const showCdcMetrics = realtime && Boolean(metricsReport);
   const columns: TableColumns<TableExecutionRow> = [
     {
       key: "source",
@@ -190,7 +192,7 @@ export function TableExecutionResults({
       : []),
     {
       key: "readRecords",
-      title: metricsReport ? "总读取" : realtime ? "全量读取" : "读取条数",
+      title: realtime ? (metricsReport ? "总读取" : "全量读取") : "读取条数",
       width: 90,
       align: "right",
       render: (_value, row) =>
@@ -249,11 +251,11 @@ export function TableExecutionResults({
   columns.push(
     {
       key: "committedRecords",
-      title: metricsReport ? "已提交条数" : realtime ? "全量提交" : "已提交条数",
+      title: realtime ? "已提交条数" : "写入条数",
       width: 90,
       align: "right",
       render: (_value, row) => (
-        <span title="仅统计 JDBC Flush 成功后的记录；主键表可能等待 Checkpoint 或 Flush。">
+        <span title={realtime ? "统计目标端成功提交的记录数。" : "统计目标端成功 Flush 后的写入记录数。"}>
           {countText(
             row.metrics
               ? row.metrics.committedRecords
@@ -266,7 +268,10 @@ export function TableExecutionResults({
     },
   );
 
-  if (rows.some((row) => row.schema?.failureCode || row.full?.failureCode || row.incremental?.failureCode)) {
+  const hasFailure = rows.some(
+    (row) => row.schema?.failureCode || row.full?.failureCode || row.incremental?.failureCode,
+  );
+  if (hasFailure) {
     columns.push({
       key: "failure",
       title: "失败原因",
@@ -291,26 +296,28 @@ export function TableExecutionResults({
     });
   }
 
-  columns.push(
-    {
-      key: "startTime",
-      title: "开始时间",
-      width: 160,
-      render: () => record.startTime || "—",
-    },
-    {
-      key: "finishTime",
-      title: "完成时间",
-      width: 160,
-      render: () => record.finishTime || "—",
-    },
-    {
-      key: "duration",
-      title: "耗时",
-      width: 80,
-      render: () => duration,
-    },
-  );
+  if (realtime) {
+    columns.push(
+      {
+        key: "startTime",
+        title: "开始时间",
+        width: 160,
+        render: () => record.startTime || "—",
+      },
+      {
+        key: "finishTime",
+        title: "完成时间",
+        width: 160,
+        render: () => record.finishTime || "—",
+      },
+      {
+        key: "duration",
+        title: "耗时",
+        width: 80,
+        render: () => duration,
+      },
+    );
+  }
 
   return (
     <Table
@@ -320,7 +327,8 @@ export function TableExecutionResults({
       size="small"
       scroll={{
         x:
-          (showCdcMetrics ? 1600 : 1180) +
+          (showCdcMetrics ? 1600 : realtime ? 1180 : 560) +
+          (hasFailure ? 120 : 0) +
           (hasSchema ? 150 : 0) +
           (hasFull ? 150 : 0) +
           (hasIncremental ? 150 : 0),

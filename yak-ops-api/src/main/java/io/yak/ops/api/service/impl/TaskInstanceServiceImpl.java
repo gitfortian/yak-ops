@@ -7,9 +7,7 @@ import io.yak.ops.api.exceptions.ServiceException;
 import io.yak.ops.api.service.ProjectService;
 import io.yak.ops.api.service.TaskGroupQueueService;
 import io.yak.ops.api.service.TaskInstanceService;
-import io.yak.ops.api.service.DataSyncInstanceActionPolicy;
 import io.yak.ops.api.service.UsersService;
-import io.yak.ops.service.datasync.DataSyncExecutionReportService;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.utils.Result;
 import io.yak.ops.common.enums.ContextType;
@@ -31,6 +29,7 @@ import io.yak.ops.extract.worker.IStreamingTaskInstanceOperator;
 import io.yak.ops.extract.worker.transportor.TaskInstanceTriggerSavepointRequest;
 import io.yak.ops.extract.worker.transportor.TaskInstanceTriggerSavepointResponse;
 import io.yak.ops.plugin.task.api.enums.TaskExecutionStatus;
+import io.yak.ops.service.datasync.DataSyncExecutionReportService;
 import io.yak.ops.service.process.ProcessService;
 import io.yak.ops.task.executor.operations.TaskExecutorKillRequest;
 import io.yak.ops.task.executor.operations.TaskExecutorKillResponse;
@@ -299,7 +298,7 @@ public class TaskInstanceServiceImpl extends BaseServiceImpl implements TaskInst
                 || !"DATA_SYNC".equals(taskInstance.getTaskType())) {
             throw new ServiceException("Graceful savepoint stop is only supported for DATA_SYNC streaming tasks");
         }
-        if (!DataSyncInstanceActionPolicy.isActive(taskInstance.getState())) {
+        if (taskInstance.getState() == null || !taskInstance.getState().shouldFailover()) {
             throw new ServiceException("Only an active streaming task can be stopped");
         }
         String host = taskInstance.getHost();
@@ -329,7 +328,7 @@ public class TaskInstanceServiceImpl extends BaseServiceImpl implements TaskInst
                 || !DATA_SYNC_TASK_TYPE.equals(taskInstance.getTaskType())) {
             throw new ServiceException("Direct cancellation is only supported for DATA_SYNC streaming tasks");
         }
-        if (!DataSyncInstanceActionPolicy.isActive(taskInstance.getState())) {
+        if (taskInstance.getState() == null || !taskInstance.getState().shouldFailover()) {
             throw new ServiceException("Only an active streaming task can be stopped");
         }
 

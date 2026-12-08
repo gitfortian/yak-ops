@@ -167,7 +167,7 @@ export interface DataSyncUnreadableTaskRecord {
 
 export type DataSyncTaskListRecord = DataSyncTaskRecord | DataSyncUnreadableTaskRecord;
 
-/** Flink CDC Pipeline YAML represented as a JSON mapping for the task API. */
+/** Shared persisted Data Sync definition. Mode-specific types keep JDBC and CDC settings distinct. */
 export type DataSyncSchemaChangeBehavior =
   | "ignore"
   | "lenient"
@@ -207,6 +207,28 @@ export interface DataSyncPipelineDefinition {
   };
   transform?: Array<Record<string, unknown>>;
 }
+
+export type DataSyncOfflinePipelineDefinition =
+  Omit<DataSyncPipelineDefinition, "source" | "sink" | "pipeline"> & {
+    source: Omit<DataSyncPipelineDefinition["source"], "type"> & { type: "jdbc" };
+    sink: Omit<DataSyncPipelineDefinition["sink"], "exclude.schema.changes"> & {
+      "exclude.schema.changes"?: never;
+    };
+    pipeline: Omit<
+      DataSyncPipelineDefinition["pipeline"],
+      "execution.runtime-mode" | "schema.change.behavior"
+    > & {
+      "execution.runtime-mode": "BATCH";
+      "schema.change.behavior"?: never;
+    };
+  };
+
+export type DataSyncRealtimePipelineDefinition =
+  Omit<DataSyncPipelineDefinition, "source"> & {
+    source: Omit<DataSyncPipelineDefinition["source"], "type"> & {
+      type: "mysql" | "postgres";
+    };
+  };
 
 export interface DataSyncParameters {
   scope?: DataSyncScope;

@@ -1,6 +1,12 @@
 import { useId, type ReactNode } from "react";
 import {
+  CheckCircle2,
+  CircleAlert,
+  CircleMinus,
+  Clock3,
+  LoaderCircle,
   MoreHorizontal,
+  PauseCircle,
   Play,
 } from "lucide-react";
 import {
@@ -13,7 +19,7 @@ import { toast } from "@yak-ops/yak-ui";
 import { useDataDevelopmentWorkbench } from "../../workbench-context";
 import { TaskTypeBadgeIcon } from "../components/task-type-badge-icon";
 import { useWorkflowStore } from "../store/workflow-store";
-import type { WorkflowNodeData } from "../types";
+import type { WorkflowNodeData, WorkflowNodeExecutionTone } from "../types";
 
 // CONDITIONS is the visual baseline for all right-side branch connectors.
 const BRANCH_HANDLE_RIGHT_OFFSET = -21;
@@ -129,6 +135,31 @@ function ActionButton({
   );
 }
 
+function ExecutionStatusIcon({ tone }: { tone: WorkflowNodeExecutionTone }) {
+  const className = "shrink-0";
+  if (tone === "success") return <CheckCircle2 size={13} className={className + " text-[#26A269]"} />;
+  if (tone === "danger") return <CircleAlert size={13} className={className + " text-[#D14343]"} />;
+  if (tone === "warning") return <PauseCircle size={13} className={className + " text-[#D97706]"} />;
+  if (tone === "running") return <LoaderCircle size={13} className={className + " animate-spin text-[#315efb]"} />;
+  return <CircleMinus size={13} className={className + " text-[#98A2B3]"} />;
+}
+
+function executionDurationLabel(
+  execution: NonNullable<WorkflowNodeData["execution"]>,
+): string {
+  const duration = execution.duration?.trim();
+  if (duration) return duration;
+  return [
+    "SUBMITTED_SUCCESS",
+    "RUNNING_EXECUTION",
+    "DISPATCH",
+    "DELAY_EXECUTION",
+    "WAITING_THREAD",
+  ].includes(execution.state)
+    ? "执行中"
+    : "—";
+}
+
 export function WorkflowTaskNode({
   id,
   data,
@@ -174,9 +205,21 @@ export function WorkflowTaskNode({
     : selected
       ? "opacity-100"
       : "opacity-0 group-hover:opacity-100";
+  const executionBorderClass = data.executionMode
+    ? data.execution?.tone === "success"
+      ? "border-[#26A269]"
+      : data.execution?.tone === "danger"
+        ? "border-[#D14343]"
+        : data.execution?.tone === "warning"
+          ? "border-[#D97706]"
+          : data.execution?.tone === "running"
+            ? "border-[#315efb]"
+            : "border-[#D0D5DD]"
+    : "border-transparent";
 
   return (
-    <div className="group relative">
+    <div className={["group relative", data.executionMode ? "cursor-pointer" : ""].join(" ")}>
+      {!data.executionMode ? (
       <div
         className={[
           "absolute -top-8 right-0 z-20 flex h-8 origin-bottom-right pb-1 opacity-0 transition-[opacity,visibility] duration-150",
@@ -214,6 +257,7 @@ export function WorkflowTaskNode({
           </button>
         </div>
       </div>
+      ) : null}
 
       <Handle
         id="target"
@@ -238,20 +282,23 @@ export function WorkflowTaskNode({
       <div
         onDoubleClick={(event) => {
           event.stopPropagation();
-          openCurrentTask();
+          if (!data.executionMode) openCurrentTask();
         }}
         className={[
           "relative flex rounded-2xl border transition-[border-color,box-shadow] duration-200",
-          data.focused
-            ? "border-[var(--yak-color-primary)] shadow-[0_4px_12px_rgba(49,94,251,0.14)]"
-            : selected
-              ? "border-[var(--yak-color-primary)]"
-              : "border-transparent",
+          data.executionMode
+            ? "border-2 " + executionBorderClass
+            : data.focused
+              ? "border-[var(--yak-color-primary)] shadow-[0_4px_12px_rgba(49,94,251,0.14)]"
+              : selected
+                ? "border-[var(--yak-color-primary)]"
+                : "border-transparent",
         ].join(" ")}
       >
         <div
           className={[
             "relative w-60 rounded-[15px] border border-transparent bg-white pb-1",
+            data.executionMode ? "cursor-pointer" : "",
             "shadow-[0_1px_2px_rgba(16,24,40,0.05)]",
             "transition-[box-shadow,border-color] duration-150",
             "hover:shadow-[0_8px_24px_rgba(16,24,40,0.12)]",
@@ -262,10 +309,16 @@ export function WorkflowTaskNode({
               taskType={data.taskType || "TASK"}
               size={24}
             />
-            <div className="ml-2 min-w-0 grow">
-              <div className="truncate text-[13px] font-semibold uppercase text-[var(--yak-components-panel-text)]">
+            <div className="ml-2 flex min-w-0 grow items-center gap-2">
+              <div className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--yak-components-panel-text)]">
                 {data.name}
               </div>
+              {data.executionMode && data.execution ? (
+                <div className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#667085]">
+                  <ExecutionStatusIcon tone={data.execution.tone} />
+                  <span>{data.execution.label}</span>
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -340,6 +393,15 @@ export function WorkflowTaskNode({
               </div>
             )}
           </div>
+          {data.executionMode && data.execution ? (
+            <div className="flex items-center justify-between border-t border-[#f0f1f3] px-3 py-1.5 text-[11px] text-[#8b93a1]">
+              <span className="inline-flex items-center gap-1">
+                <Clock3 size={12} />
+                {executionDurationLabel(data.execution)}
+              </span>
+              {data.execution.retryTimes ? <span>重试 {data.execution.retryTimes} 次</span> : null}
+            </div>
+          ) : null}
         </div>
       </div>
 

@@ -3,11 +3,10 @@ package org.apache.flink.cdc.connectors.jdbc.internal;
 import org.apache.flink.cdc.common.event.TableId;
 import org.apache.flink.cdc.common.schema.Schema;
 import org.apache.flink.cdc.connectors.jdbc.internal.converter.JdbcRowConverter;
+import org.apache.flink.cdc.connectors.jdbc.internal.data.JdbcRowData;
 import org.apache.flink.cdc.connectors.jdbc.internal.dialect.JdbcDialect;
 import org.apache.flink.cdc.connectors.jdbc.internal.executor.BatchedStatementExecutor;
-import org.apache.flink.cdc.connectors.jdbc.internal.data.JdbcRowData;
 import org.apache.flink.cdc.connectors.jdbc.internal.output.RichJdbcOutputFormat;
-import org.apache.flink.cdc.connectors.jdbc.internal.data.RichJdbcRowData;
 import org.apache.flink.connector.jdbc.JdbcExecutionOptions;
 import org.apache.flink.connector.jdbc.datasource.connections.JdbcConnectionProvider;
 import org.apache.flink.connector.jdbc.internal.JdbcOutputSerializer;
@@ -99,12 +98,7 @@ public class JdbcOutputFormatBuilder {
         List<String> primaryKeys = schema.primaryKeys();
         if (primaryKeys.isEmpty()) {
             return row ->
-                    new RichJdbcRowData.Builder()
-                            .setRowKind(PK_ROW)
-                            .setTableId(row.getTableId())
-                            .setSchema(row.getSchema())
-                            .setRows(row.getRows())
-                            .build();
+                    new JdbcRowData(PK_ROW, row.getTableId(), row.getSchema(), row.getRows());
         }
 
         Schema pkOnlySchema =
@@ -126,12 +120,7 @@ public class JdbcOutputFormatBuilder {
             for (int i = 0; i < keyIndexes.length; i++) {
                 keyValues[i] = values[keyIndexes[i]];
             }
-            return new RichJdbcRowData.Builder()
-                    .setRowKind(PK_ROW)
-                    .setTableId(tableId)
-                    .setSchema(pkOnlySchema)
-                    .setRows(keyValues)
-                    .build();
+            return new JdbcRowData(PK_ROW, tableId, pkOnlySchema, keyValues);
         };
     }
 }

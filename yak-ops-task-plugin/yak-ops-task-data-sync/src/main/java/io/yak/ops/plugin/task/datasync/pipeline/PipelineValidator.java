@@ -1,9 +1,7 @@
 package io.yak.ops.plugin.task.datasync.pipeline;
 
-import io.yak.ops.common.utils.JSONUtils;
-
-import org.apache.flink.cdc.cli.parser.YamlPipelineDefinitionParser;
-import org.apache.flink.cdc.common.configuration.Configuration;
+import io.yak.ops.plugin.task.datasync.pipeline.common.FlinkPipelineParser;
+import io.yak.ops.plugin.task.datasync.pipeline.common.SourceType;
 
 import java.util.Arrays;
 import java.util.Iterator;
@@ -17,11 +15,13 @@ import java.util.stream.Collectors;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * Validates the currently enabled Yak Ops execution profile. Flink CDC owns
+ * Validates the supported Data Sync source profiles. Flink CDC owns
  * the YAML grammar, while these rules describe which connectors and settings
  * can safely be executed by the installed runtime.
  */
 public final class PipelineValidator {
+
+    private final FlinkPipelineParser flinkPipelineParser = new FlinkPipelineParser();
 
     private static final Set<String> SCHEMA_CHANGE_BEHAVIORS =
             Set.of("ignore", "lenient", "try_evolve", "evolve", "exception");
@@ -40,6 +40,19 @@ public final class PipelineValidator {
     private static final Set<String> SUPPORTED_TRANSFORM_KEYS =
             Set.of("source-table", "projection", "filter", "primary-keys");
 
+    public void validate(JsonNode definition) {
+        validate(definition, null);
+    }
+
+    public void validate(JsonNode definition, String scope) {
+        if (definition == null || !definition.isObject()) {
+            throw new IllegalArgumentException("definition: object required");
+        }
+        String sourceType = definition.path("source").path("type").asText();
+        SourceType profile = SourceType.fromConnectorType(sourceType);
+        validateDefinition(definition, scope, profile);
+    }
+
     public static int datasourceId(JsonNode endpoint) {
         JsonNode value = endpoint.path("datasource-id");
         if (!value.isTextual() || !value.asText().matches("[1-9][0-9]*")) {
@@ -52,11 +65,7 @@ public final class PipelineValidator {
         }
     }
 
-    public void validate(JsonNode definition) {
-        validate(definition, null);
-    }
-
-    public void validate(JsonNode definition, String scope) {
+    private void validateDefinition(JsonNode definition, String scope, SourceType profile) {
         object(definition, "definition");
         rejectCredentials(definition);
         JsonNode source = definition.path("source");
@@ -69,12 +78,12 @@ public final class PipelineValidator {
         datasourceId(source);
         datasourceId(sink);
         String sourceType = text(source, "type").toLowerCase(Locale.ROOT);
-        boolean jdbcSource = "jdbc".equals(sourceType);
-        boolean postgresSource = "postgres".equals(sourceType);
-        boolean mysqlSource = "mysql".equals(sourceType);
-        if (!jdbcSource && !mysqlSource && !postgresSource) {
+        if (!profile.connectorType().equals(sourceType)) {
             throw new IllegalArgumentException("source.type: unsupported value");
         }
+        boolean jdbcSource = profile.isJdbc();
+        boolean postgresSource = profile == SourceType.POSTGRES_CDC;
+        boolean mysqlSource = profile == SourceType.MYSQL_CDC;
         String sinkType = text(sink, "type").toLowerCase(Locale.ROOT);
         if (!Set.of("jdbc", "doris").contains(sinkType)) {
             throw new IllegalArgumentException("sink.type: unsupported value");
@@ -90,7 +99,9 @@ public final class PipelineValidator {
                         "source.scan.startup.mode is only supported by CDC sources");
             }
             validatePositiveInteger(source, "scan.fetch-size");
+            validatePositiveInteger(source, "scan.batch-size");
             validatePositiveInteger(source, "scan.split-size");
+            validateNonNegativeInteger(source, "scan.query-timeout");
         } else {
             String startupMode = text(source, "scan.startup.mode").toLowerCase(Locale.ROOT);
             if (!Set.of("initial", "snapshot", "latest-offset").contains(startupMode)) {
@@ -294,35 +305,26 @@ public final class PipelineValidator {
                 throw new IllegalArgumentException("pipeline.parallelism must be an integer", e);
             }
         }
-        String evolution = pipeline.path("schema.change.behavior").asText("lenient")
-                .toLowerCase(Locale.ROOT);
-        if (!SCHEMA_CHANGE_BEHAVIORS.contains(evolution)) {
-            throw new IllegalArgumentException("pipeline.schema.change.behavior: unsupported setting");
-        }
-        JsonNode excludes = sink.path("exclude.schema.changes");
-        if (!excludes.isMissingNode()) {
-            if (!excludes.isArray()) {
-                throw new IllegalArgumentException("sink.exclude.schema.changes: array required");
+        if (profile.isRealtime()) {
+            String evolution = pipeline.path("schema.change.behavior").asText("lenient")
+                    .toLowerCase(Locale.ROOT);
+            if (!SCHEMA_CHANGE_BEHAVIORS.contains(evolution)) {
+                throw new IllegalArgumentException("pipeline.schema.change.behavior: unsupported setting");
             }
-            for (JsonNode event : excludes) {
-                if (!event.isTextual() || !SCHEMA_CHANGE_EVENTS.contains(event.asText())) {
-                    throw new IllegalArgumentException(
-                            "sink.exclude.schema.changes: unsupported schema change type");
+            JsonNode excludes = sink.path("exclude.schema.changes");
+            if (!excludes.isMissingNode()) {
+                if (!excludes.isArray()) {
+                    throw new IllegalArgumentException("sink.exclude.schema.changes: array required");
+                }
+                for (JsonNode event : excludes) {
+                    if (!event.isTextual() || !SCHEMA_CHANGE_EVENTS.contains(event.asText())) {
+                        throw new IllegalArgumentException(
+                                "sink.exclude.schema.changes: unsupported schema change type");
+                    }
                 }
             }
         }
-        try {
-            // The Flink parser removes some schema-change fields while parsing, so validate a copy.
-            JsonNode flinkDefinition = definition.deepCopy();
-            new YamlPipelineDefinitionParser().parse(
-                    JSONUtils.toJsonString(flinkDefinition), new Configuration());
-        } catch (Exception e) {
-            String reason = e.getMessage();
-            if (reason == null || reason.trim().isEmpty()) {
-                throw new IllegalArgumentException("Invalid Flink CDC Pipeline YAML", e);
-            }
-            throw new IllegalArgumentException("Invalid Flink CDC Pipeline YAML: " + reason, e);
-        }
+        flinkPipelineParser.validate(definition);
     }
 
     private static void validateScope(
@@ -366,13 +368,33 @@ public final class PipelineValidator {
                 throw new IllegalArgumentException("source." + key + " must be an integer");
             }
             int parsed = value.isNumber() ? value.asInt() : Integer.parseInt(value.asText());
-            int maximum = "scan.fetch-size".equals(key) ? 100000 : 10000000;
+            int maximum = "scan.split-size".equals(key) ? 10000000 : 100000;
             if (parsed < 1 || parsed > maximum) {
                 throw new IllegalArgumentException(
                         "source." + key + " must be between 1 and " + maximum);
             }
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("source." + key + " must be a positive integer", e);
+        }
+    }
+
+    private static void validateNonNegativeInteger(JsonNode object, String key) {
+        JsonNode value = object.path(key);
+        if (value.isMissingNode()) {
+            return;
+        }
+        try {
+            if (value.isNumber() && !value.isIntegralNumber()) {
+                throw new IllegalArgumentException("source." + key + " must be an integer");
+            }
+            int parsed = value.isNumber() ? value.asInt() : Integer.parseInt(value.asText());
+            if (parsed < 0 || parsed > 86400) {
+                throw new IllegalArgumentException(
+                        "source." + key + " must be between 0 and 86400");
+            }
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    "source." + key + " must be a non-negative integer", e);
         }
     }
 
@@ -442,12 +464,6 @@ public final class PipelineValidator {
             throw new IllegalArgumentException(key + ": non-empty string required");
         }
         return value.asText();
-    }
-
-    private static void require(JsonNode object, String key, String expected, String label) {
-        if (!expected.equalsIgnoreCase(text(object, key))) {
-            throw new IllegalArgumentException(label + ": unsupported value");
-        }
     }
 
     private static void object(JsonNode value, String label) {

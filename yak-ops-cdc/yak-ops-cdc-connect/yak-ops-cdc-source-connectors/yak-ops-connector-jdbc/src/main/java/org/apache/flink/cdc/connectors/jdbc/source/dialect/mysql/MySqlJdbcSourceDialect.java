@@ -1,6 +1,5 @@
 package org.apache.flink.cdc.connectors.jdbc.source.dialect.mysql;
 
-import org.apache.flink.cdc.common.event.TableId;
 import org.apache.flink.cdc.common.types.DataType;
 import org.apache.flink.cdc.common.types.DataTypes;
 import org.apache.flink.cdc.connectors.jdbc.source.dialect.AbstractJdbcSourceDialect;
@@ -15,32 +14,6 @@ public final class MySqlJdbcSourceDialect extends AbstractJdbcSourceDialect {
 
     public MySqlJdbcSourceDialect() {
         super("mysql", "`", true, true);
-    }
-
-    @Override
-    public String catalogForLookup(String namespace, String schemaName) {
-        return schemaName == null || schemaName.isEmpty() ? namespace : schemaName;
-    }
-
-    @Override
-    public String schemaForLookup(String namespace, String schemaName) {
-        return null;
-    }
-
-    @Override
-    public TableId toTableId(String catalog, String schema, String table) {
-        String database = catalog == null || catalog.isEmpty() ? schema : catalog;
-        return database == null || database.isEmpty()
-                ? TableId.tableId(table)
-                : TableId.tableId(database, table);
-    }
-
-    @Override
-    public String qualifiedTable(TableId tableId, String currentCatalog, String currentSchema) {
-        String database =
-                firstNonBlank(tableId.getNamespace(), tableId.getSchemaName(), currentCatalog);
-        String table = quoteIdentifier(tableId.getTableName());
-        return database == null ? table : quoteIdentifier(database) + "." + table;
     }
 
     @Override

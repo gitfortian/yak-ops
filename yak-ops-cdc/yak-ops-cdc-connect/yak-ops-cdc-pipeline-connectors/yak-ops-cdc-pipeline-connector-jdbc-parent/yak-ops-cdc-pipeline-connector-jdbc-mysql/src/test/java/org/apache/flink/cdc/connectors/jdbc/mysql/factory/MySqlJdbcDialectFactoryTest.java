@@ -4,7 +4,7 @@ import org.apache.flink.cdc.common.event.TableId;
 import org.apache.flink.cdc.common.schema.Schema;
 import org.apache.flink.cdc.common.types.DataTypes;
 import org.apache.flink.cdc.connectors.jdbc.config.JdbcSinkConfig;
-import org.apache.flink.cdc.connectors.jdbc.internal.data.RichJdbcRowData;
+import org.apache.flink.cdc.connectors.jdbc.internal.data.JdbcRowData;
 import org.apache.flink.cdc.connectors.jdbc.internal.data.RowKind;
 import org.apache.flink.cdc.connectors.jdbc.internal.dialect.JdbcDialect;
 import org.apache.flink.cdc.connectors.jdbc.internal.dialect.JdbcDialectFactory;
@@ -35,7 +35,7 @@ class MySqlJdbcDialectFactoryTest {
         }
         assertNotNull(factory, "MySQL dialect SPI is not registered");
         JdbcSinkConfig config =
-                new JdbcSinkConfig.Builder<>()
+                new JdbcSinkConfig.Builder()
                         .connUrl("jdbc:mysql://localhost:3306")
                         .username("root")
                         .password("password")
@@ -49,7 +49,7 @@ class MySqlJdbcDialectFactoryTest {
     void mysqlDialectBindsTimestampLtzNullAsJdbcTimestamp() throws Exception {
         JdbcDialect dialect = new MySqlJdbcDialectFactory()
                 .createDialect(
-                        new JdbcSinkConfig.Builder<>()
+                        new JdbcSinkConfig.Builder()
                                 .connUrl("jdbc:mysql://localhost:3306")
                                 .build());
         assertTrue(dialect.createRowConverter() instanceof MySqlRowConverter);
@@ -57,13 +57,9 @@ class MySqlJdbcDialectFactoryTest {
                 Schema.newBuilder()
                         .physicalColumn("recorded_at", DataTypes.TIMESTAMP_LTZ(3))
                         .build();
-        RichJdbcRowData row =
-                new RichJdbcRowData.Builder()
-                        .setTableId(TableId.tableId("db", "events"))
-                        .setSchema(schema)
-                        .setRowKind(RowKind.INSERT)
-                        .setRows(new Object[] {null})
-                        .build();
+        JdbcRowData row =
+                new JdbcRowData(
+                        RowKind.INSERT, TableId.tableId("db", "events"), schema, new Object[] {null});
 
         int[] type = {-1};
         PreparedStatement statement = (PreparedStatement) Proxy.newProxyInstance(

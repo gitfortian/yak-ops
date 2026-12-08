@@ -24,11 +24,13 @@ import org.apache.flink.connector.base.source.reader.splitreader.SplitsChange;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.sql.Blob;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Timestamp;
 import java.sql.Date;
 import java.sql.Time;
@@ -43,11 +45,14 @@ import java.util.Queue;
 /** Executes one JDBC split at a time and returns bounded batches to Flink's split fetcher. */
 public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSourceSplit> {
 
+    private static final int CONNECTION_CHECK_TIMEOUT_SECONDS = 5;
+
     private final JdbcSourceConfig config;
     private final Queue<JdbcSourceSplit> pendingSplits = new ArrayDeque<>();
 
     private JdbcSourceSplit currentSplit;
     private volatile Connection connection;
+    private JdbcSourceDialect dialect;
     private volatile PreparedStatement statement;
     private ResultSet resultSet;
     private boolean cursorTransaction;
@@ -66,16 +71,20 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
             return JdbcRecords.empty();
         }
 
+        String activeSplitId = "unknown";
         try {
             if (currentSplit == null) {
                 currentSplit = pendingSplits.poll();
                 if (currentSplit == null) {
                     return JdbcRecords.empty();
                 }
+            }
+            activeSplitId = currentSplit.splitId();
+            if (resultSet == null) {
                 openSplit(currentSplit);
             }
 
-            List<JdbcRecord> records = new ArrayList<>(config.getFetchSize() + 1);
+            List<JdbcRecord> records = new ArrayList<>(config.getBatchSize() + 1);
             if (!schemaEmitted) {
                 records.add(new JdbcRecord(
                         new CreateTableEvent(currentSplit.getTableId(), currentSplit.getSchema()),
@@ -84,7 +93,8 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                 schemaEmitted = true;
             }
 
-            while (records.size() < config.getFetchSize() + 1 && resultSet.next()) {
+            int batchRecords = 0;
+            while (batchRecords < config.getBatchSize() && resultSet.next()) {
                 GenericRecordData row = convert(resultSet, currentSplit.getSchema());
                 BigDecimal lastReadValue =
                         keyIndex < 0 ? null : resultSet.getBigDecimal(keyIndex);
@@ -93,18 +103,17 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                                 DataChangeEvent.insertEvent(currentSplit.getTableId(), row),
                                 lastReadValue,
                                 currentSplit.getTableId()));
+                batchRecords++;
             }
 
             if (!records.isEmpty()) {
                 return JdbcRecords.forRecords(currentSplit.splitId(), records);
             }
 
-            String finishedSplitId = currentSplit.splitId();
             closeCurrentSplit(true);
-            return JdbcRecords.finished(finishedSplitId);
+            return JdbcRecords.finished(activeSplitId);
         } catch (Exception e) {
-            String failedSplitId =
-                    currentSplit == null ? "unknown" : currentSplit.splitId();
+            String failedSplitId = activeSplitId;
             try {
                 closeCurrentSplit(false);
             } catch (SQLException closeFailure) {
@@ -118,8 +127,13 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
     }
 
     private void openSplit(JdbcSourceSplit split) throws SQLException {
-        connection = JdbcSourceConnectionFactory.openConnection(config);
-        JdbcSourceDialect dialect = JdbcSourceDialectResolver.resolve(connection.getMetaData());
+        if (connection == null || !isConnectionValid(connection)) {
+            closeConnection();
+            connection = JdbcSourceConnectionFactory.openConnection(config);
+            dialect =
+                    JdbcSourceDialectResolver.resolveFactory(connection.getMetaData())
+                            .createDialect(connection.getMetaData());
+        }
         cursorTransaction = dialect.useCursorTransaction();
         if (cursorTransaction) {
             connection.setAutoCommit(false);
@@ -173,6 +187,9 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                         ResultSet.TYPE_FORWARD_ONLY,
                         ResultSet.CONCUR_READ_ONLY);
         statement.setFetchSize(config.getFetchSize());
+        if (config.getQueryTimeoutSeconds() > 0) {
+            statement.setQueryTimeout(config.getQueryTimeoutSeconds());
+        }
         for (int i = 0; i < parameters.size(); i++) {
             statement.setBigDecimal(i + 1, parameters.get(i));
         }
@@ -186,6 +203,33 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                     "Split column does not exist in table schema: " + split.getSplitColumn());
         }
         schemaEmitted = false;
+    }
+
+    private boolean isConnectionValid(Connection candidate) {
+        try {
+            return !candidate.isClosed() && candidate.isValid(CONNECTION_CHECK_TIMEOUT_SECONDS);
+        } catch (SQLFeatureNotSupportedException e) {
+            try {
+                return !candidate.isClosed();
+            } catch (SQLException ignored) {
+                return false;
+            }
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    private void closeConnection() {
+        Connection activeConnection = connection;
+        connection = null;
+        dialect = null;
+        if (activeConnection != null) {
+            try {
+                activeConnection.close();
+            } catch (SQLException ignored) {
+                // The connection is already unusable; the next split will establish a new one.
+            }
+        }
     }
 
     private void closeCurrentSplit(boolean commit) throws SQLException {
@@ -225,7 +269,7 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                 }
             }
         }
-        if (activeConnection != null) {
+        if (activeConnection != null && (!commit || failure != null)) {
             try {
                 activeConnection.close();
             } catch (SQLException e) {
@@ -235,11 +279,12 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                     failure.addSuppressed(e);
                 }
             }
+            connection = null;
+            dialect = null;
         }
 
         resultSet = null;
         statement = null;
-        connection = null;
         currentSplit = null;
         cursorTransaction = false;
         schemaEmitted = false;
@@ -292,19 +337,25 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
         GenericRecordData row = new GenericRecordData(schema.getColumnCount());
         for (int i = 0; i < schema.getColumnCount(); i++) {
             DataType columnType = schema.getColumnDataTypes().get(i);
-            if (columnType.getTypeRoot() == DataTypeRoot.CHAR
-                    || columnType.getTypeRoot() == DataTypeRoot.VARCHAR) {
-                String value = resultSet.getString(i + 1);
-                row.setField(i, value == null ? null : BinaryStringData.fromString(value));
-                continue;
+            String columnName = schema.getColumnNames().get(i);
+            try {
+                if (columnType.getTypeRoot() == DataTypeRoot.CHAR
+                        || columnType.getTypeRoot() == DataTypeRoot.VARCHAR) {
+                    String value = resultSet.getString(i + 1);
+                    row.setField(i, value == null ? null : BinaryStringData.fromString(value));
+                    continue;
+                }
+                Object value = resultSet.getObject(i + 1);
+                row.setField(i, value == null ? null : convertValue(value, columnType));
+            } catch (SQLException | RuntimeException e) {
+                throw new SQLException(
+                        "Failed to convert JDBC column " + columnName + " to " + columnType, e);
             }
-            Object value = resultSet.getObject(i + 1);
-            row.setField(i, value == null ? null : convertValue(value, columnType));
         }
         return row;
     }
 
-    private static Object convertValue(Object value, DataType type) throws SQLException {
+    static Object convertValue(Object value, DataType type) throws SQLException {
         DataTypeRoot root = type.getTypeRoot();
         switch (root) {
             case BOOLEAN:
@@ -380,21 +431,38 @@ public final class JdbcSplitReader implements SplitReader<JdbcRecord, JdbcSource
                 if (value instanceof byte[]) {
                     return value;
                 }
+                if (value instanceof ByteBuffer) {
+                    ByteBuffer buffer = ((ByteBuffer) value).duplicate();
+                    byte[] bytes = new byte[buffer.remaining()];
+                    buffer.get(bytes);
+                    return bytes;
+                }
                 if (value instanceof Blob) {
                     Blob blob = (Blob) value;
                     try {
-                        return blob.getBytes(1, (int) blob.length());
+                        long length = blob.length();
+                        if (length > Integer.MAX_VALUE) {
+                            throw new SQLException(
+                                    "JDBC BLOB exceeds the maximum supported byte array size: " + length);
+                        }
+                        return blob.getBytes(1, (int) length);
                     } finally {
                         blob.free();
                     }
                 }
-                return value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                throw new SQLException(
+                        "Unsupported JDBC binary value type: " + value.getClass().getName());
             default:
                 if (value instanceof java.sql.Clob) {
                     java.sql.Clob clob = (java.sql.Clob) value;
                     try {
+                        long length = clob.length();
+                        if (length > Integer.MAX_VALUE) {
+                            throw new SQLException(
+                                    "JDBC CLOB exceeds the maximum supported string size: " + length);
+                        }
                         return BinaryStringData.fromString(
-                                clob.getSubString(1, (int) clob.length()));
+                                clob.getSubString(1, (int) length));
                     } finally {
                         clob.free();
                     }

@@ -1,7 +1,7 @@
 package io.yak.ops.plugin.task.datasync;
 
 import io.yak.ops.plugin.task.datasync.pipeline.PipelineValidator;
-import io.yak.ops.plugin.task.datasync.pipeline.TableMapping;
+import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +28,25 @@ class DataSyncParametersTest {
         assertTrue(parameters.checkParameters());
         assertTrue(parameters.getResources().getResourceMap(ResourceType.DATASOURCE).containsKey(1));
         assertTrue(parameters.getResources().getResourceMap(ResourceType.DATASOURCE).containsKey(2));
+    }
+
+    @Test
+    void validatesOfflineJdbcWithoutRealtimeSchemaEvolutionSettings() {
+        DataSyncParameters parameters = valid();
+        ObjectNode definition = (ObjectNode) parameters.getDefinition();
+        ObjectNode source = (ObjectNode) definition.path("source");
+        source.put("type", "jdbc");
+        source.remove("scan.startup.mode");
+        source.put("scan.fetch-size", 1000);
+        source.put("scan.split-size", 100000);
+
+        ObjectNode sink = (ObjectNode) definition.path("sink");
+        sink.putArray("exclude.schema.changes").add("not-a-cdc-event");
+        ((ObjectNode) definition.path("pipeline"))
+                .put("execution.runtime-mode", "BATCH")
+                .put("schema.change.behavior", "not-a-cdc-strategy");
+
+        assertTrue(parameters.checkParameters());
     }
 
     @Test
@@ -345,6 +364,14 @@ class DataSyncParametersTest {
         DataSyncParameters parameters = valid();
         ((ObjectNode) parameters.getDefinition().path("route").get(0)).put("source-table", "src_db.other");
         assertFalse(parameters.checkParameters());
+    }
+
+    @Test
+    void rejectsIncompleteRoutesWhenResolvingMappings() {
+        DataSyncParameters parameters = valid();
+        ((ObjectNode) parameters.getDefinition().path("route").get(0)).remove("source-table");
+
+        assertThrows(IllegalArgumentException.class, parameters::getTableMappings);
     }
 
     @Test

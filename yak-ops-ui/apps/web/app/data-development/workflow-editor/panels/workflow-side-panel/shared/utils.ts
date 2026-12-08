@@ -123,20 +123,82 @@ export function formatTime(value?: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+const ACTIVE_EXECUTION_STATES = new Set([
+  "SUBMITTED_SUCCESS",
+  "RUNNING_EXECUTION",
+  "DISPATCH",
+  "DELAY_EXECUTION",
+  "WAITING_THREAD",
+  "READY_PAUSE",
+  "READY_STOP",
+  "SERIAL_WAIT",
+  "FAILOVER",
+]);
+
+export function isExecutionActiveState(state?: string | null): boolean {
+  return Boolean(state && ACTIVE_EXECUTION_STATES.has(state));
+}
+
+export function formatDuration(
+  duration?: string | null,
+  startTime?: string | null,
+  endTime?: string | null,
+  isRunning = false,
+): string {
+  if (duration?.trim()) {
+    const raw = duration.trim();
+    const matched = /^(?:(\d+)\s*d)?\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?$/i.exec(raw);
+    if (!matched || !matched.slice(1).some((part) => part !== undefined)) return raw;
+
+    const [days, hours, minutes, seconds] = matched.slice(1).map((part) => Number(part || 0));
+    const parts: string[] = [];
+    if (days > 0) parts.push(days + "天");
+    if (hours > 0) parts.push(hours + "小时");
+    if (minutes > 0) parts.push(minutes + "分");
+    if (seconds > 0 || parts.length === 0) parts.push(seconds + "秒");
+    return parts.join("");
+  }
+  if (!startTime || (!endTime && !isRunning)) return "-";
+
+  const start = Date.parse(startTime);
+  const end = endTime ? Date.parse(endTime) : Date.now();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return "-";
+
+  const seconds = Math.max(0, Math.floor((end - start) / 1000));
+  if (seconds < 60) return seconds + "s";
+
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes + "m " + (seconds % 60) + "s";
+
+  const hours = Math.floor(minutes / 60);
+  return hours + "h " + (minutes % 60) + "m";
+}
+
 export function statusLabel(state?: string | null): string {
   if (!state) return "未知";
   return WORKFLOW_STATES[state] ?? TASK_STATES[state] ?? state;
 }
 
 export function statusClass(state?: string | null): string {
-  if (state === "SUCCESS") return "bg-[#edf8f1] text-[#25834b]";
-  if (state === "FAILURE" || state === "KILL") return "bg-[#fff0ef] text-[#cf4a43]";
+  if (state === "SUCCESS" || state === "FORCED_SUCCESS") {
+    return "bg-[#edf8f1] text-[#25834b]";
+  }
+  if (state === "FAILURE") return "bg-[#fff0ef] text-[#cf4a43]";
+  if (state === "KILL" || state === "STOP") return "bg-[#f1f3f5] text-[#687282]";
+  if (
+    state === "NEED_FAULT_TOLERANCE" ||
+    state === "PAUSE" ||
+    state === "READY_PAUSE" ||
+    state === "READY_STOP"
+  ) {
+    return "bg-[#fff7e8] text-[#a56b12]";
+  }
   if (
     state === "RUNNING_EXECUTION" ||
     state === "SUBMITTED_SUCCESS" ||
-    state === "SERIAL_WAIT" ||
-    state === "READY_PAUSE" ||
-    state === "READY_STOP"
+    state === "DISPATCH" ||
+    state === "DELAY_EXECUTION" ||
+    state === "SERIAL_WAIT"
   ) {
     return "bg-[#edf3ff] text-[#3568c8]";
   }

@@ -29,15 +29,42 @@ public final class ExecutionReporter {
     }
 
     public void publish(
-                         ExecutionHandle current,
-                         long sequence,
-                         String reportType,
-                         ExecutionMode executionMode,
-                         ExecutionState state,
-                         ExecutionSnapshot snapshot,
-                         RecoveryPointSnapshot recoveryPoint,
-                         String recoveredFromRecoveryPointId,
-                         ExecutionSummaryTracker summaryTracker) {
+            ExecutionHandle current,
+            long sequence,
+            String reportType,
+            ExecutionMode executionMode,
+            ExecutionState state,
+            ExecutionSnapshot snapshot,
+            RecoveryPointSnapshot recoveryPoint,
+            String recoveredFromRecoveryPointId,
+            ExecutionSummaryTracker summaryTracker) {
+        try {
+            publishReport(
+                    current,
+                    sequence,
+                    reportType,
+                    executionMode,
+                    state,
+                    snapshot,
+                    recoveryPoint,
+                    recoveredFromRecoveryPointId,
+                    summaryTracker);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to build CDC execution report, executionId={}, sequence={}, type={}; execution continues",
+                    current == null ? null : current.getExecutionId(), sequence, reportType, exception);
+        }
+    }
+
+    private void publishReport(
+            ExecutionHandle current,
+            long sequence,
+            String reportType,
+            ExecutionMode executionMode,
+            ExecutionState state,
+            ExecutionSnapshot snapshot,
+            RecoveryPointSnapshot recoveryPoint,
+            String recoveredFromRecoveryPointId,
+            ExecutionSummaryTracker summaryTracker) {
         DataSyncExecutionSummary executionSummary = null;
         if (summaryTracker != null) {
             try {

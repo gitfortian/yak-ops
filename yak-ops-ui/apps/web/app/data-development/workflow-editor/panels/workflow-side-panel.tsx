@@ -3,11 +3,8 @@ import { RefreshCw, X } from "lucide-react";
 
 import { PanelResizer } from "../../layout/panel-resizer";
 import { PANEL_ITEMS } from "./workflow-side-panel/shared/constants";
-import type {
-  PanelKey,
-  WorkflowSidePanelProps,
-} from "./workflow-side-panel/shared/types";
-import { useWorkflowSidePanelController } from "./workflow-side-panel/hooks/useWorkflowSidePanelController";
+import type { PanelKey } from "./workflow-side-panel/shared/types";
+import type { WorkflowSidePanelController } from "./workflow-side-panel/hooks/useWorkflowSidePanelController";
 import { PropertiesPanel } from "./workflow-side-panel/properties/PropertiesPanel";
 import { GlobalParametersPanel } from "./workflow-side-panel/properties/GlobalParametersPanel";
 import { SchedulePanel } from "./workflow-side-panel/schedule/SchedulePanel";
@@ -15,7 +12,7 @@ import { WorkflowRunsPanel } from "./workflow-side-panel/instances/WorkflowRunsP
 import { VersionsPanel } from "./workflow-side-panel/versions/VersionsPanel";
 
 const WORKFLOW_PANEL_WIDTH_STORAGE_KEY = "yak-ops:workflow-side-panel-width";
-const DEFAULT_PANEL_WIDTH = 360;
+const DEFAULT_PANEL_WIDTH = 400;
 const MIN_PANEL_WIDTH = 300;
 const MAX_PANEL_WIDTH = 560;
 
@@ -39,19 +36,27 @@ const readStoredPanelWidth = () => {
 };
 
 export function WorkflowSidePanel({
-  workflowCode,
-  dag,
-  onVersionSwitched,
-}: WorkflowSidePanelProps) {
-  const [activePanel, setActivePanel] = useState<PanelKey | null>(null);
+  activePanel,
+  onActivePanelChange,
+  controller,
+  selectedExecutionTaskId,
+  onExecutionTaskSelect,
+  onExecutionTaskBack,
+  isExecutionMode,
+}: {
+  activePanel: PanelKey | null;
+  onActivePanelChange: (panel: PanelKey | null) => void;
+  controller: WorkflowSidePanelController;
+  selectedExecutionTaskId: number | null;
+  onExecutionTaskSelect: (taskInstanceId: number) => void;
+  onExecutionTaskBack: () => void;
+  isExecutionMode: boolean;
+}) {
   const [panelWidth, setPanelWidth] = useState(readStoredPanelWidth);
-  const controller = useWorkflowSidePanelController({
-    workflowCode,
-    dag,
-    activePanel,
-    onVersionSwitched,
-  });
   const activeTitle = PANEL_ITEMS.find((item) => item.key === activePanel)?.label;
+  const visiblePanelItems = isExecutionMode
+    ? PANEL_ITEMS.filter((item) => item.key === "history")
+    : PANEL_ITEMS;
 
   const handlePanelResize = (width: number) => {
     const nextWidth = clampPanelWidth(width);
@@ -92,7 +97,7 @@ export function WorkflowSidePanel({
                   type="button"
                   title="刷新当前面板"
                   onClick={() => void controller.refreshActivePanel()}
-                  className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-[#687385] transition-colors hover:bg-[#f3f4f6] hover:text-[#303846]"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-1 text-xs text-[#687385] transition-colors hover:bg-[#f3f4f6] hover:text-[#303846]"
                 >
                   <RefreshCw size={13} />
                   刷新
@@ -102,8 +107,8 @@ export function WorkflowSidePanel({
                   type="button"
                   title="收起面板"
                   aria-label="收起面板"
-                  onClick={() => setActivePanel(null)}
-                  className="flex size-6 items-center justify-center rounded text-[#8b93a1] transition-colors hover:bg-[#f0f2f5] hover:text-[#303846]"
+                  onClick={() => onActivePanelChange(null)}
+                  className="flex size-6 cursor-pointer items-center justify-center rounded text-[#8b93a1] transition-colors hover:bg-[#f0f2f5] hover:text-[#303846]"
                 >
                   <X size={14} />
                 </button>
@@ -121,18 +126,18 @@ export function WorkflowSidePanel({
               <SchedulePanel controller={controller} />
             ) : null}
             {activePanel === "history" ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <WorkflowRunsPanel mode="history" controller={controller} />
+              <div className="min-h-0 flex-1">
+                <WorkflowRunsPanel
+                  controller={controller}
+                  selectedExecutionTaskId={selectedExecutionTaskId}
+                  onExecutionTaskSelect={onExecutionTaskSelect}
+                  onExecutionTaskBack={onExecutionTaskBack}
+                />
               </div>
             ) : null}
             {activePanel === "versions" ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <VersionsPanel controller={controller} />
-              </div>
-            ) : null}
-            {activePanel === "ops" ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <WorkflowRunsPanel mode="ops" controller={controller} />
               </div>
             ) : null}
           </section>
@@ -142,7 +147,7 @@ export function WorkflowSidePanel({
         aria-label="工作流配置面板"
         className="flex h-full w-9 shrink-0 flex-col border-l border-[#e5e7eb] bg-white"
       >
-        {PANEL_ITEMS.map((item) => {
+        {visiblePanelItems.map((item) => {
           const selected = activePanel === item.key;
           return (
             <button
@@ -152,7 +157,7 @@ export function WorkflowSidePanel({
               aria-label={item.label}
               aria-pressed={selected}
               onClick={() =>
-                setActivePanel((current) => (current === item.key ? null : item.key))
+                onActivePanelChange(activePanel === item.key ? null : item.key)
               }
               className={[
                 "relative flex w-full shrink-0 cursor-pointer items-center justify-center border-b border-[#e5e7eb] px-0 py-2 text-xs leading-[18px] transition-colors first:border-t first:border-[#e5e7eb] hover:bg-[#f7f9fc] hover:text-[#315efb]",

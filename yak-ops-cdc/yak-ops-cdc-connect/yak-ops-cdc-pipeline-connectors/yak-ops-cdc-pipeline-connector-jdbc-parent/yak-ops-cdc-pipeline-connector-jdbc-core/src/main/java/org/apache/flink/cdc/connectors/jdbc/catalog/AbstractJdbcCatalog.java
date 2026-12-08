@@ -49,6 +49,11 @@ public abstract class AbstractJdbcCatalog implements JdbcCatalog {
         this.connectionFactory = factory;
     }
 
+    @Override
+    public void close() {
+        connectionFactory.close();
+    }
+
     /** JDBC catalogs and schemas are different concepts; subclasses map TableId appropriately. */
     protected String jdbcCatalog(DatabaseMetaData metadata, TableId tableId) throws SQLException {
         return null;
@@ -227,7 +232,7 @@ public abstract class AbstractJdbcCatalog implements JdbcCatalog {
         try (Connection connection = connectionFactory.connect();
                 Statement statement = connection.createStatement()) {
             statement.executeUpdate(sql);
-            LOG.info("Applied JDBC schema change to table {}. Raw SQL: {}", tableId, sql);
+            LOG.info("Applied JDBC schema change to table {}", tableId);
         } catch (SQLException exception) {
             throw new JdbcCatalogException(
                     "Failed to update JDBC table " + tableId + ". Raw SQL: " + sql, exception);

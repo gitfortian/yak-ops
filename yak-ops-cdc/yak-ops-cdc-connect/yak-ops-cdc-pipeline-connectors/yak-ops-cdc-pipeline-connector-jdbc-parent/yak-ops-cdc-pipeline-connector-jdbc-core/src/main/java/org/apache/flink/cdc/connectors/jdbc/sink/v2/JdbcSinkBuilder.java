@@ -55,11 +55,10 @@ public class JdbcSinkBuilder<IN> {
         checkNotNull(connectionProvider, "connectionProvider cannot be null");
 
         this.connectionOptions = null;
-        return build(checkNotNull(connectionProvider, "connectionProvider cannot be null"));
+        return build(connectionProvider);
     }
 
     private JdbcSink<IN> build(JdbcConnectionProvider connectionProvider) {
-
         return new JdbcSink<>(
                 executionOptions,
                 connectionOptions,

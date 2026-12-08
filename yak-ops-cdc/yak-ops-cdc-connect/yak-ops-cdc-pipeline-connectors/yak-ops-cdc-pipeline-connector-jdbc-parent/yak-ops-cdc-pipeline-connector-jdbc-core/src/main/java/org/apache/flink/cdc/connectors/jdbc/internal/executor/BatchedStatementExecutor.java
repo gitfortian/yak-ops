@@ -1,6 +1,5 @@
 package org.apache.flink.cdc.connectors.jdbc.internal.executor;
 
-import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.cdc.connectors.jdbc.internal.data.JdbcRowData;
 import org.apache.flink.cdc.connectors.jdbc.internal.data.RowKind;
 import org.apache.flink.connector.jdbc.internal.executor.JdbcBatchStatementExecutor;
@@ -11,16 +10,17 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
-/** A batched statement executor of {@link JdbcRowData}. */
+/** Reduces changes by primary key before executing JDBC upserts and deletes. */
 public class BatchedStatementExecutor implements JdbcBatchStatementExecutor<JdbcRowData> {
 
     private final JdbcBatchStatementExecutor<JdbcRowData> upsertExecutor;
     private final JdbcBatchStatementExecutor<JdbcRowData> deleteExecutor;
     private final Function<JdbcRowData, JdbcRowData> keyExtractor;
+    private final Map<JdbcRowData, JdbcRowData> reduceBuffer = new HashMap<>();
 
-    // A buffer holding batched records. The key is the upserting / deleting column row data, and
-    // its value could be overwritten.
-    private final Map<JdbcRowData, Tuple2<Boolean, JdbcRowData>> reduceBuffer;
+    private boolean batchPrepared;
+    private boolean upsertsCompleted;
+    private boolean deletesCompleted;
 
     public BatchedStatementExecutor(
             JdbcBatchStatementExecutor<JdbcRowData> upsertExecutor,
@@ -29,64 +29,90 @@ public class BatchedStatementExecutor implements JdbcBatchStatementExecutor<Jdbc
         this.upsertExecutor = upsertExecutor;
         this.deleteExecutor = deleteExecutor;
         this.keyExtractor = keyExtractor;
-        this.reduceBuffer = new HashMap<>();
     }
 
     @Override
     public void prepareStatements(Connection connection) throws SQLException {
         upsertExecutor.prepareStatements(connection);
-        deleteExecutor.prepareStatements(connection);
+        try {
+            deleteExecutor.prepareStatements(connection);
+        } catch (SQLException failure) {
+            try {
+                upsertExecutor.closeStatements();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
     }
 
     @Override
     public void addToBatch(JdbcRowData record) {
-        JdbcRowData key = keyExtractor.apply(record);
-        boolean flag = changeFlag(record.getRowKind());
-        reduceBuffer.put(key, Tuple2.of(flag, record));
-    }
-
-    /**
-     * Returns true if the row kind is INSERT or UPDATE_AFTER, returns false if the row kind is
-     * DELETE or UPDATE_BEFORE.
-     */
-    private boolean changeFlag(RowKind rowKind) {
-        switch (rowKind) {
-            case INSERT:
-            case UPDATE_AFTER:
-                return true;
-            case DELETE:
-            case UPDATE_BEFORE:
-                return false;
-            default:
-                throw new UnsupportedOperationException(
-                        String.format(
-                                "Unknown row kind, the supported row kinds is: INSERT, UPDATE_BEFORE, UPDATE_AFTER,"
-                                        + " DELETE, but get: %s.",
-                                rowKind));
-        }
+        reduceBuffer.put(keyExtractor.apply(record), record);
     }
 
     @Override
     public void executeBatch() throws SQLException {
-        if (!reduceBuffer.isEmpty()) {
-            for (Map.Entry<JdbcRowData, Tuple2<Boolean, JdbcRowData>> entry :
-                    reduceBuffer.entrySet()) {
-                if (entry.getValue().f0) {
-                    upsertExecutor.addToBatch(entry.getValue().f1);
-                } else {
-                    // delete by key
-                    deleteExecutor.addToBatch(entry.getKey());
+        if (reduceBuffer.isEmpty()) {
+            return;
+        }
+
+        if (!batchPrepared) {
+            for (Map.Entry<JdbcRowData, JdbcRowData> entry : reduceBuffer.entrySet()) {
+                JdbcRowData record = entry.getValue();
+                switch (record.getRowKind()) {
+                    case INSERT:
+                    case UPDATE_AFTER:
+                        upsertExecutor.addToBatch(record);
+                        break;
+                    case DELETE:
+                    case UPDATE_BEFORE:
+                        deleteExecutor.addToBatch(entry.getKey());
+                        break;
+                    default:
+                        throw new UnsupportedOperationException(
+                                "Unsupported JDBC row kind: " + record.getRowKind());
                 }
             }
-            upsertExecutor.executeBatch();
-            deleteExecutor.executeBatch();
-            reduceBuffer.clear();
+            batchPrepared = true;
         }
+
+        // Flink JDBC retries executeBatch() on this executor after recreating the statements.
+        // Keep successful stages complete so a later stage failure does not replay them.
+        if (!upsertsCompleted) {
+            upsertExecutor.executeBatch();
+            upsertsCompleted = true;
+        }
+        if (!deletesCompleted) {
+            deleteExecutor.executeBatch();
+            deletesCompleted = true;
+        }
+
+        reduceBuffer.clear();
+        batchPrepared = false;
+        upsertsCompleted = false;
+        deletesCompleted = false;
     }
 
     @Override
     public void closeStatements() throws SQLException {
-        upsertExecutor.closeStatements();
-        deleteExecutor.closeStatements();
+        SQLException failure = null;
+        try {
+            upsertExecutor.closeStatements();
+        } catch (SQLException exception) {
+            failure = exception;
+        }
+        try {
+            deleteExecutor.closeStatements();
+        } catch (SQLException exception) {
+            if (failure == null) {
+                failure = exception;
+            } else if (failure != exception) {
+                failure.addSuppressed(exception);
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 }

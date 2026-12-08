@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider } from "reactflow";
+import { PencilLine } from "lucide-react";
 import { Button, toast } from "@yak-ops/yak-ui";
 
 import { useAuth } from "@/hooks/use-auth";
@@ -17,6 +18,7 @@ import {
 
 import { useDataDevelopmentWorkbench } from "../workbench-context";
 import { workflowDagToGraph } from "./adapter/workflow-adapter";
+import { workflowGraphWithExecution } from "./adapter/workflow-execution-adapter";
 import { applyWorkflowBranchTargets } from "./adapter/workflow-branch-adapter";
 import { WorkflowCanvas } from "./canvas/workflow-canvas";
 import type { CanvasPanelKey } from "./canvas/canvas-side-panel";
@@ -32,8 +34,15 @@ import {
   type WorkflowEditorState,
 } from "./store/workflow-store";
 import type { WorkflowCanvasEdge, WorkflowCanvasNode } from "./types";
+import type { PanelKey } from "./panels/workflow-side-panel/shared/types";
+import {
+  statusClass,
+  statusLabel,
+} from "./panels/workflow-side-panel/shared/utils";
+import { useWorkflowSidePanelController } from "./panels/workflow-side-panel/hooks/useWorkflowSidePanelController";
 import { WorkflowToolbar } from "./toolbar/workflow-toolbar";
 import { WorkflowSidePanel } from "./panels/workflow-side-panel";
+import { WorkflowRunDialog } from "../manual-run/workflow-run-dialog";
 
 type WorkflowEditorProps = {
   workflowCode: number;
@@ -148,9 +157,110 @@ function WorkflowEditorShell({
   } = useDataDevelopmentWorkbench();
   const savedGraphSignatureRef = useRef("");
   const [activeCanvasPanel, setActiveCanvasPanel] = useState<CanvasPanelKey | null>(null);
+  const [activeWorkflowPanel, setActiveWorkflowPanel] = useState<PanelKey | null>(null);
+  const [selectedExecutionInstanceId, setSelectedExecutionInstanceId] = useState<number | null>(null);
+  const [selectedExecutionTaskId, setSelectedExecutionTaskId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
   const workflowIsOnline = workflowReleaseState.toUpperCase() === "ONLINE";
+  const handleSelectedInstanceChange = (instanceId: number | null) => {
+    setSelectedExecutionInstanceId(instanceId);
+    setSelectedExecutionTaskId(null);
+  };
+  const sidePanelController = useWorkflowSidePanelController({
+    workflowCode,
+    dag,
+    activePanel: activeWorkflowPanel,
+    onVersionSwitched,
+    selectedInstanceId: selectedExecutionInstanceId,
+    onSelectedInstanceChange: handleSelectedInstanceChange,
+  });
+  const executionDag = sidePanelController.selectedInstanceQuery.data?.dagData;
+  const executionGraphQuery = useQuery({
+    queryKey: [
+      "workflow-management",
+      "instance-graph",
+      workflowCode,
+      selectedExecutionInstanceId,
+      sidePanelController.selectedInstanceQuery.data?.workflowDefinitionVersion,
+    ],
+    queryFn: async () => {
+      const graph = workflowDagToGraph(executionDag!);
+      return graph.preservePositions ? graph : layoutWorkflowGraph(graph);
+    },
+    enabled: Boolean(selectedExecutionInstanceId && executionDag),
+    staleTime: Infinity,
+  });
+  const executionTasks = sidePanelController.tasks;
+  const executionGraph = useMemo(
+    () => executionGraphQuery.data
+      ? workflowGraphWithExecution(executionGraphQuery.data, executionTasks)
+      : null,
+    [executionGraphQuery.data, executionTasks],
+  );
+  const isExecutionMode = selectedExecutionInstanceId !== null;
+  const executionInstance =
+    sidePanelController.selectedInstanceQuery.data ??
+    sidePanelController.selectedInstance;
+  const selectedExecutionTaskCode = executionTasks.find(
+    (task) => task.id === selectedExecutionTaskId,
+  )?.taskCode ?? null;
+  const executionNodeStates = executionGraph?.nodes.flatMap((node) =>
+    node.data.execution ? [node.data.execution] : [],
+  ) ?? [];
+  const executionSuccessCount = executionNodeStates.filter(
+    (state) => state.state === "SUCCESS" || state.state === "FORCED_SUCCESS",
+  ).length;
+  const executionFailureCount = executionNodeStates.filter(
+    (state) => state.state === "FAILURE",
+  ).length;
+  const executionRunningCount = executionNodeStates.filter(
+    (state) =>
+      [
+        "SUBMITTED_SUCCESS",
+        "RUNNING_EXECUTION",
+        "DISPATCH",
+        "DELAY_EXECUTION",
+        "WAITING_THREAD",
+      ].includes(state.state),
+  ).length;
+  const executionPausingCount = executionNodeStates.filter(
+    (state) => state.state === "READY_PAUSE",
+  ).length;
+  const executionPausedCount = executionNodeStates.filter(
+    (state) => state.state === "PAUSE",
+  ).length;
+  const executionStoppingCount = executionNodeStates.filter(
+    (state) => state.state === "READY_STOP",
+  ).length;
+  const executionStoppedCount = executionNodeStates.filter(
+    (state) => state.state === "KILL" || state.state === "STOP",
+  ).length;
+  const executionSkippedCount = executionNodeStates.filter(
+    (state) => state.state === "SKIPPED",
+  ).length;
+
+  const handleExecutionTaskSelect = (taskInstanceId: number) => {
+    setSelectedExecutionTaskId(taskInstanceId);
+    setActiveWorkflowPanel("history");
+  };
+  const handleExecutionTaskBack = () => setSelectedExecutionTaskId(null);
+  const handleSelectExecutionTaskByCode = (taskCode: number | null) => {
+    if (taskCode === null) {
+      setSelectedExecutionTaskId(null);
+      return;
+    }
+    const taskInstanceId = executionGraph?.nodes.find(
+      (node) => node.data.taskCode === taskCode,
+    )?.data.execution?.taskInstanceId;
+    if (taskInstanceId) handleExecutionTaskSelect(taskInstanceId);
+    else setSelectedExecutionTaskId(null);
+  };
+  const handleExitExecution = () => {
+    setSelectedExecutionInstanceId(null);
+    setSelectedExecutionTaskId(null);
+  };
 
   useEffect(
     () => registerWorkflowStore(workflowCode, storeApi),
@@ -300,33 +410,116 @@ function WorkflowEditorShell({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <WorkflowToolbar
-        activePanel={activeCanvasPanel}
-        onTogglePanel={toggleCanvasPanel}
-        onSave={() => void saveWorkflow()}
-        onPublish={() => void handlePublish()}
-        saving={saving}
-        publishing={publishing}
-        workflowIsOnline={workflowIsOnline}
-      />
+      {isExecutionMode ? (
+        <div className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-[#e5e7eb] bg-white px-4 py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-semibold leading-5 text-[#252a32]">
+              {executionInstance?.name || dag.workflowDefinition.name}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <span
+              className={
+                "hidden rounded-md px-2 py-1 text-[11px] font-medium lg:inline-flex " +
+                statusClass(executionInstance?.state)
+              }
+            >
+              {executionInstance?.state ? statusLabel(executionInstance.state) : "加载中"}
+            </span>
+            <div className="hidden items-center gap-2 text-[11px] xl:flex">
+              <span className="text-[#8b93a1]">共 {executionNodeStates.length} 个节点</span>
+              {executionSuccessCount > 0 ? (
+                <span className="text-[#25834b]">成功 {executionSuccessCount}</span>
+              ) : null}
+              {executionFailureCount > 0 ? (
+                <span className="text-[#cf4a43]">失败 {executionFailureCount}</span>
+              ) : null}
+              {executionRunningCount > 0 ? (
+                <span className="text-[#315efb]">进行中 {executionRunningCount}</span>
+              ) : null}
+              {executionPausingCount > 0 ? (
+                <span className="text-[#a56b12]">暂停中 {executionPausingCount}</span>
+              ) : null}
+              {executionPausedCount > 0 ? (
+                <span className="text-[#a56b12]">已暂停 {executionPausedCount}</span>
+              ) : null}
+              {executionStoppingCount > 0 ? (
+                <span className="text-[#a56b12]">停止中 {executionStoppingCount}</span>
+              ) : null}
+              {executionStoppedCount > 0 ? (
+                <span className="text-[#8b93a1]">已停止 {executionStoppedCount}</span>
+              ) : null}
+              {executionSkippedCount > 0 ? (
+                <span className="text-[#8b93a1]">已跳过 {executionSkippedCount}</span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={handleExitExecution}
+              title="编辑工作流"
+              aria-label="编辑工作流"
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[#dfe3e8] bg-white px-2.5 text-xs font-medium text-[#475467] transition-colors hover:border-[#cbd5e1] hover:bg-[#f7f9fc] hover:text-[#0033ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0033ff]/25"
+            >
+              <PencilLine size={14} />
+              编辑
+            </button>
+          </div>
+        </div>
+      ) : (
+        <WorkflowToolbar
+          activePanel={activeCanvasPanel}
+          onTogglePanel={toggleCanvasPanel}
+          onRun={() => setRunDialogOpen(true)}
+          runDisabled={!workflowIsOnline || saving || publishing}
+          onSave={() => void saveWorkflow()}
+          onPublish={() => void handlePublish()}
+          saving={saving}
+          publishing={publishing}
+          workflowIsOnline={workflowIsOnline}
+        />
+      )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {selectorOpen && !workflowIsOnline ? <WorkflowNodeSelector /> : null}
-        {edgeSelectorOpen && !workflowIsOnline ? <WorkflowEdgeNodeSelector /> : null}
+        {!isExecutionMode && selectorOpen && !workflowIsOnline ? <WorkflowNodeSelector /> : null}
+        {!isExecutionMode && edgeSelectorOpen && !workflowIsOnline ? <WorkflowEdgeNodeSelector /> : null}
         <WorkflowCanvas
           workflowCode={workflowCode}
           selectedTaskCode={selectedTaskCode}
           workflowReleaseState={workflowReleaseState}
-          activeCanvasPanel={activeCanvasPanel}
+          activeCanvasPanel={isExecutionMode ? null : activeCanvasPanel}
           onCloseCanvasPanel={() => setActiveCanvasPanel(null)}
-          dag={dag}
+          dag={executionDag ?? dag}
           onRefreshSpec={onRefreshSpec}
           isRefreshingSpec={isRefreshingSpec}
+          executionMode={isExecutionMode}
+          executionGraph={executionGraph}
+          executionInstanceId={selectedExecutionInstanceId}
+          executionGraphLoading={
+            sidePanelController.selectedInstanceQuery.isPending ||
+            (Boolean(executionDag) && executionGraphQuery.isFetching)
+          }
+          executionGraphError={
+            sidePanelController.selectedInstanceQuery.isError ||
+            executionGraphQuery.isError
+          }
+          selectedExecutionTaskCode={selectedExecutionTaskCode}
+          onSelectExecutionTask={handleSelectExecutionTaskByCode}
         />
         <WorkflowSidePanel
-          workflowCode={workflowCode}
-          dag={dag}
-          onVersionSwitched={onVersionSwitched}
+          activePanel={activeWorkflowPanel}
+          onActivePanelChange={setActiveWorkflowPanel}
+          controller={sidePanelController}
+          selectedExecutionTaskId={selectedExecutionTaskId}
+          onExecutionTaskSelect={handleExecutionTaskSelect}
+          onExecutionTaskBack={handleExecutionTaskBack}
+          isExecutionMode={isExecutionMode}
         />
+        {!isExecutionMode ? (
+          <WorkflowRunDialog
+            workflow={dag.workflowDefinition}
+            open={runDialogOpen}
+            onOpenChange={setRunDialogOpen}
+          />
+        ) : null}
       </div>
     </div>
   );

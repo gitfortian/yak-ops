@@ -5,7 +5,6 @@ import io.yak.ops.plugin.task.datasync.DataSyncParameters;
 import io.yak.ops.plugin.task.datasync.pipeline.PipelineBuilder;
 
 import org.apache.flink.cdc.cli.parser.YamlPipelineDefinitionParser;
-import org.apache.flink.cdc.common.configuration.Configuration;
 import org.apache.flink.cdc.composer.definition.PipelineDef;
 import org.apache.flink.cdc.composer.flink.FlinkPipelineComposer;
 import org.apache.flink.cdc.composer.flink.FlinkPipelineExecution;
@@ -32,14 +31,6 @@ public final class JobRunner {
         this.coordinator = coordinator;
     }
 
-    public void execute(DataSyncParameters parameters) throws Exception {
-        execute(parameters, null, null);
-    }
-
-    public void execute(DataSyncParameters parameters, String restorePath) throws Exception {
-        execute(parameters, restorePath, null);
-    }
-
     public void execute(
             DataSyncParameters parameters,
             String restorePath,
@@ -51,8 +42,7 @@ public final class JobRunner {
         ExecutionMode executionMode = ExecutionMode.fromRuntimeMode(
                 parameters.getDefinition().path("pipeline").path("execution.runtime-mode").asText());
         String pipelineDefinition = pipelineBuilder.build(context, parameters);
-        PipelineDef pipeline = new YamlPipelineDefinitionParser().parse(
-                pipelineDefinition, new Configuration());
+        PipelineDef pipeline = pipelineBuilder.parse(pipelineDefinition);
         if (coordinator.isCancelRequested()) {
             return;
         }

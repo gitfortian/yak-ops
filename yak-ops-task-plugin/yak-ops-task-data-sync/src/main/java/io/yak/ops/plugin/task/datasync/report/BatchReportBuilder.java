@@ -1,7 +1,7 @@
 package io.yak.ops.plugin.task.datasync.report;
 
 import io.yak.ops.extract.master.transportor.DataSyncBatchReport;
-import io.yak.ops.plugin.task.datasync.pipeline.TableMapping;
+import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
 import io.yak.ops.plugin.task.datasync.execution.ExecutionState;
 import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
 import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
@@ -44,13 +44,14 @@ public final class BatchReportBuilder {
             Long committedRows = sumKnown(tables.stream()
                     .map(table -> {
                         Long committed = table.getCommittedRecords();
+                        if (committed != null) {
+                            return committed;
+                        }
                         Long read = firstNonNull(table.getReadRecords(), table.getSnapshotRecords());
-                        return committed == null
-                                        && state == ExecutionState.FINISHED
-                                        && read != null
-                                        && read == 0L
-                                ? 0L
-                                : committed;
+                        if (state == ExecutionState.FINISHED && Long.valueOf(0L).equals(read)) {
+                            return Long.valueOf(0L);
+                        }
+                        return null;
                     })
                     .collect(Collectors.toList()));
             Long plannedSplits = sumKnown(splits.stream()
