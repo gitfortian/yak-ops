@@ -7,6 +7,7 @@ import io.yak.ops.dao.BaseDaoTest;
 import io.yak.ops.dao.entity.TaskInstance;
 import io.yak.ops.dao.entity.WorkflowDefinition;
 import io.yak.ops.dao.entity.WorkflowInstance;
+import io.yak.ops.dao.model.DataSyncExecutionDailyRow;
 import io.yak.ops.dao.model.TaskInstanceStatusCountDto;
 import io.yak.ops.plugin.task.api.enums.TaskExecutionStatus;
 
@@ -152,6 +153,70 @@ public class TaskInstanceMapperTest extends BaseDaoTest {
         } finally {
             taskInstanceMapper.deleteById(invalidInstance.getId());
             taskInstanceMapper.deleteById(validInstance.getId());
+            workflowInstanceMapper.deleteById(workflowInstance.getId());
+        }
+    }
+
+    @Test
+    public void testQueryDataSyncExecutionAttemptsIncludesSupersededAttempt() {
+        WorkflowInstance workflowInstance = insertProcessInstance();
+        long taskCode = 990003L;
+        TaskInstance previousAttempt = insertDataSyncTaskInstance(
+                workflowInstance.getId(), taskCode, TaskExecutionStatus.KILL, Flag.NO);
+        TaskInstance currentAttempt = insertDataSyncTaskInstance(
+                workflowInstance.getId(), taskCode, TaskExecutionStatus.SUCCESS, Flag.YES);
+
+        try {
+            IPage<TaskInstance> page = taskInstanceMapper.queryDataSyncExecutionAttempts(
+                    new Page<>(1, 10), 1L, "DATA_SYNC", taskCode, null, null);
+
+            Assertions.assertEquals(2, page.getTotal());
+            Assertions.assertEquals(2, page.getRecords().size());
+            Assertions.assertEquals(currentAttempt.getId(), page.getRecords().get(0).getId());
+            Assertions.assertEquals(Flag.YES, page.getRecords().get(0).getFlag());
+            Assertions.assertEquals(Boolean.TRUE, page.getRecords().get(0).getCurrentAttempt());
+            Assertions.assertEquals(previousAttempt.getId(), page.getRecords().get(1).getId());
+            Assertions.assertEquals(Flag.NO, page.getRecords().get(1).getFlag());
+            Assertions.assertEquals(Boolean.FALSE, page.getRecords().get(1).getCurrentAttempt());
+            Assertions.assertEquals(Boolean.FALSE,
+                    taskInstanceMapper.queryByIdForUpdateWithAttempt(previousAttempt.getId()).getCurrentAttempt());
+            Assertions.assertEquals(Boolean.TRUE,
+                    taskInstanceMapper.queryByIdForUpdateWithAttempt(currentAttempt.getId()).getCurrentAttempt());
+        } finally {
+            taskInstanceMapper.deleteById(currentAttempt.getId());
+            taskInstanceMapper.deleteById(previousAttempt.getId());
+            workflowInstanceMapper.deleteById(workflowInstance.getId());
+        }
+    }
+
+    @Test
+    public void testDailyDataSyncExecutionCountIncludesSupersededAttempts() {
+        WorkflowInstance workflowInstance = insertProcessInstance();
+        long taskCode = 990004L;
+        TaskInstance previousAttempt = insertDataSyncTaskInstance(
+                workflowInstance.getId(), taskCode, TaskExecutionStatus.KILL, Flag.NO);
+        TaskInstance currentAttempt = insertDataSyncTaskInstance(
+                workflowInstance.getId(), taskCode, TaskExecutionStatus.KILL, Flag.YES);
+        long submittedAt = 946684800000L;
+        previousAttempt.setTaskExecuteType(TaskExecuteType.BATCH);
+        previousAttempt.setSubmitTime(new Date(submittedAt));
+        currentAttempt.setTaskExecuteType(TaskExecuteType.BATCH);
+        currentAttempt.setSubmitTime(new Date(submittedAt));
+        taskInstanceMapper.updateById(previousAttempt);
+        taskInstanceMapper.updateById(currentAttempt);
+
+        Date startTime = new Date(submittedAt - 24L * 60L * 60L * 1000L);
+        Date endTime = new Date(submittedAt + 24L * 60L * 60L * 1000L);
+        try {
+            List<DataSyncExecutionDailyRow> rows =
+                    taskInstanceMapper.queryDataSyncDailyExecution(1L, startTime, endTime);
+
+            Assertions.assertEquals(1, rows.size());
+            Assertions.assertEquals(2L, rows.get(0).getInstanceCount());
+            Assertions.assertEquals(TaskExecuteType.BATCH.getCode(), rows.get(0).getExecuteType());
+        } finally {
+            taskInstanceMapper.deleteById(currentAttempt.getId());
+            taskInstanceMapper.deleteById(previousAttempt.getId());
             workflowInstanceMapper.deleteById(workflowInstance.getId());
         }
     }

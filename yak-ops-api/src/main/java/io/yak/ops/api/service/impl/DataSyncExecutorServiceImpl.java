@@ -15,6 +15,7 @@ import io.yak.ops.dao.entity.TaskInstance;
 import io.yak.ops.dao.entity.User;
 import io.yak.ops.dao.entity.WorkflowDefinition;
 import io.yak.ops.dao.entity.WorkflowInstance;
+import io.yak.ops.dao.model.WorkflowInstanceSummaryDto;
 import io.yak.ops.dao.repository.DataSyncRecoveryPointDao;
 import io.yak.ops.dao.repository.WorkflowInstanceDao;
 import io.yak.ops.plugin.task.datasync.DataSyncRuntimeOptions;
@@ -25,6 +26,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
@@ -71,15 +73,8 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             case STOP:
                 executorService.controlWorkflowInstance(user, workflow.getId(), ExecuteType.STOP);
                 return null;
-            case RESUME:
-                executorService.controlWorkflowInstance(
-                        user, workflow.getId(), ExecuteType.RECOVER_SUSPENDED_PROCESS);
-                return null;
-            case RECOVER_FAILURE:
-                executorService.controlWorkflowInstance(
-                        user, workflow.getId(), ExecuteType.START_FAILURE_TASK_PROCESS);
-                return null;
             case RERUN:
+                ensureNoOtherActiveWorkflow(workflow);
                 executorService.controlWorkflowInstance(user, workflow.getId(), ExecuteType.REPEAT_RUNNING);
                 return null;
             default:
@@ -228,7 +223,7 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
                     "该实例没有可用的恢复点，无法恢复执行");
         }
-        ensureNoActiveWorkflow(workflow);
+        ensureNoOtherActiveWorkflow(workflow);
         Integer newWorkflowInstanceId = startStreamDataSyncInstance(user, instance, workflow, recoveryPoint);
         if (!recoveryPointDao.markUsed(recoveryPoint.getId(), newWorkflowInstanceId)) {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
@@ -239,18 +234,24 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
     }
 
     private Integer rerun(User user, TaskInstance instance, WorkflowInstance workflow) {
-        ensureNoActiveWorkflow(workflow);
+        ensureNoOtherActiveWorkflow(workflow);
         Integer newWorkflowInstanceId = startStreamDataSyncInstance(user, instance, workflow, null);
         recoveryPointDao.markAllAvailableSuperseded(instance.getId());
         return newWorkflowInstanceId;
     }
 
-    private void ensureNoActiveWorkflow(WorkflowInstance sourceWorkflow) {
-        if (!workflowInstanceDao.queryByWorkflowDefinitionCodeAndStatus(
+    private void ensureNoOtherActiveWorkflow(WorkflowInstance sourceWorkflow) {
+        if (sourceWorkflow == null) {
+            throw new ServiceException(Status.RESOURCE_NOT_EXIST_OR_NO_PERMISSION,
+                    "实例缺少关联工作流");
+        }
+        boolean hasOtherActiveWorkflow = workflowInstanceDao.queryByWorkflowDefinitionCodeAndStatus(
                 sourceWorkflow.getWorkflowDefinitionCode(),
-                WorkflowExecutionStatus.NOT_TERMINAL_STATES).isEmpty()) {
+                WorkflowExecutionStatus.NOT_TERMINAL_STATES).stream()
+                .anyMatch(instance -> !Objects.equals(instance.getId(), sourceWorkflow.getId()));
+        if (hasOtherActiveWorkflow) {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
-                    "该数据同步任务已有运行中的实例，请先停止当前实例");
+                    "该数据同步任务已有其他运行中的实例，请先停止当前实例");
         }
     }
 

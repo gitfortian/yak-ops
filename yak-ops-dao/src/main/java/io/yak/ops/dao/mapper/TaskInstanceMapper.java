@@ -24,6 +24,16 @@ public interface TaskInstanceMapper extends BaseMapper<TaskInstance> {
     @Select("SELECT * FROM t_yak_ops_task_instance WHERE id = #{taskInstanceId} FOR UPDATE")
     TaskInstance queryByIdForUpdate(@Param("taskInstanceId") int taskInstanceId);
 
+    @Select("SELECT t.*, CASE WHEN t.id = ("
+            + "SELECT MAX(latest_attempt.id) FROM t_yak_ops_task_instance latest_attempt "
+            + "WHERE latest_attempt.project_code = t.project_code "
+            + "AND latest_attempt.task_type = t.task_type "
+            + "AND latest_attempt.workflow_instance_id = t.workflow_instance_id "
+            + "AND latest_attempt.task_code = t.task_code "
+            + "AND latest_attempt.flag = 1) THEN TRUE ELSE FALSE END AS current_attempt "
+            + "FROM t_yak_ops_task_instance t WHERE t.id = #{taskInstanceId} FOR UPDATE")
+    TaskInstance queryByIdForUpdateWithAttempt(@Param("taskInstanceId") int taskInstanceId);
+
     List<DataSyncExecutionDailyRow> queryDataSyncDailyExecution(@Param("projectCode") long projectCode,
                                                                 @Param("startTime") Date startTime,
                                                                 @Param("endTime") Date endTime);
@@ -98,6 +108,14 @@ public interface TaskInstanceMapper extends BaseMapper<TaskInstance> {
                                                   @Param("taskCode") Long taskCode,
                                                   @Param("states") int[] states,
                                                   @Param("taskExecuteType") TaskExecuteType taskExecuteType);
+
+    IPage<TaskInstance> queryDataSyncExecutionAttempts(
+            IPage<TaskInstance> page,
+            @Param("projectCode") long projectCode,
+            @Param("taskType") String taskType,
+            @Param("taskCode") Long taskCode,
+            @Param("states") int[] states,
+            @Param("taskExecuteType") TaskExecuteType taskExecuteType);
 
     IPage<TaskInstance> queryTaskInstanceListPaging(IPage<TaskInstance> page,
                                                     @Param("projectCode") Long projectCode,

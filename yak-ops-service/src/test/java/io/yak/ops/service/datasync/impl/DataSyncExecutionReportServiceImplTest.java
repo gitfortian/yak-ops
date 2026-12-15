@@ -65,6 +65,32 @@ class DataSyncExecutionReportServiceImplTest {
     }
 
     @Test
+    void ignoresCheckpointReportsForBatchTaskInstances() {
+        when(taskInstanceDao.queryByIdForUpdate(42))
+                .thenReturn(TaskInstance.builder()
+                        .id(42)
+                        .taskType("DATA_SYNC")
+                        .taskExecuteType(TaskExecuteType.BATCH)
+                        .build());
+        when(executionReportDao.queryByExecutionId("execution-1")).thenReturn(null);
+
+        DataSyncReportRequest request = request(1L, "FINAL").toBuilder()
+                .recoveryPoint(DataSyncRecoveryPointReport.builder()
+                        .recoveryPointId("execution-1:checkpoint:7")
+                        .checkpointId("7")
+                        .recoveryType("CHECKPOINT")
+                        .restorePath("file:///checkpoints/chk-7")
+                        .completedAt(300L)
+                        .build())
+                .build();
+
+        DataSyncReportAck ack = service.acceptReport(request);
+
+        assertTrue(ack.isAccepted());
+        verify(recoveryPointDao, never()).saveCheckpointIfAbsent(any());
+    }
+
+    @Test
     void persistsNormalizedOffsetSamplesOnlyForStreamingInstances() {
         when(taskInstanceDao.queryByIdForUpdate(42))
                 .thenReturn(TaskInstance.builder()
@@ -477,6 +503,40 @@ class DataSyncExecutionReportServiceImplTest {
         assertTrue(reports.get(42).contains("SNAPSHOT"));
         assertFalse(reports.containsKey(43));
         verify(executionReportDao).queryByTaskInstanceIds(java.util.List.of(42, 43));
+    }
+
+    @Test
+    void keepsBatchMetricsIndependentAcrossTaskInstanceAttempts() {
+        String firstSnapshot = "{\"batchReport\":{\"version\":1,\"observedAt\":\"2026-12-08T00:00:00Z\","
+                + "\"tables\":[{\"mappingIndex\":0,\"step\":\"FULL\",\"status\":\"FINISHED\","
+                + "\"progressPercent\":100,\"progressUnit\":\"SPLITS\",\"readRows\":50000,"
+                + "\"committedRows\":30000}]}}";
+        String secondSnapshot = "{\"batchReport\":{\"version\":1,\"observedAt\":\"2026-12-08T00:05:00Z\","
+                + "\"tables\":[{\"mappingIndex\":0,\"step\":\"FULL\",\"status\":\"FINISHED\","
+                + "\"progressPercent\":100,\"progressUnit\":\"SPLITS\",\"readRows\":99441,"
+                + "\"committedRows\":99441}]}}";
+        when(executionReportDao.queryByTaskInstanceIds(java.util.List.of(41, 42)))
+                .thenReturn(java.util.List.of(
+                        DataSyncExecutionReport.builder()
+                                .taskInstanceId(41)
+                                .executionId("execution-first")
+                                .latestSnapshotJson(firstSnapshot)
+                                .build(),
+                        DataSyncExecutionReport.builder()
+                                .taskInstanceId(42)
+                                .executionId("execution-second")
+                                .latestSnapshotJson(secondSnapshot)
+                                .build()));
+
+        java.util.Map<Integer, String> reports =
+                service.getLatestExecutionReports(java.util.List.of(41, 42));
+
+        assertTrue(reports.get(41).contains("\"readRows\":50000"));
+        assertTrue(reports.get(41).contains("\"committedRows\":30000"));
+        assertTrue(reports.get(42).contains("\"readRows\":99441"));
+        assertTrue(reports.get(42).contains("\"committedRows\":99441"));
+        assertFalse(reports.get(42).contains("149441"));
+        assertFalse(reports.get(42).contains("129441"));
     }
 
     @Test

@@ -3,13 +3,24 @@ package io.yak.ops.plugin.task.datasync.flink.metrics;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import io.yak.ops.cdc.common.metrics.DataSyncExecutionMetricsRegistry;
+import io.yak.ops.common.metrics.DataSyncTaskMetrics;
+import io.yak.ops.common.logging.TaskLogRegistry;
+import io.yak.ops.extract.master.transportor.DataSyncReportAck;
+import io.yak.ops.extract.master.transportor.DataSyncReportRequest;
+import io.yak.ops.plugin.task.api.TaskExecutionContext;
+import io.yak.ops.plugin.task.datasync.execution.ExecutionCoordinator;
 import io.yak.ops.plugin.task.datasync.execution.ExecutionHandle;
-import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
-import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
+import io.yak.ops.plugin.task.datasync.execution.ExecutionMode;
 import io.yak.ops.plugin.task.datasync.execution.ExecutionState;
 import io.yak.ops.plugin.task.datasync.execution.MiniClusterExecutionService;
+import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
+import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
+import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
+import io.yak.ops.plugin.task.datasync.report.ReportPublisher;
 
 import org.apache.flink.cdc.composer.flink.FlinkPipelineExecution;
+import org.apache.flink.cdc.connectors.jdbc.reader.JdbcSourceReaderMetrics;
 import org.apache.flink.cdc.connectors.mysql.source.metrics.MySqlSourceReaderMetrics;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.metrics.Counter;
@@ -18,6 +29,11 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.sink.RichSinkFunction;
 import org.apache.flink.streaming.api.functions.source.RichParallelSourceFunction;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -41,7 +57,7 @@ class FlinkRestMetricsCollectorMiniClusterTest {
         FlinkRestMetricsCollector metricsCollector =
                 new FlinkRestMetricsCollector();
         ExecutionHandle handle = executionService.submit(
-                createPipeline(), "execution-mini-cluster-metrics", 1);
+                createPipeline(SOURCE_HOLD_MILLIS), "execution-mini-cluster-metrics", 1);
 
         try {
             ExecutionSnapshot runningSnapshot =
@@ -58,12 +74,76 @@ class FlinkRestMetricsCollectorMiniClusterTest {
         }
     }
 
-    private static FlinkPipelineExecution createPipeline() {
+
+    @Test
+    void publishesIndependentFinalMetricsForRepeatedFastFinishingBatchJobs() throws Exception {
+        MiniClusterExecutionService executionService = new MiniClusterExecutionService();
+        FlinkRestMetricsCollector metricsCollector = new FlinkRestMetricsCollector();
+        TableMapping mapping = TableMapping.builder()
+                .sourceTable("source_db.orders")
+                .sinkTable("db.orders")
+                .build();
+
+        for (int run = 0; run < 2; run++) {
+            TaskExecutionContext context = new TaskExecutionContext();
+            context.setTaskInstanceId(42);
+            List<DataSyncReportRequest> reports = new CopyOnWriteArrayList<>();
+            ReportPublisher reportPublisher = request -> {
+                reports.add(request);
+                return DataSyncReportAck.accepted("ACCEPTED", request.getSequence());
+            };
+            ExecutionCoordinator coordinator = new ExecutionCoordinator(
+                    context, executionService, metricsCollector, reportPublisher);
+
+            coordinator.execute(
+                    createJdbcMetricsPipeline(2_006L),
+                    Collections.singletonList(mapping),
+                    null,
+                    null,
+                    ExecutionMode.BATCH);
+
+            DataSyncReportRequest finalReport = reports.stream()
+                    .filter(report -> "FINAL".equals(report.getReportType()))
+                    .findFirst()
+                    .orElse(null);
+            assertNotNull(finalReport);
+            assertEquals("FINISHED", finalReport.getExecutionState());
+            assertEquals("AVAILABLE", finalReport.getMetricsState());
+            assertEquals(2_006L, finalReport.getSummary().getReadRecords());
+            assertEquals(2_006L, finalReport.getSummary().getSnapshotRecords());
+            assertEquals(2_006L, finalReport.getSummary().getCommittedRecords());
+            assertEquals(1, finalReport.getTables().size());
+            assertEquals("source_db.orders", finalReport.getTables().get(0).getSourceTable());
+            assertEquals("db.orders", finalReport.getTables().get(0).getSinkTable());
+            assertEquals(2_006L, finalReport.getTables().get(0).getReadRecords());
+            assertEquals(2_006L, finalReport.getTables().get(0).getCommittedRecords());
+        }
+    }
+
+    private static FlinkPipelineExecution createJdbcMetricsPipeline(long recordCount) {
         StreamExecutionEnvironment environment =
                 StreamExecutionEnvironment.createLocalEnvironment(1, new Configuration());
         environment.setParallelism(1);
         environment.disableOperatorChaining();
-        environment.addSource(new TableMetricsSource(SOURCE_HOLD_MILLIS))
+        environment.addSource(new JdbcMetricsSource(recordCount))
+                .name("jdbc-batch-metrics-source")
+                .setParallelism(1)
+                .addSink(new TableMetricsSink())
+                .name("data-sync-metrics-sink")
+                .setParallelism(1);
+        return new FlinkPipelineExecution(environment, "jdbc-batch-metrics-integration", true);
+    }
+
+    private static FlinkPipelineExecution createPipeline(long sourceHoldMillis) {
+        return createPipeline(sourceHoldMillis, 7L);
+    }
+
+    private static FlinkPipelineExecution createPipeline(long sourceHoldMillis, long recordCount) {
+        StreamExecutionEnvironment environment =
+                StreamExecutionEnvironment.createLocalEnvironment(1, new Configuration());
+        environment.setParallelism(1);
+        environment.disableOperatorChaining();
+        environment.addSource(new TableMetricsSource(sourceHoldMillis, recordCount))
                 .name("data-sync-metrics-source")
                 .setParallelism(1)
                 .addSink(new TableMetricsSink())
@@ -140,13 +220,47 @@ class FlinkRestMetricsCollectorMiniClusterTest {
         assertEquals(7L, table.getCommittedRecords());
     }
 
+    /** Exercises the production bounded JDBC reader counters without an external database. */
+    private static final class JdbcMetricsSource extends RichParallelSourceFunction<Long> {
+
+        private final long recordCount;
+        private volatile boolean running = true;
+
+        private JdbcMetricsSource(long recordCount) {
+            this.recordCount = recordCount;
+        }
+
+        @Override
+        public void run(SourceContext<Long> context) {
+            JdbcSourceReaderMetrics metrics =
+                    new JdbcSourceReaderMetrics(getRuntimeContext().getMetricGroup());
+            org.apache.flink.cdc.common.event.TableId table =
+                    org.apache.flink.cdc.common.event.TableId.tableId("source_db", "orders");
+            metrics.registerTable(table);
+            for (long record = 0; record < recordCount && running; record++) {
+                synchronized (context.getCheckpointLock()) {
+                    context.collect(record);
+                    metrics.recordRead(table);
+                }
+            }
+            metrics.logSummary();
+        }
+
+        @Override
+        public void cancel() {
+            running = false;
+        }
+    }
+
     private static final class TableMetricsSource extends RichParallelSourceFunction<Long> {
 
         private final long holdMillis;
+        private final long recordCount;
         private volatile boolean running = true;
 
-        private TableMetricsSource(long holdMillis) {
+        private TableMetricsSource(long holdMillis, long recordCount) {
             this.holdMillis = holdMillis;
+            this.recordCount = recordCount;
         }
 
         @Override
@@ -156,7 +270,7 @@ class FlinkRestMetricsCollectorMiniClusterTest {
             sourceMetrics.registerMetrics();
             TableId tableId = new TableId("db", null, "orders");
 
-            for (long record = 0; record < 7L && running; record++) {
+            for (long record = 0; record < recordCount && running; record++) {
                 synchronized (context.getCheckpointLock()) {
                     context.collect(record);
                     if (record < 3L) {
@@ -187,6 +301,8 @@ class FlinkRestMetricsCollectorMiniClusterTest {
 
         private transient Counter committedRecords;
         private transient Counter tableCommittedRecords;
+        private transient LongAdder executionCommittedCounter;
+        private transient LongAdder executionTableCommittedCounter;
 
         @Override
         public void invoke(Long value, Context context) {
@@ -197,9 +313,17 @@ class FlinkRestMetricsCollectorMiniClusterTest {
                         .addGroup("schema", "db")
                         .addGroup("table", "orders")
                         .counter("numCommittedRecords");
+                Map<String, String> variables = root.getAllVariables();
+                DataSyncTaskMetrics executionMetrics = DataSyncExecutionMetricsRegistry.registerSink(
+                        TaskLogRegistry.jobIdFromMetricVariables(variables), variables);
+                executionCommittedCounter = executionMetrics.counter("numCommittedRecords");
+                executionTableCommittedCounter = executionMetrics.tableCounter(
+                        "numCommittedRecords", "", "db", "orders");
             }
             committedRecords.inc();
             tableCommittedRecords.inc();
+            executionCommittedCounter.increment();
+            executionTableCommittedCounter.increment();
         }
     }
 }

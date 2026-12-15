@@ -19,6 +19,9 @@ public interface TaskInstanceDao extends IDao<TaskInstance> {
     /** Locks the task instance row for the current transaction. */
     TaskInstance queryByIdForUpdate(int taskInstanceId);
 
+    /** Locks a task instance and resolves whether it is the latest valid attempt within its workflow. */
+    TaskInstance queryByIdForUpdateWithAttempt(int taskInstanceId);
+
     List<DataSyncExecutionDailyRow> queryDataSyncDailyExecution(long projectCode, Date startTime, Date endTime);
 
     List<TaskInstance> queryLatestByTaskCodes(long projectCode, String taskType,
@@ -110,6 +113,10 @@ public interface TaskInstanceDao extends IDao<TaskInstance> {
     IPage<TaskInstance> queryByProjectAndTaskType(IPage<TaskInstance> page, long projectCode,
                                                   String taskType, Long taskCode, int[] states,
                                                   TaskExecuteType taskExecuteType);
+
+    IPage<TaskInstance> queryDataSyncExecutionAttempts(IPage<TaskInstance> page, long projectCode,
+                                                        String taskType, Long taskCode, int[] states,
+                                                        TaskExecuteType taskExecuteType);
 
     IPage<TaskInstance> queryTaskInstanceListPaging(IPage<TaskInstance> page,
                                                     Long projectCode,

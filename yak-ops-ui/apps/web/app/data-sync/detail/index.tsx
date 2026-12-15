@@ -1,15 +1,20 @@
 import { Button, PageHeader, Spinner } from "@yak-ops/yak-ui";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { ScheduleDialog } from "@/app/schedule/dialog/schedule-dialog";
-import { useTaskSchedules } from "@/app/schedule/use-task-schedules";
+import {
+  getWorkflowSchedule,
+  workflowScheduleQueryKey,
+} from "@/service/workflow/management";
 import {
   getCancelableDataSyncWorkflowInstanceId,
   canManageTaskDefinition,
 } from "@/service/data-sync/execution";
 import {
   getDataSyncWorkflowInstance, isWorkflowActive, workflowStatusText,
+  type DataSyncInstanceAction,
 } from "@/service/data-sync";
 import { useActiveTaskInstance } from "./use-active-task-instance";
 import { ExecutionSidebar } from "./execution-sidebar";
@@ -20,20 +25,38 @@ import { useExecutionHistory } from "./use-execution-history";
 import { useExecutionActions } from "./use-execution-actions";
 import { dataSyncInstanceStatusMeta } from "../execution/execution-detail";
 import { InstanceActionConfirmDialog } from "../components/instance-action-dialog";
+import { RunDataSyncTaskDialog } from "../components/run-task-dialog";
+import type { WorkflowAlertOptions } from "@/service/workflow/execution";
 
 export function DataSyncTaskDetailPage() {
   const basePath = "/data-sync";
   const { id: taskId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { currentWorkspace } = useWorkspace();
   const scope = useDetailScope();
   const { task, taskLoading, dataSources, updatedBy } = useTaskInformation(taskId, scope);
   const realtime = task?.syncType === "REALTIME";
   const supportsScheduling = task?.syncType === "OFFLINE" && !task?.archived;
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
-  const [historyScheduleId, setHistoryScheduleId] = useState<string>();
-  const schedules = useTaskSchedules(supportsScheduling && taskId ? [taskId] : []);
-  const hasEnabledSchedule = Boolean(taskId && schedules.records.get(taskId)?.enabled);
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [runAlert, setRunAlert] = useState<WorkflowAlertOptions>({ warningType: "NONE" });
+  const [pendingInstanceAction, setPendingInstanceAction] = useState<DataSyncInstanceAction>();
+  const [scheduleInitialTab, setScheduleInitialTab] = useState<"config" | "history">("config");
+  const workflowCode = task?.workflowCode ? Number(task.workflowCode) : undefined;
+  const validWorkflowCode = workflowCode && Number.isFinite(workflowCode) ? workflowCode : undefined;
+  const workspaceId = currentWorkspace?.id ? String(currentWorkspace.id) : "";
+  const scheduleQueryKey = workflowScheduleQueryKey(workspaceId, validWorkflowCode ?? 0);
+  const scheduleQuery = useQuery({
+    queryKey: scheduleQueryKey,
+    queryFn: ({ signal }) => getWorkflowSchedule(validWorkflowCode!, signal),
+    enabled: Boolean(scope && workspaceId && validWorkflowCode),
+    retry: false,
+    refetchInterval: (query) =>
+      supportsScheduling && query.state.data?.releaseState === "ONLINE" ? 5000 : false,
+  });
+  const hasEnabledSchedule = supportsScheduling && scheduleQuery.data?.releaseState === "ONLINE";
   const {
     workflow,
     activeInstance,
@@ -79,7 +102,7 @@ export function DataSyncTaskDetailPage() {
   const selectedWorkflow = workflowDetailQuery.data ??
     (workflow && String(workflow.id) === workflowInstanceId ? workflow : undefined);
   const cancelWorkflowInstanceId = getCancelableDataSyncWorkflowInstanceId(workflow, activeInstance);
-  const { run, cancel, copyTaskId, running, canceling, pendingWorkflowInstanceId } = useExecutionActions({
+  const { run, cancel, performInstanceAction, copyTaskId, running, canceling, instanceActionPending, pendingWorkflowInstanceId } = useExecutionActions({
     taskId,
     task,
     canStart,
@@ -132,11 +155,11 @@ export function DataSyncTaskDetailPage() {
                   size="sm"
                   isDisabled={Boolean(task.configurationError)}
                   onClick={() => {
-                    setHistoryScheduleId(undefined);
+                    setScheduleInitialTab("config");
                     setScheduleOpen(true);
                   }}
                 >
-                  调度
+                  调度设置
                 </Button>
               ) : null}
               {task.archived ? (
@@ -164,7 +187,7 @@ export function DataSyncTaskDetailPage() {
                     size="sm"
                     isPending={running}
                     isDisabled={!canStart}
-                    onClick={() => void run()}
+                    onClick={() => setRunDialogOpen(true)}
                   >
                     {realtime ? "启动" : "运行"}
                   </Button>
@@ -211,27 +234,71 @@ export function DataSyncTaskDetailPage() {
               onAutoRefreshChange={setAutoRefresh}
               refreshing={refreshing}
               onRefresh={() => void refreshExecution()}
-              onViewScheduleHistory={(id) => {
-                setHistoryScheduleId(id);
+              activeWorkflowInstanceId={activeWorkflow ? workflow?.id : undefined}
+              scheduleTimeZone={scheduleQuery.data?.timezoneId}
+              taskOnline={task.status === "ONLINE" && !task.archived && !task.configurationError}
+              instanceActionPending={instanceActionPending}
+              onRequestInstanceAction={setPendingInstanceAction}
+              onViewScheduleHistory={validWorkflowCode ? () => {
+                setScheduleInitialTab("history");
                 setScheduleOpen(true);
-              }}
+              } : undefined}
             />
           </div>
         </div>
       </div>
-      {supportsScheduling || Boolean(historyScheduleId) ? (
+      {validWorkflowCode ? (
         <ScheduleDialog
-          targetId={task.id}
+          workflowCode={validWorkflowCode}
+          workspaceId={workspaceId}
           published={task.status === "ONLINE" && !task.configurationError}
+          editable={supportsScheduling}
           open={scheduleOpen}
-          historyScheduleId={historyScheduleId}
+          initialTab={scheduleInitialTab}
           onClose={() => setScheduleOpen(false)}
-          onChanged={schedules.refresh}
-          onViewInstance={(id) => {
-            selectSubmitted(id);
+          onChanged={() => void queryClient.invalidateQueries({ queryKey: scheduleQueryKey })}
+          onViewInstance={selectWorkflowSubmitted}
+        />
+      ) : null}
+      {runDialogOpen ? (
+        <RunDataSyncTaskDialog
+          task={task}
+          initialAlert={runAlert}
+          pending={running}
+          onClose={() => {
+            if (!running) setRunDialogOpen(false);
+          }}
+          onRun={async (options) => {
+            const started = await run(options);
+            if (started) {
+              setRunAlert({
+                warningType: options.warningType ?? "NONE",
+                warningGroupId: options.warningGroupId,
+              });
+              setRunDialogOpen(false);
+            }
           }}
         />
       ) : null}
+      <InstanceActionConfirmDialog
+        open={Boolean(pendingInstanceAction)}
+        syncType={realtime ? "REALTIME" : "OFFLINE"}
+        action={pendingInstanceAction}
+        taskName={task.name}
+        instanceId={selectedInstance?.id}
+        pending={instanceActionPending}
+        onCancel={() => setPendingInstanceAction(undefined)}
+        onConfirm={() => {
+          if (!pendingInstanceAction || !selectedInstance) return;
+          void performInstanceAction(
+            selectedInstance.id,
+            selectedInstance.workflowInstanceId,
+            pendingInstanceAction,
+          ).then((success) => {
+            if (success) setPendingInstanceAction(undefined);
+          });
+        }}
+      />
       <InstanceActionConfirmDialog
         open={stopConfirmOpen}
         syncType={realtime ? "REALTIME" : "OFFLINE"}

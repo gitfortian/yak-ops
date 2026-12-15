@@ -28,6 +28,7 @@ import io.yak.ops.api.utils.Result;
 import io.yak.ops.api.utils.SensitivePropertyUtils;
 import io.yak.ops.api.vo.WorkflowInstanceSummaryVO;
 import io.yak.ops.common.constants.Constants;
+import io.yak.ops.common.enums.CommandType;
 import io.yak.ops.common.enums.ContextType;
 import io.yak.ops.common.enums.Flag;
 import io.yak.ops.common.enums.WorkflowExecutionStatus;
@@ -221,6 +222,7 @@ public class WorkflowInstanceServiceImpl extends BaseServiceImpl implements Work
                                                                                  WorkflowExecutionStatus stateType,
                                                                                  String host,
                                                                                  WorkflowBusinessType businessType,
+                                                                                 CommandType commandType,
                                                                                  String otherParamsJson,
                                                                                  Integer pageNo,
                                                                                  Integer pageSize) {
@@ -251,7 +253,8 @@ public class WorkflowInstanceServiceImpl extends BaseServiceImpl implements Work
                 host,
                 start,
                 end,
-                businessType == null ? null : businessType.name());
+                businessType == null ? null : businessType.name(),
+                commandType == null ? null : commandType.getCode());
 
         List<WorkflowInstanceSummaryDto> workflowInstances = workflowInstanceList.getRecords();
         List<Integer> userIds = Collections.emptyList();

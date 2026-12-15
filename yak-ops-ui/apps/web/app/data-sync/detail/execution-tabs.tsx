@@ -1,7 +1,13 @@
 import { Button, Spinner, Switch, Tabs, TabsList, TabsPanel, TabsTab } from "@yak-ops/yak-ui";
 import { RefreshCw } from "lucide-react";
-import { workflowStatusText, type DataSyncInstanceRecord,
-  type DataSyncWorkflowInstance, type WorkflowExecutionStatus } from "@/service/data-sync";
+import {
+  workflowStatusText,
+  type DataSyncInstanceAction,
+  type DataSyncInstanceRecord,
+  type DataSyncWorkflowInstance,
+  type WorkflowExecutionStatus,
+} from "@/service/data-sync";
+import { dataSyncInstanceActionLabel } from "../components/instance-action-dialog";
 import {
   DataSyncExecutionDetailContent,
   DataSyncExecutionDetailSkeleton,
@@ -23,7 +29,12 @@ interface Props {
   onAutoRefreshChange: (value: boolean) => void;
   refreshing: boolean;
   onRefresh: () => void;
-  onViewScheduleHistory: (id?: string) => void;
+  onViewScheduleHistory?: () => void;
+  activeWorkflowInstanceId?: number;
+  scheduleTimeZone?: string;
+  taskOnline: boolean;
+  instanceActionPending: boolean;
+  onRequestInstanceAction: (action: DataSyncInstanceAction) => void;
 }
 export function ExecutionTabs({
   workflow,
@@ -39,6 +50,11 @@ export function ExecutionTabs({
   refreshing,
   onRefresh,
   onViewScheduleHistory,
+  activeWorkflowInstanceId,
+  scheduleTimeZone,
+  taskOnline,
+  instanceActionPending,
+  onRequestInstanceAction,
 }: Props) {
   const changeTab = onChangeTab;
   const setAutoRefresh = onAutoRefreshChange;
@@ -55,8 +71,33 @@ export function ExecutionTabs({
       return [];
     }
   })();
+  const viewingAnotherActiveWorkflow = Boolean(
+    activeWorkflowInstanceId &&
+    selectedInstance &&
+    selectedInstance.workflowInstanceId !== activeWorkflowInstanceId,
+  );
+  const selectedActions = taskOnline && !viewingAnotherActiveWorkflow
+    ? (selectedInstance?.availableActions ?? []).filter((action) => action !== "STOP")
+    : [];
   const controls = (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
+      {selectedActions.map((action) => (
+        <Button
+          key={action}
+          variant="secondary"
+          size="sm"
+          isPending={instanceActionPending}
+          isDisabled={instanceActionPending}
+          onClick={() => onRequestInstanceAction(action)}
+        >
+          {dataSyncInstanceActionLabel(realtime ? "REALTIME" : "OFFLINE", action)}
+        </Button>
+      ))}
+      {viewingAnotherActiveWorkflow && selectedInstance?.availableActions?.some((action) => action !== "STOP") ? (
+        <span className="text-xs text-[var(--yak-components-muted-text)]">
+          当前任务已有其他运行实例，历史实例暂不可操作
+        </span>
+      ) : null}
       <label className="flex items-center gap-2 text-xs text-[var(--yak-components-collapse-section-icon)]">
         自动刷新
         <Switch size="small" checked={autoRefresh} onCheckedChange={setAutoRefresh} />
@@ -84,13 +125,19 @@ export function ExecutionTabs({
 
       <TabsPanel value="status" className="pt-4">
         {selectedInstance ? (
-          <DataSyncExecutionDetailContent
-            record={selectedInstance}
-            onViewScheduleHistory={() => {
-              onViewScheduleHistory(selectedInstance.scheduleId || undefined);
-            }}
-            controls={controls}
-          />
+          <>
+            {viewingAnotherActiveWorkflow ? (
+              <div className="mb-3 rounded-md bg-[#f7f8fa] px-3 py-2 text-xs text-[var(--yak-components-muted-text)]">
+                当前展示的是历史执行记录；任务已有其他实例运行，历史实例暂不可操作。
+              </div>
+            ) : null}
+            <DataSyncExecutionDetailContent
+              record={selectedInstance}
+              scheduleTimeZone={scheduleTimeZone}
+              onViewScheduleHistory={onViewScheduleHistory}
+              controls={controls}
+            />
+          </>
         ) : pendingWorkflowId ? (
           <div className="rounded-lg border border-[var(--yak-components-panel-border)] p-5">
             <div className="text-sm font-medium">

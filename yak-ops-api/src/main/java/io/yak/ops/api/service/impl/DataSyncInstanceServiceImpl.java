@@ -70,7 +70,9 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
@@ -158,7 +160,7 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
         if (taskCode != null) {
             requireTask(projectCode, taskCode, true);
         }
-        IPage<TaskInstance> instances = taskInstanceDao.queryByProjectAndTaskType(
+        IPage<TaskInstance> instances = taskInstanceDao.queryDataSyncExecutionAttempts(
                 new Page<>(pageNo, pageSize), projectCode, TASK_TYPE, taskCode,
                 status == null ? null : new int[]{status.getCode()},
                 syncType == null ? null : syncType.toTaskExecuteType());
@@ -279,6 +281,10 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
     @Override
     public DataSyncInstanceVO getInstance(User user, long projectCode, int instanceId) {
         TaskInstance instance = requireInstance(user, projectCode, instanceId);
+        TaskInstance latestAttempt = taskInstanceDao.queryByWorkflowInstanceIdAndTaskCode(
+                instance.getWorkflowInstanceId(), instance.getTaskCode());
+        instance.setCurrentAttempt(latestAttempt != null
+                && Objects.equals(latestAttempt.getId(), instance.getId()));
         return toInstanceVOs(Collections.singletonList(instance)).get(0);
     }
 
@@ -291,10 +297,14 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "action");
         }
 
-        TaskInstance instance = taskInstanceDao.queryByIdForUpdate(instanceId);
+        TaskInstance instance = taskInstanceDao.queryByIdForUpdateWithAttempt(instanceId);
         if (instance == null || instance.getProjectCode() != projectCode
                 || !TASK_TYPE.equals(instance.getTaskType())) {
             throw new ServiceException(Status.RESOURCE_NOT_EXIST_OR_NO_PERMISSION);
+        }
+        if (instance.getFlag() == Flag.NO || Boolean.FALSE.equals(instance.getCurrentAttempt())) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
+                    "历史执行尝试不能执行操作，请选择当前执行尝试");
         }
         TaskDefinition lockedDefinition = taskDefinitionDao.queryByCodeForUpdate(instance.getTaskCode());
         if (lockedDefinition == null || lockedDefinition.getProjectCode() != projectCode
@@ -341,7 +351,26 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
     public DataSyncExecutionReportVO getInstanceReport(User user, long projectCode, int instanceId) {
         requireInstance(user, projectCode, instanceId);
         DataSyncExecutionReportDetail report = dataSyncExecutionReportService.getLatestReport(instanceId);
-        return toExecutionReportVO(report);
+        log.info(
+                "Loaded data sync instance report for API response, projectCode={}, taskInstanceId={}, reportFound={}, executionId={}, metricsState={}, finalized={}, tableCount={}, tables={}",
+                projectCode,
+                instanceId,
+                report != null,
+                report == null ? null : report.getExecutionId(),
+                report == null ? null : report.getMetricsState(),
+                report == null ? null : report.isFinalized(),
+                report == null || report.getTables() == null ? 0 : report.getTables().size(),
+                report == null ? null : report.getTables());
+        DataSyncExecutionReportVO result = toExecutionReportVO(report);
+        log.info(
+                "Mapped data sync instance report to API VO, taskInstanceId={}, reportFound={}, metricsState={}, finalSnapshot={}, tableCount={}, tables={}",
+                instanceId,
+                result != null,
+                result == null ? null : result.getMetricsState(),
+                result == null ? null : result.getFinalSnapshot(),
+                result == null || result.getTables() == null ? 0 : result.getTables().size(),
+                result == null ? null : result.getTables());
+        return result;
     }
 
     private static DataSyncExecutionReportVO toExecutionReportVO(DataSyncExecutionReportDetail report) {
@@ -548,6 +577,7 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
                 instance, workflow, taskReleaseState, recoveryPoint != null && recoveryPoint.isUsable());
         return DataSyncInstanceVO.builder()
                 .id(String.valueOf(instance.getId()))
+                .currentAttempt(instance.getFlag() != Flag.NO)
                 .definitionId(String.valueOf(instance.getTaskCode()))
                 .taskName(instance.getName())
                 .definitionVersion(instance.getTaskDefinitionVersion())
@@ -556,9 +586,12 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
                 .triggerType(workflow == null
                         ? (stream ? "MANUAL" : null)
                         : (workflow.getCommandType() == null ? null : workflow.getCommandType().name()))
+                .scheduledTime(workflow == null ? null : workflow.getScheduleTime())
                 .status(instance.getState())
                 .workflowStatus(workflow == null ? null : workflow.getState())
                 .availableActions(availableActions)
+                .currentAttempt(instance.getCurrentAttempt() == null
+                        ? instance.getFlag() != Flag.NO : instance.getCurrentAttempt())
                 .recoveryPointAvailable(recoveryPoint != null && recoveryPoint.isUsable())
                 .recoveryPointTime(recoveryPoint == null
                         ? null
@@ -589,6 +622,8 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
             ReleaseState taskReleaseState,
             boolean recoveryPointAvailable) {
         if (instance == null || instance.getState() == null
+                || instance.getFlag() == Flag.NO
+                || Boolean.FALSE.equals(instance.getCurrentAttempt())
                 || workflow == null || workflow.getState() == null
                 || workflow.getState() == WorkflowExecutionStatus.FAILOVER) {
             return Collections.emptyList();
@@ -598,16 +633,12 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
         WorkflowExecutionStatus workflowState = workflow.getState();
         if (instance.getTaskExecuteType() == TaskExecuteType.STREAM) {
             appendStreamActions(instance, workflowState, recoveryPointAvailable, actions);
-        } else if (workflowState.isCanStop()) {
-            actions.add(DataSyncInstanceAction.STOP);
-        } else if (workflowState.isPaused() || workflowState.isStopped()) {
-            actions.add(DataSyncInstanceAction.RESUME);
-            actions.add(DataSyncInstanceAction.RERUN);
-        } else if (workflowState.isFailure()) {
-            actions.add(DataSyncInstanceAction.RECOVER_FAILURE);
-            actions.add(DataSyncInstanceAction.RERUN);
-        } else if (workflowState.isFinalState()) {
-            actions.add(DataSyncInstanceAction.RERUN);
+        } else if (instance.getTaskExecuteType() == TaskExecuteType.BATCH) {
+            if (workflowState.isCanStop()) {
+                actions.add(DataSyncInstanceAction.STOP);
+            } else if (workflowState.isFinalState()) {
+                actions.add(DataSyncInstanceAction.RERUN);
+            }
         }
 
         if (taskReleaseState != ReleaseState.ONLINE) {

@@ -16,6 +16,7 @@ import io.yak.ops.api.utils.Result;
 import io.yak.ops.api.utils.SensitivePropertyUtils;
 import io.yak.ops.api.vo.WorkflowInstanceSummaryVO;
 import io.yak.ops.common.constants.Constants;
+import io.yak.ops.common.enums.CommandType;
 import io.yak.ops.common.enums.WorkflowExecutionStatus;
 import io.yak.ops.dao.entity.AbstractTaskInstanceContext;
 import io.yak.ops.dao.entity.TaskInstanceDependentDetails;
@@ -85,6 +86,7 @@ public class WorkflowInstanceController extends BaseController {
             @Parameter(name = "executorName", description = "EXECUTOR_NAME", schema = @Schema(implementation = String.class)),
             @Parameter(name = "stateType", description = "EXECUTION_STATUS", schema = @Schema(implementation = WorkflowExecutionStatus.class)),
             @Parameter(name = "host", description = "HOST", schema = @Schema(implementation = String.class)),
+            @Parameter(name = "commandType", description = "COMMAND_TYPE", schema = @Schema(implementation = CommandType.class)),
             @Parameter(name = "startDate", description = "START_DATE", schema = @Schema(implementation = String.class)),
             @Parameter(name = "endDate", description = "END_DATE", schema = @Schema(implementation = String.class)),
             @Parameter(name = "pageNo", description = "PAGE_NO", required = true, schema = @Schema(implementation = int.class, example = "1")),
@@ -101,6 +103,7 @@ public class WorkflowInstanceController extends BaseController {
                                                                                  @RequestParam(value = "stateType", required = false) WorkflowExecutionStatus stateType,
                                                                                  @RequestParam(value = "host", required = false) String host,
                                                                                  @RequestParam(value = "businessType", required = false) WorkflowBusinessType businessType,
+                                                                                 @RequestParam(value = "commandType", required = false) CommandType commandType,
                                                                                  @RequestParam(value = "startDate", required = false) String startTime,
                                                                                  @RequestParam(value = "endDate", required = false) String endTime,
                                                                                  @RequestParam(value = "otherParamsJson", required = false) String otherParamsJson,
@@ -112,7 +115,7 @@ public class WorkflowInstanceController extends BaseController {
         return workflowInstanceService.queryWorkflowInstanceList(loginUser, projectCode, workflowDefinitionCode,
                 startTime,
                 endTime,
-                searchVal, executorName, stateType, host, businessType, otherParamsJson, pageNo, pageSize);
+                searchVal, executorName, stateType, host, businessType, commandType, otherParamsJson, pageNo, pageSize);
     }
 
     /**

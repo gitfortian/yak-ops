@@ -64,6 +64,7 @@ import FieldSpreadsheet from "./field-spreadsheet/field-spreadsheet";
 import { DorisPublishModal } from "./doris-publish-modal";
 import { DorisPublishHistoryPanel } from "./doris-publish-history-panel";
 import SourceFieldImportCard from "./source-field-import-card";
+import { IndicatorImportCard } from "./indicator-import/indicator-import-card";
 import {
   fieldsForSave,
   validateDimensionFields,
@@ -426,15 +427,23 @@ export function DimensionEditor({
   const fieldStandardOptions = (fieldStandardsQuery.data || []).map((record) => ({
     value: String(record.id || ""),
     label: optionLabel(record, ["cnName", "enName", "enShortName"]),
+    searchText: [record.cnName, record.enName, record.enShortName, record.unitName].filter(Boolean).join(" "),
   })).filter((option) => option.value);
   const codeStandardOptions = (codeStandardsQuery.data || []).map((record) => ({
     value: String(record.id || ""),
     label: optionLabel(record, ["cnName", "enName", "enShortName"]),
+    searchText: [record.cnName, record.enName, record.enShortName, record.unitName].filter(Boolean).join(" "),
   })).filter((option) => option.value);
   const unitOptions = (unitsQuery.data || []).map((record) => ({
     value: String(record.id || ""),
     label: optionLabel(record, ["cnName", "enName", "enShortName", "unitName"]),
+    searchText: [record.cnName, record.enName, record.enShortName, record.unitName].filter(Boolean).join(" "),
   })).filter((option) => option.value);
+  const fieldOptionStatus = {
+    fieldStdId: { loading: fieldStandardsQuery.isFetching, error: fieldStandardsQuery.isError },
+    codeStdId: { loading: codeStandardsQuery.isFetching, error: codeStandardsQuery.isError },
+    unitId: { loading: unitsQuery.isFetching, error: unitsQuery.isError },
+  };
   const isDim = selectedTableType === "DIM";
   const isDetail = selectedTableType === "DETAIL";
   const isSummary = selectedTableType === "SUMMARY";
@@ -787,7 +796,7 @@ export function DimensionEditor({
   const partitionFields = fields.filter((field) => field.fieldType === "PARTITION");
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 bg-white">
+    <div data-dimension-editor className="relative flex h-full min-h-0 w-full min-w-0 flex-1 bg-white">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--yak-components-panel-border)] px-4 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1153,6 +1162,8 @@ export function DimensionEditor({
               <>
                 <section className="bg-white p-4">
                   <FormSectionHeader title="字段管理" />
+                  {(isSummary || isApplication) && <IndicatorImportCard projectCode={projectCode} fields={propertyFields} allFields={fields}
+                    disabled={Boolean(recordId && fieldsQuery.isFetching)} onChange={(nextFields) => updateFieldGroup("PROPERTY", nextFields)} />}
                   <SourceFieldImportCard
                     projectCode={projectCode}
                     fields={propertyFields}
@@ -1166,6 +1177,7 @@ export function DimensionEditor({
                     codeStandardOptions={codeStandardOptions}
                     unitOptions={unitOptions}
                     fieldTypeOptions={fieldTypeOptions}
+                    optionStatus={fieldOptionStatus}
                     loading={Boolean(recordId && fieldsQuery.isFetching)}
                     error={Boolean(recordId && fieldsQuery.isError)}
                     onChange={(nextFields) => updateFieldGroup("PROPERTY", nextFields)}
@@ -1182,6 +1194,7 @@ export function DimensionEditor({
                     codeStandardOptions={codeStandardOptions}
                     unitOptions={unitOptions}
                     fieldTypeOptions={fieldTypeOptions}
+                    optionStatus={fieldOptionStatus}
                     loading={Boolean(recordId && fieldsQuery.isFetching)}
                     error={Boolean(recordId && fieldsQuery.isError)}
                     onChange={(nextFields) => updateFieldGroup("PARTITION", nextFields)}

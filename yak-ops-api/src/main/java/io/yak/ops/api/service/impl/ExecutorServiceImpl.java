@@ -26,6 +26,7 @@ import io.yak.ops.common.enums.Flag;
 import io.yak.ops.common.enums.ReleaseState;
 import io.yak.ops.common.enums.Priority;
 import io.yak.ops.common.enums.TaskDependType;
+import io.yak.ops.common.enums.WorkflowExecutionStatus;
 import io.yak.ops.common.enums.WarningType;
 import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.dao.entity.Command;
@@ -124,20 +125,53 @@ public class ExecutorServiceImpl extends BaseServiceImpl implements ExecutorServ
             throw new ServiceException(Status.WORKFLOW_DEFINITION_NOT_EXIST,
                     String.valueOf(triggerRequest.getWorkflowDefinitionCode()));
         }
-        // Serialize ordinary manual runs with instance actions for DataSync tasks.
         WorkflowDefinition workflowDefinition = triggerWorkflowDTO.getWorkflowDefinition();
-        TaskDefinition taskDefinition = taskDefinitionDao.queryByCode(workflowDefinition.getCode());
-        if (taskDefinition != null && "DATA_SYNC".equals(taskDefinition.getTaskType())) {
-            TaskDefinition lockedTaskDefinition = taskDefinitionDao.queryByCodeForUpdate(workflowDefinition.getCode());
-            if (lockedTaskDefinition == null
-                    || !"DATA_SYNC".equals(lockedTaskDefinition.getTaskType())
-                    || lockedTaskDefinition.getProjectCode() != triggerRequest.getProjectCode()) {
-                throw new ServiceException(Status.RESOURCE_NOT_EXIST_OR_NO_PERMISSION);
-            }
-        }
+        // Serialize manual DataSync runs with instance actions using the task-node definition row.
+        TaskDefinition lockedDataSyncDefinition =
+                lockDataSyncTaskDefinition(workflowDefinition, triggerRequest.getProjectCode());
+
         // todo: use validator chain
         triggerWorkflowDTOValidator.validate(triggerWorkflowDTO);
+        if (lockedDataSyncDefinition != null
+                && !workflowInstanceDao.queryByWorkflowDefinitionCodeAndStatus(
+                        workflowDefinition.getCode(),
+                        WorkflowExecutionStatus.NOT_TERMINAL_STATES).isEmpty()) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
+                    "该数据同步任务已有运行中的实例，请先停止当前实例");
+        }
         return executorClient.triggerWorkflowDefinition().execute(triggerWorkflowDTO);
+    }
+
+    private TaskDefinition lockDataSyncTaskDefinition(WorkflowDefinition workflowDefinition, long projectCode) {
+        List<WorkflowTaskRelation> relations =
+                workflowTaskRelationDao.queryWorkflowTaskRelationsByWorkflowDefinitionCode(
+                        workflowDefinition.getCode(), workflowDefinition.getVersion());
+        if (relations == null || relations.isEmpty()) {
+            return null;
+        }
+
+        Set<Long> taskCodes = relations.stream()
+                .map(WorkflowTaskRelation::getPostTaskCode)
+                .collect(Collectors.toSet());
+        List<TaskDefinition> taskDefinitions = taskDefinitionDao.queryByCodes(taskCodes);
+        if (taskDefinitions == null || taskDefinitions.isEmpty()) {
+            return null;
+        }
+
+        TaskDefinition dataSyncTask = taskDefinitions.stream()
+                .filter(task -> "DATA_SYNC".equals(task.getTaskType()))
+                .findFirst()
+                .orElse(null);
+        if (dataSyncTask == null) {
+            return null;
+        }
+
+        TaskDefinition locked = taskDefinitionDao.queryByCodeForUpdate(dataSyncTask.getCode());
+        if (locked == null || !"DATA_SYNC".equals(locked.getTaskType())
+                || locked.getProjectCode() != projectCode) {
+            throw new ServiceException(Status.RESOURCE_NOT_EXIST_OR_NO_PERMISSION);
+        }
+        return locked;
     }
 
     @Override

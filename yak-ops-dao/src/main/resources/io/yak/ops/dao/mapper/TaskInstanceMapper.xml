@@ -125,6 +125,7 @@
         where workflow_instance_id = #{workflowInstanceId}
         and task_code = #{taskCode}
         and flag = 1
+        order by id desc
         limit 1
     </select>
     <select id="queryByWorkflowInstanceIdsAndTaskCodes" resultType="io.yak.ops.dao.entity.TaskInstance">
@@ -146,6 +147,7 @@
         </if>
     </select>
 
+    <!-- Counts execution attempts, including superseded flag=0 rows; this is not a logical workflow-run count. -->
     <select id="queryDataSyncDailyExecution" resultType="io.yak.ops.dao.model.DataSyncExecutionDailyRow">
         select date(submit_time) as bucket_date,
                task_execute_type as execute_type,
@@ -180,6 +182,36 @@
             </foreach>
         </if>
         order by id desc
+    </select>
+    <!-- DATA_SYNC history includes every execution attempt, including superseded task instances. -->
+    <select id="queryDataSyncExecutionAttempts" resultType="io.yak.ops.dao.entity.TaskInstance">
+        select
+        <include refid="listSql"/>,
+        case when instance.id = (
+            select max(latest_attempt.id)
+            from t_yak_ops_task_instance latest_attempt
+            where latest_attempt.project_code = instance.project_code
+              and latest_attempt.task_type = instance.task_type
+              and latest_attempt.workflow_instance_id = instance.workflow_instance_id
+              and latest_attempt.task_code = instance.task_code
+              and latest_attempt.flag = 1
+        ) then true else false end as current_attempt
+        from t_yak_ops_task_instance instance
+        where instance.project_code = #{projectCode}
+          and instance.task_type = #{taskType}
+        <if test="taskCode != null">
+            and instance.task_code = #{taskCode}
+        </if>
+        <if test="taskExecuteType != null">
+            and instance.task_execute_type = #{taskExecuteType}
+        </if>
+        <if test="states != null and states.length != 0">
+            and instance.state in
+            <foreach collection="states" item="state" open="(" separator="," close=")">
+                #{state}
+            </foreach>
+        </if>
+        order by instance.id desc
     </select>
     <select id="queryTaskInstanceListPaging" resultType="io.yak.ops.dao.entity.TaskInstance">
         select

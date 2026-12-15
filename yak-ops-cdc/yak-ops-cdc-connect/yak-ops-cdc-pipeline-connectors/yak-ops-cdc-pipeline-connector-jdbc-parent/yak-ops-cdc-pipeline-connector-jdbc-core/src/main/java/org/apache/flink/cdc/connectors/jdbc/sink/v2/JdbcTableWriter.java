@@ -1,14 +1,22 @@
 package org.apache.flink.cdc.connectors.jdbc.sink.v2;
 
+import io.yak.ops.common.logging.TaskLogRegistry;
+import io.yak.ops.cdc.common.metrics.DataSyncExecutionMetricsRegistry;
+import io.yak.ops.common.metrics.DataSyncTaskMetrics;
+
 import org.apache.flink.cdc.common.event.TableId;
 import org.apache.flink.cdc.common.schema.Schema;
 import org.apache.flink.cdc.connectors.jdbc.internal.JdbcOutputFormatBuilder;
 import org.apache.flink.cdc.connectors.jdbc.internal.data.JdbcRowData;
 import org.apache.flink.cdc.connectors.jdbc.internal.output.RichJdbcOutputFormat;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.flink.metrics.Counter;
 import org.apache.flink.metrics.MetricGroup;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
+import java.util.concurrent.atomic.LongAdder;
 
 import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.apache.flink.util.Preconditions.checkNotNull;
@@ -22,6 +30,8 @@ public class JdbcTableWriter implements AutoCloseable {
     private final RichJdbcOutputFormat outputFormat;
     private final Counter executionCommittedRecords;
     private final Counter tableCommittedRecords;
+    private final LongAdder executionRegistryCounter;
+    private final LongAdder tableRegistryCounter;
     private long pendingRecords;
 
     public JdbcTableWriter(
@@ -35,16 +45,27 @@ public class JdbcTableWriter implements AutoCloseable {
         checkNotNull(schema);
         this.outputFormat = checkNotNull(outputFormatBuilder).build(tableId, schema);
         this.executionCommittedRecords = executionCommittedRecords;
+        Map<String, String> metricVariables = parentMetricGroup == null
+                ? Collections.emptyMap()
+                : parentMetricGroup.getAllVariables();
+        DataSyncTaskMetrics executionMetrics = DataSyncExecutionMetricsRegistry.registerSink(
+                TaskLogRegistry.jobIdFromMetricVariables(metricVariables), metricVariables);
+        this.executionRegistryCounter = executionMetrics.counter(COMMITTED_RECORDS);
+        this.tableRegistryCounter = executionMetrics.tableCounter(
+                COMMITTED_RECORDS,
+                tableId.getNamespace(),
+                tableId.getSchemaName(),
+                tableId.getTableName());
         this.tableCommittedRecords =
                 parentMetricGroup == null
                         ? null
                         : parentMetricGroup
                                 .addGroup(
                                         "namespace",
-                                        tableId.getNamespace() == null ? "" : tableId.getNamespace())
+                                        StringUtils.defaultString(tableId.getNamespace()))
                                 .addGroup(
                                         "schema",
-                                        tableId.getSchemaName() == null ? "" : tableId.getSchemaName())
+                                        StringUtils.defaultString(tableId.getSchemaName()))
                                 .addGroup("table", tableId.getTableName())
                                 .counter(COMMITTED_RECORDS);
     }
@@ -62,6 +83,8 @@ public class JdbcTableWriter implements AutoCloseable {
     public void flush() throws IOException {
         outputFormat.flush();
         if (pendingRecords > 0) {
+            executionRegistryCounter.add(pendingRecords);
+            tableRegistryCounter.add(pendingRecords);
             if (executionCommittedRecords != null) {
                 executionCommittedRecords.inc(pendingRecords);
             }

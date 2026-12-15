@@ -2,6 +2,7 @@ package io.yak.ops.plugin.task.datasync.execution;
 
 import io.yak.ops.common.logging.TaskLogContext;
 import io.yak.ops.common.logging.TaskLogRegistry;
+import io.yak.ops.cdc.common.metrics.DataSyncExecutionMetricsRegistry;
 
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
@@ -48,6 +49,16 @@ public class MiniClusterExecutionService implements ExecutionService {
             String executionId,
             int taskInstanceId,
             String restorePath) throws Exception {
+        return submit(execution, executionId, taskInstanceId, restorePath, null);
+    }
+
+    @Override
+    public ExecutionHandle submit(
+            FlinkPipelineExecution execution,
+            String executionId,
+            int taskInstanceId,
+            String restorePath,
+            ExecutionMode executionMode) throws Exception {
         if (execution == null || executionId == null || executionId.trim().isEmpty()) {
             throw new IllegalArgumentException("Execution and executionId are required");
         }
@@ -61,6 +72,10 @@ public class MiniClusterExecutionService implements ExecutionService {
         JobGraph jobGraph = execution.getJobGraph();
         JobID jobId = jobGraph.getJobID();
         String jobIdValue = jobId.toHexString();
+        boolean captureBatchMetrics = executionMode == ExecutionMode.BATCH;
+        if (captureBatchMetrics) {
+            DataSyncExecutionMetricsRegistry.start(jobIdValue);
+        }
         if (restorePath != null && !restorePath.trim().isEmpty()) {
             jobGraph.setSavepointRestoreSettings(SavepointRestoreSettings.forPath(restorePath, false));
         }
@@ -72,7 +87,9 @@ public class MiniClusterExecutionService implements ExecutionService {
         Configuration configuration = new Configuration();
         configuration.set(RestOptions.ADDRESS, "127.0.0.1");
         configuration.set(RestOptions.BIND_ADDRESS, "127.0.0.1");
-        configuration.set(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL, Duration.ofSeconds(1));
+        // Keep the JobManager metric cache fresh enough for short-lived batch jobs whose
+        // source and final sink flush can finish between the default multi-second refreshes.
+        configuration.set(MetricOptions.METRIC_FETCHER_UPDATE_INTERVAL, Duration.ofMillis(100));
 
         MiniClusterConfiguration miniClusterConfiguration =
                 new MiniClusterConfiguration.Builder()
@@ -100,7 +117,7 @@ public class MiniClusterExecutionService implements ExecutionService {
             ExecutionHandle handle = ExecutionHandle.builder()
                     .executionId(executionId)
                     .taskInstanceId(taskInstanceId)
-                    .jobId(jobId.toString())
+                    .jobId(jobIdValue)
                     .deploymentMode("LOCAL_MINICLUSTER")
                     .clusterId(UUID.randomUUID().toString())
                     .restEndpoint(restEndpoint)
@@ -113,6 +130,9 @@ public class MiniClusterExecutionService implements ExecutionService {
             return handle;
         } catch (Exception exception) {
             TaskLogRegistry.unregisterJob(jobIdValue);
+            if (captureBatchMetrics) {
+                DataSyncExecutionMetricsRegistry.remove(jobIdValue);
+            }
             closeAfterFailedSubmission(client, miniCluster, exception);
             throw exception;
         }
@@ -172,10 +192,8 @@ public class MiniClusterExecutionService implements ExecutionService {
 
     @Override
     public void cancel(ExecutionHandle handle) throws Exception {
-        if (handle == null || handle.getExecutionId() == null) {
-            return;
-        }
-        RuntimeExecution runtime = executions.get(handle.getExecutionId());
+        String executionId = requireExecutionId(handle);
+        RuntimeExecution runtime = executions.get(executionId);
         if (runtime == null) {
             // Cancellation is idempotent after an execution has already been released.
             return;
@@ -188,10 +206,7 @@ public class MiniClusterExecutionService implements ExecutionService {
 
     @Override
     public void release(ExecutionHandle handle) throws Exception {
-        if (handle == null || handle.getExecutionId() == null) {
-            return;
-        }
-        String executionId = handle.getExecutionId();
+        String executionId = requireExecutionId(handle);
         RuntimeExecution runtime = executions.get(executionId);
         if (runtime == null) {
             return;
@@ -204,7 +219,9 @@ public class MiniClusterExecutionService implements ExecutionService {
                 // Keep a partially closed runtime registered so a later release() can retry it.
                 if (runtime.isClosed()) {
                     executions.remove(executionId, runtime);
-                    TaskLogRegistry.unregisterJob(runtime.jobId.toHexString());
+                    String jobId = runtime.jobId.toHexString();
+                    TaskLogRegistry.unregisterJob(jobId);
+                    DataSyncExecutionMetricsRegistry.remove(jobId);
                 }
             }
         }
@@ -223,14 +240,19 @@ public class MiniClusterExecutionService implements ExecutionService {
     }
 
     private RuntimeExecution requireRuntime(ExecutionHandle handle) {
+        String executionId = requireExecutionId(handle);
+        RuntimeExecution runtime = executions.get(executionId);
+        if (runtime == null) {
+            throw new IllegalStateException("MiniCluster runtime not found: " + executionId);
+        }
+        return runtime;
+    }
+
+    private static String requireExecutionId(ExecutionHandle handle) {
         if (handle == null || handle.getExecutionId() == null || handle.getExecutionId().trim().isEmpty()) {
             throw new IllegalArgumentException("CDC execution handle is required");
         }
-        RuntimeExecution runtime = executions.get(handle.getExecutionId());
-        if (runtime == null) {
-            throw new IllegalStateException("MiniCluster runtime not found: " + handle.getExecutionId());
-        }
-        return runtime;
+        return handle.getExecutionId();
     }
 
     private static void closeAfterFailedSubmission(

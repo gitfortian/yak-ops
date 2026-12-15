@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -59,10 +60,11 @@ class DataSyncExecutionCoordinatorTest {
                 .collectedAt(200L)
                 .build();
 
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenReturn(handle);
         when(executionService.queryState(handle)).thenReturn(ExecutionState.FINISHED);
         when(metricsCollector.collect(handle)).thenReturn(snapshot);
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(snapshot);
         when(reportPublisher.publish(any()))
                 .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
 
@@ -92,7 +94,52 @@ class DataSyncExecutionCoordinatorTest {
         InOrder order = inOrder(reportPublisher, executionService);
         order.verify(reportPublisher).publish(any());
         order.verify(executionService, times(2)).release(handle);
-        verify(metricsCollector).collect(handle);
+        verify(metricsCollector).collectFinalBatch(handle);
+    }
+
+    @Test
+    void rejectsSavepointRequestsWhenExecutionIsNotActive() {
+        TaskExecutionContext context = new TaskExecutionContext();
+        context.setTaskInstanceId(42);
+        ExecutionService executionService = mock(ExecutionService.class);
+        ExecutionCoordinator coordinator = new ExecutionCoordinator(
+                context,
+                executionService,
+                mock(ExecutionMetricsCollector.class),
+                mock(ReportPublisher.class));
+
+        IllegalStateException savepointError =
+                assertThrows(IllegalStateException.class, coordinator::triggerSavepoint);
+        IllegalStateException stopError =
+                assertThrows(IllegalStateException.class, coordinator::stopWithSavepoint);
+
+        assertEquals("CDC execution is not active", savepointError.getMessage());
+        assertEquals("CDC execution is not active", stopError.getMessage());
+        verify(executionService, never()).triggerSavepoint(any());
+        verify(executionService, never()).stopWithSavepoint(any());
+    }
+
+    @Test
+    void rejectsCheckpointRestoreForBatchExecutionBeforeSubmittingAJob() {
+        TaskExecutionContext context = new TaskExecutionContext();
+        context.setTaskInstanceId(42);
+        ExecutionService executionService = mock(ExecutionService.class);
+        ExecutionMetricsCollector metricsCollector = mock(ExecutionMetricsCollector.class);
+        ReportPublisher reportPublisher = mock(ReportPublisher.class);
+        FlinkPipelineExecution pipeline = mock(FlinkPipelineExecution.class);
+
+        ExecutionCoordinator coordinator = new ExecutionCoordinator(
+                context, executionService, metricsCollector, reportPublisher);
+
+        assertThrows(IllegalArgumentException.class, () -> coordinator.execute(
+                pipeline,
+                Collections.emptyList(),
+                "file:///checkpoints/chk-12",
+                "execution-1:checkpoint:12",
+                ExecutionMode.BATCH));
+
+        verify(executionService, never()).submit(
+                any(), any(), org.mockito.ArgumentMatchers.eq(42), any(), any());
     }
 
     @Test
@@ -134,7 +181,7 @@ class DataSyncExecutionCoordinatorTest {
                 .sinkTable("target_db.orders_target")
                 .build();
 
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenReturn(handle);
         when(executionService.queryState(handle)).thenReturn(ExecutionState.FINISHED);
         when(metricsCollector.collect(handle)).thenReturn(snapshot);
@@ -185,7 +232,7 @@ class DataSyncExecutionCoordinatorTest {
                 .build();
 
         when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42),
-                org.mockito.ArgumentMatchers.eq("file:///checkpoints/chk-12"))).thenReturn(handle);
+                org.mockito.ArgumentMatchers.eq("file:///checkpoints/chk-12"), any())).thenReturn(handle);
         when(executionService.queryState(handle)).thenReturn(ExecutionState.FINISHED);
         when(executionService.getLatestCompletedCheckpoint(handle)).thenReturn(checkpoint);
         when(metricsCollector.collect(handle)).thenReturn(snapshot);
@@ -206,7 +253,7 @@ class DataSyncExecutionCoordinatorTest {
         assertEquals("file:///checkpoints/chk-12", finalReport.getRecoveryPoint().getRestorePath());
         verify(executionService).submit(any(), any(),
                 org.mockito.ArgumentMatchers.eq(42),
-                org.mockito.ArgumentMatchers.eq("file:///checkpoints/chk-12"));
+                org.mockito.ArgumentMatchers.eq("file:///checkpoints/chk-12"), any());
     }
 
     @Test
@@ -245,11 +292,12 @@ class DataSyncExecutionCoordinatorTest {
                 .collectedAt(300L)
                 .build();
 
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenReturn(handle);
         when(executionService.queryState(handle))
                 .thenReturn(ExecutionState.RUNNING, ExecutionState.FINISHED);
-        when(metricsCollector.collect(handle)).thenReturn(available, unavailable);
+        when(metricsCollector.collect(handle)).thenReturn(available);
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(unavailable);
         when(reportPublisher.publish(any()))
                 .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
 
@@ -316,11 +364,12 @@ class DataSyncExecutionCoordinatorTest {
                 .tables(Collections.singletonList(partialTable))
                 .build();
 
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenReturn(handle);
         when(executionService.queryState(handle))
                 .thenReturn(ExecutionState.RUNNING, ExecutionState.FINISHED);
-        when(metricsCollector.collect(handle)).thenReturn(available, partial);
+        when(metricsCollector.collect(handle)).thenReturn(available);
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(partial);
         when(reportPublisher.publish(any()))
                 .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
 
@@ -357,10 +406,10 @@ class DataSyncExecutionCoordinatorTest {
                 .submittedAt(100L)
                 .build();
 
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenReturn(handle);
         when(executionService.queryState(handle)).thenReturn(ExecutionState.CANCELED);
-        when(metricsCollector.collect(handle)).thenReturn(ExecutionSnapshot.builder()
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(ExecutionSnapshot.builder()
                 .metricsState("AVAILABLE").collectedAt(200L).build());
         when(reportPublisher.publish(any()))
                 .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
@@ -398,13 +447,13 @@ class DataSyncExecutionCoordinatorTest {
 
         ExecutionCoordinator coordinator = new ExecutionCoordinator(
                 context, executionService, metricsCollector, reportPublisher);
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenAnswer(invocation -> {
                     coordinator.cancel();
                     return handle;
                 });
         when(executionService.queryState(handle)).thenReturn(ExecutionState.CANCELED);
-        when(metricsCollector.collect(handle)).thenReturn(ExecutionSnapshot.builder()
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(ExecutionSnapshot.builder()
                 .metricsState("AVAILABLE").collectedAt(200L).build());
         when(reportPublisher.publish(any()))
                 .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
@@ -432,10 +481,10 @@ class DataSyncExecutionCoordinatorTest {
                 .submittedAt(100L)
                 .build();
 
-        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull()))
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
                 .thenReturn(handle);
         when(executionService.queryState(handle)).thenReturn(ExecutionState.FINISHED);
-        when(metricsCollector.collect(handle)).thenReturn(ExecutionSnapshot.builder()
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(ExecutionSnapshot.builder()
                 .metricsState("AVAILABLE").collectedAt(200L).build());
         when(reportPublisher.publish(any()))
                 .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
@@ -446,7 +495,72 @@ class DataSyncExecutionCoordinatorTest {
 
         assertThrows(IllegalStateException.class, () -> coordinator.execute(
                 pipeline, Collections.emptyList(), null, null, ExecutionMode.BATCH));
-        verify(executionService).submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull());
+        verify(executionService).submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any());
     }
 
+
+    @Test
+    void usesFinalExecutionCountersWithoutRestRetrying() throws Exception {
+        TaskExecutionContext context = new TaskExecutionContext();
+        context.setTaskInstanceId(42);
+
+        ExecutionService executionService = mock(ExecutionService.class);
+        ExecutionMetricsCollector metricsCollector = mock(ExecutionMetricsCollector.class);
+        ReportPublisher reportPublisher = mock(ReportPublisher.class);
+        FlinkPipelineExecution pipeline = mock(FlinkPipelineExecution.class);
+
+        ExecutionHandle handle = ExecutionHandle.builder()
+                .executionId("execution-final-batch-retry")
+                .taskInstanceId(42)
+                .jobId("job-final-batch-retry")
+                .deploymentMode("LOCAL_MINICLUSTER")
+                .submittedAt(100L)
+                .build();
+        TableMapping mapping = TableMapping.builder()
+                .sourceTable("source_db.orders")
+                .sinkTable("target_db.orders_target")
+                .build();
+
+        TableMetrics availableTable = TableMetrics.builder()
+                .sourceTable("source_db.orders")
+                .sinkTable("target_db.orders_target")
+                .metricsState("AVAILABLE")
+                .readRecords(2_006L)
+                .committedRecords(2_006L)
+                .build();
+        ExecutionSnapshot available = ExecutionSnapshot.builder()
+                .readRecords(2_006L)
+                .snapshotRecords(2_006L)
+                .committedRecords(2_006L)
+                .metricsState("AVAILABLE")
+                .collectedAt(400L)
+                .tables(Collections.singletonList(availableTable))
+                .build();
+
+        when(executionService.submit(any(), any(), org.mockito.ArgumentMatchers.eq(42), isNull(), any()))
+                .thenReturn(handle);
+        when(executionService.queryState(handle)).thenReturn(ExecutionState.FINISHED);
+        when(metricsCollector.collectFinalBatch(handle)).thenReturn(available);
+        when(reportPublisher.publish(any()))
+                .thenReturn(DataSyncReportAck.accepted("ACCEPTED", 1L));
+
+        ExecutionCoordinator coordinator = new ExecutionCoordinator(
+                context, executionService, metricsCollector, reportPublisher);
+        coordinator.execute(
+                pipeline, Collections.singletonList(mapping), null, null, ExecutionMode.BATCH);
+
+        ArgumentCaptor<DataSyncReportRequest> reports =
+                ArgumentCaptor.forClass(DataSyncReportRequest.class);
+        verify(reportPublisher, times(1)).publish(reports.capture());
+        DataSyncReportRequest finalReport = reports.getValue();
+
+        assertEquals("FINAL", finalReport.getReportType());
+        assertEquals("AVAILABLE", finalReport.getMetricsState());
+        assertEquals(2_006L, finalReport.getSummary().getReadRecords());
+        assertEquals(2_006L, finalReport.getSummary().getCommittedRecords());
+        assertEquals(2_006L, finalReport.getTables().get(0).getReadRecords());
+        assertEquals(2_006L, finalReport.getTables().get(0).getCommittedRecords());
+        verify(metricsCollector).collectFinalBatch(handle);
+        verify(executionService).release(handle);
+    }
 }

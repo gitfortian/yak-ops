@@ -49,6 +49,11 @@ public class TaskInstanceDaoImpl extends BaseDao<TaskInstance, TaskInstanceMappe
     }
 
     @Override
+    public TaskInstance queryByIdForUpdateWithAttempt(int taskInstanceId) {
+        return mybatisMapper.queryByIdForUpdateWithAttempt(taskInstanceId);
+    }
+
+    @Override
     public List<DataSyncExecutionDailyRow> queryDataSyncDailyExecution(long projectCode, Date startTime, Date endTime) {
         return mybatisMapper.queryDataSyncDailyExecution(projectCode, startTime, endTime);
     }
@@ -206,6 +211,14 @@ public class TaskInstanceDaoImpl extends BaseDao<TaskInstance, TaskInstanceMappe
                                                          String taskType, Long taskCode, int[] states,
                                                          TaskExecuteType taskExecuteType) {
         return mybatisMapper.queryByProjectAndTaskType(page, projectCode, taskType, taskCode, states, taskExecuteType);
+    }
+
+    @Override
+    public IPage<TaskInstance> queryDataSyncExecutionAttempts(
+            IPage<TaskInstance> page, long projectCode, String taskType, Long taskCode,
+            int[] states, TaskExecuteType taskExecuteType) {
+        return mybatisMapper.queryDataSyncExecutionAttempts(
+                page, projectCode, taskType, taskCode, states, taskExecuteType);
     }
 
     @Override

@@ -1,11 +1,11 @@
 package io.yak.ops.plugin.task.datasync.execution;
 
+import io.yak.ops.cdc.common.metrics.DataSyncExecutionMetricsRegistry;
 import io.yak.ops.plugin.task.api.TaskExecutionContext;
 import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
 import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
+import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshotMerger;
 import io.yak.ops.plugin.task.datasync.metrics.ExecutionMetricsCollector;
-import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
-import io.yak.ops.plugin.task.datasync.metrics.TableSplitMetrics;
 import io.yak.ops.plugin.task.datasync.flink.metrics.FlinkRestMetricsCollector;
 import io.yak.ops.plugin.task.datasync.report.ExecutionReporter;
 import io.yak.ops.plugin.task.datasync.report.ExecutionSummaryTracker;
@@ -13,10 +13,7 @@ import io.yak.ops.plugin.task.datasync.report.ReportPublisher;
 
 import org.apache.flink.cdc.composer.flink.FlinkPipelineExecution;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,7 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 public class ExecutionCoordinator {
 
     private static final long STATE_POLL_INTERVAL_MILLIS = 1_000L;
-    private static final long METRICS_POLL_INTERVAL_MILLIS = 5_000L;
+    private static final long BATCH_METRICS_POLL_INTERVAL_MILLIS = 1_000L;
+    private static final long STREAMING_METRICS_POLL_INTERVAL_MILLIS = 5_000L;
     private static final long SAVEPOINT_READINESS_TIMEOUT_MILLIS = 30_000L;
 
     private final TaskExecutionContext context;
@@ -83,6 +81,13 @@ public class ExecutionCoordinator {
         if (executionMode == null) {
             throw new IllegalArgumentException("DATA_SYNC execution mode is required");
         }
+        if (!executionMode.isStreaming()
+                && ((restorePath != null && !restorePath.trim().isEmpty())
+                        || (recoveredFromRecoveryPointId != null
+                                && !recoveredFromRecoveryPointId.trim().isEmpty()))) {
+            throw new IllegalArgumentException(
+                    "Flink restore paths are only supported for STREAMING DATA_SYNC executions");
+        }
         if (!executionStarted.compareAndSet(false, true)) {
             throw new IllegalStateException("DATA_SYNC execution coordinator can only be executed once");
         }
@@ -101,11 +106,19 @@ public class ExecutionCoordinator {
 
         try {
             handle = executionService.submit(
-                    execution, executionId, context.getTaskInstanceId(), restorePath);
+                    execution, executionId, context.getTaskInstanceId(), restorePath, executionMode);
             if (handle == null) {
                 throw new IllegalStateException("DATA_SYNC execution service returned an empty execution handle");
             }
             handle.setTableMappings(tableMappings);
+            if (executionMode == ExecutionMode.BATCH) {
+                for (TableMapping mapping : handle.getTableMappings()) {
+                    if (mapping != null && !mapping.isDatabaseScope() && !mapping.isSchemaScope()) {
+                        DataSyncExecutionMetricsRegistry.registerTableMapping(
+                                handle.getJobId(), mapping.getSourceTable(), mapping.getSinkTable());
+                    }
+                }
+            }
 
             boolean realtime = executionMode.isStreaming();
             ExecutionSummaryTracker summaryTracker = realtime
@@ -127,9 +140,11 @@ public class ExecutionCoordinator {
 
                 long now = System.currentTimeMillis();
                 if (state.isTerminal()) {
-                    // Collect once at termination and publish only FINAL. Do not emit a
-                    // terminal SNAPSHOT followed by a second, potentially different sample.
-                    latestSnapshot = collectOrReuse(handle, latestSnapshot, !realtime);
+                    // Give the asynchronous REST metric cache a bounded finalization window before
+                    // releasing the MiniCluster. Publish only FINAL, not a terminal SNAPSHOT.
+                    latestSnapshot = realtime
+                            ? collectOrReuse(handle, latestSnapshot, false, false)
+                            : collectFinalBatchSnapshot(handle, latestSnapshot);
                     if (realtime) {
                         latestRecoveryPoint = collectLatestCheckpointOrReuse(handle, latestRecoveryPoint);
                     }
@@ -160,7 +175,7 @@ public class ExecutionCoordinator {
                 }
 
                 if (latestSnapshot == null || now >= nextMetricsTime) {
-                    latestSnapshot = collectOrReuse(handle, latestSnapshot, !realtime);
+                    latestSnapshot = collectOrReuse(handle, latestSnapshot, !realtime, false);
                     if (realtime) {
                         latestRecoveryPoint = collectLatestCheckpointOrReuse(handle, latestRecoveryPoint);
                     }
@@ -174,7 +189,9 @@ public class ExecutionCoordinator {
                             latestRecoveryPoint,
                             recoveredFromRecoveryPointId,
                             summaryTracker);
-                    nextMetricsTime = now + METRICS_POLL_INTERVAL_MILLIS;
+                    nextMetricsTime = now + (realtime
+                            ? STREAMING_METRICS_POLL_INTERVAL_MILLIS
+                            : BATCH_METRICS_POLL_INTERVAL_MILLIS);
                 }
 
                 if (cancelRequested.get()) {
@@ -205,27 +222,14 @@ public class ExecutionCoordinator {
     }
 
     public String triggerSavepoint() throws Exception {
-        if (!executionMode.isStreaming()) {
-            throw new IllegalStateException("Savepoint is only supported for STREAMING DATA_SYNC executions");
-        }
-        ExecutionHandle current = handle;
-        if (current == null) {
-            throw new IllegalStateException("CDC execution is not active");
-        }
+        ExecutionHandle current = requireStreamingExecution("Savepoint");
         return executionService.triggerSavepoint(current);
     }
 
     public String stopWithSavepoint() throws Exception {
-        if (!executionMode.isStreaming()) {
-            throw new IllegalStateException("Stop with Savepoint is only supported for STREAMING DATA_SYNC executions");
-        }
+        ExecutionHandle current = requireStreamingExecution("Stop with Savepoint");
         if (!stopWithSavepointRequested.compareAndSet(false, true)) {
             throw new IllegalStateException("CDC stop with savepoint is already in progress");
-        }
-        ExecutionHandle current = handle;
-        if (current == null) {
-            stopWithSavepointRequested.set(false);
-            throw new IllegalStateException("CDC execution is not active");
         }
         try {
             waitForSavepointReadiness(current);
@@ -249,6 +253,18 @@ public class ExecutionCoordinator {
 
     public boolean isCancellationConfirmed() {
         return cancellationConfirmed;
+    }
+
+    private ExecutionHandle requireStreamingExecution(String operation) {
+        ExecutionHandle current = handle;
+        if (current == null) {
+            throw new IllegalStateException("CDC execution is not active");
+        }
+        if (!executionMode.isStreaming()) {
+            throw new IllegalStateException(
+                    operation + " is only supported for STREAMING DATA_SYNC executions");
+        }
+        return current;
     }
 
     private void waitForSavepointReadiness(ExecutionHandle current) throws Exception {
@@ -319,12 +335,31 @@ public class ExecutionCoordinator {
         }
     }
 
+    private ExecutionSnapshot collectFinalBatchSnapshot(
+            ExecutionHandle current,
+            ExecutionSnapshot previous) throws InterruptedException {
+        ExecutionSnapshot latest = collectOrReuse(current, previous, true, true);
+        log.info(
+                "Final batch execution metrics collected, taskInstanceId={}, executionId={}, jobId={}, metricsState={}, readRecords={}, committedRecords={}, tables={}",
+                current.getTaskInstanceId(),
+                current.getExecutionId(),
+                current.getJobId(),
+                latest == null ? null : latest.getMetricsState(),
+                latest == null ? null : latest.getReadRecords(),
+                latest == null ? null : latest.getCommittedRecords(),
+                latest == null ? null : latest.getTables());
+        return latest;
+    }
+
     private ExecutionSnapshot collectOrReuse(
             ExecutionHandle current,
             ExecutionSnapshot previous,
-            boolean preserveBatchMetrics) throws InterruptedException {
+            boolean preserveBatchMetrics,
+            boolean finalBatch) throws InterruptedException {
         try {
-            ExecutionSnapshot collected = metricsCollector.collect(current);
+            ExecutionSnapshot collected = finalBatch
+                    ? metricsCollector.collectFinalBatch(current)
+                    : metricsCollector.collect(current);
             if (collected == null) {
                 throw new IllegalStateException("Metrics collector returned a null snapshot");
             }
@@ -335,7 +370,7 @@ public class ExecutionCoordinator {
                         .build();
             }
             return previous != null && preserveBatchMetrics
-                    ? mergeBatchMetrics(collected, previous)
+                    ? ExecutionSnapshotMerger.mergeBatchMetrics(collected, previous)
                     : collected;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -357,138 +392,6 @@ public class ExecutionCoordinator {
         }
     }
 
-
-    private static ExecutionSnapshot mergeBatchMetrics(
-            ExecutionSnapshot current, ExecutionSnapshot previous) {
-        boolean completeCurrentSample =
-                current.getReadRecords() != null && current.getCommittedRecords() != null;
-        return current.toBuilder()
-                .readRecords(firstNonNull(current.getReadRecords(), previous.getReadRecords()))
-                .snapshotRecords(firstNonNull(current.getSnapshotRecords(), previous.getSnapshotRecords()))
-                .incrementalRecords(firstNonNull(current.getIncrementalRecords(), previous.getIncrementalRecords()))
-                .insertRecords(firstNonNull(current.getInsertRecords(), previous.getInsertRecords()))
-                .updateRecords(firstNonNull(current.getUpdateRecords(), previous.getUpdateRecords()))
-                .deleteRecords(firstNonNull(current.getDeleteRecords(), previous.getDeleteRecords()))
-                .committedRecords(firstNonNull(current.getCommittedRecords(), previous.getCommittedRecords()))
-                .ddlEvents(firstNonNull(current.getDdlEvents(), previous.getDdlEvents()))
-                .errorRecords(firstNonNull(current.getErrorRecords(), previous.getErrorRecords()))
-                .snapshotting(current.getSnapshotting() != null
-                        ? current.getSnapshotting() : previous.getSnapshotting())
-                .streamReading(current.getStreamReading() != null
-                        ? current.getStreamReading() : previous.getStreamReading())
-                .sourceTablesTotal(current.getSourceTablesTotal() != null
-                        ? current.getSourceTablesTotal() : previous.getSourceTablesTotal())
-                .schemaTablesPrepared(current.getSchemaTablesPrepared() != null
-                        ? current.getSchemaTablesPrepared() : previous.getSchemaTablesPrepared())
-                .schemaPreparedTables(preferNonEmpty(
-                        current.getSchemaPreparedTables(), previous.getSchemaPreparedTables()))
-                .tableSplits(mergeTableSplits(current.getTableSplits(), previous.getTableSplits()))
-                .tables(mergeTableMetrics(current.getTables(), previous.getTables()))
-                .metricsState(completeCurrentSample ? current.getMetricsState() : "PARTIAL")
-                .build();
-    }
-
-    private static List<TableMetrics> mergeTableMetrics(
-            List<TableMetrics> current, List<TableMetrics> previous) {
-        Map<String, TableMetrics> previousByTable = new LinkedHashMap<>();
-        if (previous != null) {
-            for (TableMetrics table : previous) {
-                previousByTable.put(tableMetricKey(table), table);
-            }
-        }
-
-        List<TableMetrics> merged = new ArrayList<>();
-        if (current != null) {
-            for (TableMetrics table : current) {
-                TableMetrics previousTable = previousByTable.remove(tableMetricKey(table));
-                merged.add(previousTable == null ? table : mergeTableMetric(table, previousTable));
-            }
-        }
-        for (TableMetrics previousTable : previousByTable.values()) {
-            merged.add(copyTableMetric(previousTable, "PARTIAL"));
-        }
-        return merged;
-    }
-
-    private static TableMetrics mergeTableMetric(TableMetrics current, TableMetrics previous) {
-        boolean completeCurrentSample =
-                current.getReadRecords() != null && current.getCommittedRecords() != null;
-        return TableMetrics.builder()
-                .sourceTable(current.getSourceTable() != null
-                        ? current.getSourceTable() : previous.getSourceTable())
-                .sinkTable(current.getSinkTable() != null
-                        ? current.getSinkTable() : previous.getSinkTable())
-                .metricsState(completeCurrentSample ? current.getMetricsState() : "PARTIAL")
-                .readRecords(firstNonNull(current.getReadRecords(), previous.getReadRecords()))
-                .snapshotRecords(firstNonNull(current.getSnapshotRecords(), previous.getSnapshotRecords()))
-                .incrementalRecords(firstNonNull(current.getIncrementalRecords(), previous.getIncrementalRecords()))
-                .insertRecords(firstNonNull(current.getInsertRecords(), previous.getInsertRecords()))
-                .updateRecords(firstNonNull(current.getUpdateRecords(), previous.getUpdateRecords()))
-                .deleteRecords(firstNonNull(current.getDeleteRecords(), previous.getDeleteRecords()))
-                .committedRecords(firstNonNull(current.getCommittedRecords(), previous.getCommittedRecords()))
-                .ddlEvents(firstNonNull(current.getDdlEvents(), previous.getDdlEvents()))
-                .build();
-    }
-
-    private static TableMetrics copyTableMetric(TableMetrics table, String metricsState) {
-        return TableMetrics.builder()
-                .sourceTable(table.getSourceTable())
-                .sinkTable(table.getSinkTable())
-                .metricsState(metricsState)
-                .readRecords(table.getReadRecords())
-                .snapshotRecords(table.getSnapshotRecords())
-                .incrementalRecords(table.getIncrementalRecords())
-                .insertRecords(table.getInsertRecords())
-                .updateRecords(table.getUpdateRecords())
-                .deleteRecords(table.getDeleteRecords())
-                .committedRecords(table.getCommittedRecords())
-                .ddlEvents(table.getDdlEvents())
-                .build();
-    }
-
-    private static List<TableSplitMetrics> mergeTableSplits(
-            List<TableSplitMetrics> current, List<TableSplitMetrics> previous) {
-        Map<String, TableSplitMetrics> previousByTable = new LinkedHashMap<>();
-        if (previous != null) {
-            for (TableSplitMetrics split : previous) {
-                previousByTable.put(split.getTableIdentifier(), split);
-            }
-        }
-
-        List<TableSplitMetrics> merged = new ArrayList<>();
-        if (current != null) {
-            for (TableSplitMetrics split : current) {
-                TableSplitMetrics previousSplit = previousByTable.remove(split.getTableIdentifier());
-                merged.add(previousSplit == null
-                        ? split
-                        : TableSplitMetrics.builder()
-                                .tableIdentifier(split.getTableIdentifier())
-                                .plannedSplits(firstNonNull(
-                                        split.getPlannedSplits(), previousSplit.getPlannedSplits()))
-                                .completedSplits(firstNonNull(
-                                        split.getCompletedSplits(), previousSplit.getCompletedSplits()))
-                                .build());
-            }
-        }
-        merged.addAll(previousByTable.values());
-        return merged;
-    }
-
-    private static String tableMetricKey(TableMetrics table) {
-        String source = String.valueOf(table.getSourceTable());
-        String sink = String.valueOf(table.getSinkTable());
-        return source.length() + ":" + source + sink.length() + ":" + sink;
-    }
-
-    private static List<String> preferNonEmpty(List<String> current, List<String> previous) {
-        return current != null && !current.isEmpty()
-                ? current
-                : previous == null ? java.util.Collections.emptyList() : previous;
-    }
-
-    private static Long firstNonNull(Long current, Long previous) {
-        return current != null ? current : previous;
-    }
 
     private void releaseExecution() {
         ExecutionHandle current = handle;
@@ -515,6 +418,7 @@ public class ExecutionCoordinator {
                         current.getTaskInstanceId(), current.getExecutionId(), current.getJobId(), firstFailure);
             }
         } finally {
+            DataSyncExecutionMetricsRegistry.remove(current.getJobId());
             handle = null;
         }
     }

@@ -1,5 +1,6 @@
 package io.yak.ops.dao.mapper;
 
+import io.yak.ops.common.enums.CommandType;
 import io.yak.ops.common.enums.Flag;
 import io.yak.ops.common.enums.ReleaseState;
 import io.yak.ops.common.enums.WorkflowExecutionStatus;
@@ -205,6 +206,7 @@ public class WorkflowInstanceMapperTest extends BaseDaoTest {
         workflowInstance.setProjectCode(workflowDefinition.getProjectCode());
         workflowInstance.setWorkflowDefinitionCode(workflowDefinition.getCode());
         workflowInstance.setState(WorkflowExecutionStatus.RUNNING_EXECUTION);
+        workflowInstance.setCommandType(CommandType.SCHEDULER);
         workflowInstance.setIsSubWorkflow(Flag.NO);
         workflowInstance.setStartTime(new Date());
 
@@ -222,8 +224,9 @@ public class WorkflowInstanceMapperTest extends BaseDaoTest {
                 workflowInstance.getHost(),
                 null,
                 null,
-                null);
-        Assertions.assertNotEquals(0, processInstanceIPage.getTotal());
+                null,
+                CommandType.SCHEDULER.getCode());
+        Assertions.assertEquals(1, processInstanceIPage.getTotal());
 
         workflowDefinitionMapper.deleteById(workflowDefinition.getId());
         workflowInstanceMapper.deleteById(workflowInstance.getId());

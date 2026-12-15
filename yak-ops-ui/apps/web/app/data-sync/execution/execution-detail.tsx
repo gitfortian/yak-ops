@@ -5,11 +5,13 @@ import { formatScheduleTime } from "@/app/schedule/schedule-presentation";
 import { ExecutionStatusIndicator } from "@/app/components/execution-status-indicator";
 import { isTaskInstanceActive } from "@/service/data-sync/execution";
 import type { DataSyncInstanceRecord, DataSyncInstanceStatus } from "@/service/data-sync";
-
+import { dataSyncTriggerText } from "@/service/data-sync/presentation";
 import { ExecutionProgressBar } from "./execution-progress-bar";
 import { ExecutionStages } from "./execution-stages";
 import { TableExecutionResults } from "./table-execution-results";
 import "./execution-detail.css";
+
+export { dataSyncTriggerText };
 
 export const isActiveDataSyncInstance = (record?: Pick<DataSyncInstanceRecord, "status">): boolean =>
   record ? isTaskInstanceActive(record.status) : false;
@@ -59,13 +61,6 @@ export function ExecutionStatusIcon({
     />
   );
 }
-
-export const dataSyncTriggerText = (triggerType?: string) => {
-  if (triggerType === "START_PROCESS") return "手动";
-  if (triggerType === "SCHEDULER") return "调度";
-  if (triggerType === "EXECUTE_TASK") return "工作流";
-  return triggerType || "-";
-};
 
 export const dataSyncDurationText = (
   record: Pick<DataSyncInstanceRecord, "status" | "startTime" | "finishTime">,
@@ -170,25 +165,24 @@ interface DetailProps {
   record: DataSyncInstanceRecord;
   controls?: ReactNode;
   onViewScheduleHistory?: () => void;
+  scheduleTimeZone?: string;
 }
 
 export function DataSyncExecutionDetailContent({
   record,
   controls,
   onViewScheduleHistory,
+  scheduleTimeZone,
 }: DetailProps) {
   return (
     <div className="space-y-4">
       {controls ? <div className="flex justify-end">{controls}</div> : null}
-      {record.triggerType === "SCHEDULE" ? (
+      {(record.triggerType === "SCHEDULER" || record.triggerType === "SCHEDULE") ? (
         <div className="flex flex-wrap items-center gap-3 text-xs text-[#667085]">
           {record.scheduledTime ? (
-            <span>计划时间：{formatScheduleTime(record.scheduledTime)}</span>
+            <span>计划时间：{formatScheduleTime(record.scheduledTime, scheduleTimeZone)}</span>
           ) : null}
-          {record.scheduleRevision != null ? (
-            <span>调度版本：{record.scheduleRevision}</span>
-          ) : null}
-          {record.scheduleId && onViewScheduleHistory ? (
+          {onViewScheduleHistory ? (
             <Button size="sm" variant="ghost" onClick={onViewScheduleHistory}>
               触发记录
             </Button>
