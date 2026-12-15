@@ -209,9 +209,9 @@ public final class PipelineValidator {
                     throw new IllegalArgumentException(
                             "route[" + index + "].source-table must uniquely reference source.tables");
                 }
-                if (!isSinkTablePath(routeTarget)) {
+                if (!isSinkTablePath(routeTarget, text(sink, "type"))) {
                     throw new IllegalArgumentException(
-                            "route[" + index + "].sink-table: expected database.table");
+                            "route[" + index + "].sink-table: expected database.table or database.schema.table");
                 }
                 if (!routedTargets.add(routeTarget)) {
                     throw new IllegalArgumentException(
@@ -416,8 +416,9 @@ public final class PipelineValidator {
         return isTwoPartTablePath(value);
     }
 
-    private static boolean isSinkTablePath(String value) {
-        return isTwoPartTablePath(value);
+    private static boolean isSinkTablePath(String value, String sinkConnector) {
+        return isTwoPartTablePath(value)
+                || ("jdbc".equalsIgnoreCase(sinkConnector) && isThreePartTablePath(value));
     }
 
     private static boolean isTwoPartTablePath(String value) {
@@ -442,8 +443,11 @@ public final class PipelineValidator {
             return false;
         }
         String expectedSource = sourcePattern.substring(0, separator) + ".(.*).(.*)";
+        boolean databaseEncodedSink = routeSink.matches("[A-Za-z0-9_$-]+_\\$1\\.\\$2");
+        boolean schemaPreservingSink = routeSink.matches("[A-Za-z0-9_$-]+\\.\\$1\\.\\$2");
         return expectedSource.equals(routeSource)
-                && routeSink.matches("[A-Za-z0-9_$-]+_\\$1\\.\\$2")
+                && (databaseEncodedSink
+                        || ("jdbc".equalsIgnoreCase(text(sink, "type")) && schemaPreservingSink))
                 && route.path("replace-symbol").isMissingNode();
     }
 
