@@ -1,13 +1,15 @@
 # Agent 用户级长期记忆 — ReMe 实施方案
 
-Status: 已实施（PR #1896）；保留设计记录
+Status: 已实施（PR #1896），归档
+
+Archived: 2026-12-15
 
 Decision: 采用 AgentScope `ReMeMiddleware`（进程内嵌入 ReMe），一个
 `(用户, 工作空间)` 一个 ReMe workspace；会话级写回、工作空间内跨会话检索。
 
 Release: PR #1896
 
-Related: AgentScope 2.0.12 Long-Term Memory、PR A（`archive/offload-and-compression-plan.md`）
+Related: AgentScope 2.0.12 Long-Term Memory、PR A（`offload-and-compression-plan.md`）
 
 Last updated: 2026-11-23
 

@@ -626,7 +626,7 @@ mcp / skill / manage-tools），以及 `tool`、`skill`、`mcp`、`permission` �
 - ~~前端代理需补 `X-Yak-User-Id` 与 `X-Yak-Workspace-Id`~~：已解决，
   `agent-proxy.ts` 已转发。
 - ReMe 长期记忆已实施（PR #1896）；Phase 0 结论并入
-  `../memory/agent-user-memory-reme.md`，不再单列。
+  `../archive/agent-user-memory-reme.md`，不再单列。
 
 ## 8. 变更记录
 

@@ -1,6 +1,6 @@
 # 归档文档
 
-Last updated: 2026-11-23
+Last updated: 2026-12-15
 
 本目录只存放**已完成**或**历史**方案，保留当时的决策、源码依据和验收记录，
 不再随代码更新。当前计划与开放项见：
@@ -19,6 +19,8 @@ Last updated: 2026-11-23
 | [会话生命周期方案](session-lifecycle.md) | `service/` | 已实施 |
 | [代码结构评估](module-layout.md) | `architecture/` | 历史评估（拆分已完成） |
 | [Python CI 方案](python-ci-plan.md) | `optimization/` | 已实施（PR #1900，CI 全绿） |
+| [ReMe 长期记忆方案](agent-user-memory-reme.md) | `memory/` | 已实施（PR #1896） |
+| [PTC 方案](agent-programmatic-tool-calling.md) | `ptc/` | 已实施（cocoon 档位）；H1 安全硬化见 production-readiness-plan |
 
 ## 约定
 
