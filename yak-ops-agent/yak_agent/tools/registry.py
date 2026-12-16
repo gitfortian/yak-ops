@@ -17,7 +17,7 @@ RISK_LEVELS = frozenset({"readonly", "write", "destructive"})
 # platform primitives are cross-domain, domain operations belong to one
 # profile, inventory projections are the minimal read-only subset used by the
 # planning profile.
-SURFACES = frozenset({"platform", "domain", "inventory"})
+SURFACES = frozenset({"platform", "domain", "inventory", "page"})
 
 
 def operation_risk(op: dict[str, Any]) -> str:

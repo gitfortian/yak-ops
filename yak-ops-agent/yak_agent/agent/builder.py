@@ -25,6 +25,12 @@ from yak_agent.agent.prompt import compose_system_prompt, select_domain_fragment
 from yak_agent.config import PLATFORM_TIMEZONE, Settings
 from yak_agent.domain_profiles import load_domain_profiles
 from yak_agent.memory.middleware import MEMORY_PROMPT_TOKENS, build_memory_search_tool
+from yak_agent.page_context import (
+    PageContext,
+    get_page_registry,
+    load_page_prompt,
+    render_page_context,
+)
 from yak_agent.tools.audit_middleware import ToolAuditMiddleware
 from yak_agent.tools.builder import build_tool_surface
 from yak_agent.tools.registry import load_operations
@@ -68,19 +74,29 @@ def build_agent(
     audit_caller: str = "",
     profile: str | None = None,
     context: dict[str, Any] | None = None,
+    page_context: PageContext | None = None,
+    proposal_sink: Any | None = None,
 ) -> Agent:
-    """Assemble the agent for the active tool profile."""
+    """Assemble the agent for the active tool profile or page session."""
     model = OpenAIChatModel(
         credential=OpenAICredential(api_key=settings.llm_api_key, base_url=settings.llm_base_url),
         model=settings.llm_model,
         context_size=settings.llm_context_size,
     )
+    page_spec = get_page_registry().validate_context(page_context) if page_context else None
+    # Page sessions are strictly page/object scoped: no workspace memory tool
+    # and no workspace-level memory injection.
+    if page_context is not None:
+        memory = None
     surface = build_tool_surface(
         settings,
         auth=auth,
         workspace=workspace,
         project_code=project_code,
         profile=profile,
+        page_spec=page_spec,
+        page_context=page_context,
+        proposal_sink=proposal_sink,
     )
     basic_tools = list(surface.basic)
     if memory is not None:
@@ -93,21 +109,30 @@ def build_agent(
     )
     check_tool_inventory(basic_tools, internal_count=internal_count, settings=settings)
     memory_profile = memory.profile() if memory is not None else None
-    declarations = load_domain_profiles()
-    prompt_domains = select_domain_fragments(
-        _active_domains(surface.all_tools()),
-        profile=surface.profile,
-        owned=[declared.name for declared in declarations],
-        prompts={declared.name: declared.prompt for declared in declarations},
-    )
+    if page_spec is not None:
+        prompt_domains: list[str] = []
+        page_prompt = load_page_prompt(page_spec.prompt)
+        context_block = render_page_context(page_context)
+    else:
+        declarations = load_domain_profiles()
+        prompt_domains = select_domain_fragments(
+            _active_domains(surface.all_tools()),
+            profile=surface.profile,
+            owned=[declared.name for declared in declarations],
+            prompts={declared.name: declared.prompt for declared in declarations},
+        )
+        page_prompt = None
+        context_block = render_context(context, project_code=project_code)
+
     system_prompt = compose_system_prompt(
         prompt_domains,
         prompt_dir=settings.prompt_dir,
         include_ptc=any(tool.name == "run_analysis_script" for tool in surface.all_tools()),
-        include_workspace=workspace is not None,
+        include_workspace=workspace is not None and page_context is None,
         include_tasks=any(tool.name == "TaskCreate" for tool in surface.all_tools()),
+        page_prompt=page_prompt,
         profile=memory_profile,
-        context_block=render_context(context, project_code=project_code),
+        context_block=context_block,
     )
 
     report = check_context_budget(
@@ -168,9 +193,11 @@ def build_agent(
         state=state,
         offloader=workspace if workspace is not None else None,
         react_config=ReActConfig(
-            # Modeling needs inventory + design validation in one turn; other
-            # profiles keep the shorter loop.
-            max_iters=30 if surface.profile == "planning" else 12,
+            # Page sessions stay short and read-only; modeling needs inventory +
+            # design validation in one turn; other profiles keep the shorter loop.
+            max_iters=(
+                10 if page_context is not None else 30 if surface.profile == "planning" else 12
+            ),
             interruption_message="已中断本次回复，请告诉我接下来要做什么。",
         ),
         injection_config=InjectionConfig(timezone=PLATFORM_TIMEZONE),

@@ -60,6 +60,13 @@ entries:
     risk: readonly
     note: 实例详情
 
+  - operationId: queryLog
+    tool: query_task_log
+    domain: task-log
+    surface: page
+    risk: readonly
+    note: 页面只读会话查询任务实例日志（分页）
+
   # ---------------- datasource catalog (read) ----------------
   # 新建/修改同步任务需要真实的数据源、库、表和字段；只暴露只读目录接口。
   - operationId: queryDataSourceListPaging

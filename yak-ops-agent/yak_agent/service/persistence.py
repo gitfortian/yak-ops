@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
+MAX_PROPOSALS = 50
 
 SESSION_DIR = Path(
     os.environ.get(
@@ -73,12 +74,27 @@ def persist(session: Any) -> bool:
                 for key, value in (getattr(session, "raw_usage", None) or {}).items()
             },
         }
-        page_context = getattr(session, "context", None) or existing.get("pageContext")
-        if page_context:
-            meta["pageContext"] = page_context
+        page_context = getattr(session, "page_context", None)
+        if page_context is not None:
+            meta["pageContext"] = page_context.model_dump(by_alias=True, exclude_none=True)
+            meta["pageScoped"] = True
+        else:
+            context = getattr(session, "context", None) or existing.get("pageContext")
+            if context:
+                meta["pageContext"] = context
         snapshot = getattr(session, "context_snapshot", None)
         if isinstance(snapshot, dict) and snapshot:
             meta["context"] = snapshot
+        context_key = getattr(session, "context_key", "")
+        if context_key:
+            meta["contextKey"] = context_key
+        proposals = [
+            proposal
+            for proposal in (getattr(session, "proposals", None) or [])
+            if isinstance(proposal, dict)
+        ]
+        if proposals:
+            meta["proposals"] = proposals[-MAX_PROPOSALS:]
         turn = getattr(session, "turn", None)
         if turn is not None:
             meta["activeTurn"] = {

@@ -45,6 +45,7 @@ def compose_system_prompt(
     include_ptc: bool = False,
     include_workspace: bool = False,
     include_tasks: bool = False,
+    page_prompt: str | None = None,
     profile: str | None = None,
     context_block: str | None = None,
 ) -> str:
@@ -62,11 +63,13 @@ def compose_system_prompt(
         parts.append(load_section(prompt_dir, "workspace"))
     if include_tasks:
         parts.append(load_section(prompt_dir, "tasks"))
+    if page_prompt:
+        parts.append(page_prompt)
     if profile:
         parts.append(profile)
     if context_block:
-        # Host context is mutable per session; keep it at the end so the
-        # stable prefix (core + domains + profile) stays cache-friendly.
+        # Host context is mutable per session; keep it last so the stable
+        # prefix (core + domains + page rules + profile) stays cache-friendly.
         parts.append(context_block)
     return "\n\n".join(parts)
 

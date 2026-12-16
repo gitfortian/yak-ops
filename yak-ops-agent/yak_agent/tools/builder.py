@@ -33,8 +33,11 @@ from yak_agent.domain_profiles import (
     load_domain_profiles,
     validate_domain_profiles,
 )
+from yak_agent.page_context import PageContext, PageSpec
 from yak_agent.skill_packages import SkillPackageError, load_skill_packages, packages_in_group
 from yak_agent.tools.model_design_tools import build_model_design_tools
+from yak_agent.tools.page_scope import PageToolGuard
+from yak_agent.tools.proposal_tools import ProposalSink, build_proposal_tool
 from yak_agent.tools.registry import is_read_only, load_allowlist_entries, load_operations
 from yak_agent.tools.runtime import execute
 from yak_agent.tools.schema import build_schema
@@ -85,6 +88,8 @@ class ToolSurface:
 def _visible(op: dict[str, Any], profile: str, broad: bool) -> bool:
     """Tool visibility by surface (agent-business-integration-plan §5.3)."""
     surface = op["surface"]
+    if surface == "page":
+        return False  # page sessions receive these through their own page spec
     if surface == "platform":
         return True
     if surface == "inventory":
@@ -138,12 +143,61 @@ def build_auth(settings: Settings, session_id: str = "") -> YakAuth:
     )
 
 
+def _build_page_surface(
+    settings: Settings,
+    *,
+    auth: YakAuth,
+    project_code: int,
+    page_spec: PageSpec,
+    page_context: PageContext | None,
+    proposal_sink: ProposalSink | None,
+    profile: str | None,
+) -> ToolSurface:
+    """Page sessions expose only the reviewed read-only tools of one page."""
+    if not project_code:
+        raise YakApiError("project_code is required; refusing to build tools without a workspace")
+    validate_registry()
+    if page_context is None:
+        raise ToolConfigurationError(
+            f"page {page_spec.id!r} requires a page context for object scoping"
+        )
+    guard = PageToolGuard(page_context, auth, project_code)
+    allowlisted = load_allowlist_entries()
+    operations = {
+        str(op.get("id", "")): op
+        for op in load_operations()
+        if str(op.get("id", "")) in allowlisted
+    }
+    tools: list[FunctionTool] = []
+    for tool_name in page_spec.tools:
+        op = operations.get(tool_name)
+        if op is None:
+            raise ToolConfigurationError(
+                f"page {page_spec.id!r} tool {tool_name!r} is not allowlisted"
+            )
+        if not is_read_only(op):
+            raise ToolConfigurationError(
+                f"page {page_spec.id!r} exposes non-readonly tool {tool_name!r}"
+            )
+        tools.append(_operation_tool(op, auth, project_code, guard=guard))
+    tools.extend(build_time_tools())
+    if page_spec.form is not None:
+        if proposal_sink is None:
+            raise ToolConfigurationError(f"page {page_spec.id!r} has a form but no proposal sink")
+        tools.append(build_proposal_tool(page_spec, page_spec.form, proposal_sink))
+    return ToolSurface(basic=tools, groups=[], skills=[], profile=profile or "page")
+
+
 def build_tool_surface(
     settings: Settings,
     auth: YakAuth | None = None,
     workspace: Any | None = None,
     project_code: int | None = None,
     profile: str | None = None,
+    *,
+    page_spec: PageSpec | None = None,
+    page_context: PageContext | None = None,
+    proposal_sink: ProposalSink | None = None,
 ) -> ToolSurface:
     """Materialize the registry as basic tools plus optional domain groups.
 
@@ -153,14 +207,25 @@ def build_tool_surface(
     `profile` selects the tool surface: a declared domain (default from
     settings), `planning` (every domain's inventory, no analysis) or `general`
     (the cross-domain ops/inspection view with analysis but no writes).
+    `page_spec` limits the surface to one page's reviewed read-only tools.
     """
     if not project_code:
         raise YakApiError("project_code is required; refusing to build tools without a workspace")
+    auth = auth or build_auth(settings)
+    if page_spec is not None:
+        return _build_page_surface(
+            settings,
+            auth=auth,
+            project_code=project_code,
+            page_spec=page_spec,
+            page_context=page_context,
+            proposal_sink=proposal_sink,
+            profile=profile,
+        )
     validate_registry()
     profile = _resolve_profile(settings, profile)
     planning = profile == "planning"
     broad = profile in _BUILTIN_PROFILES
-    auth = auth or build_auth(settings)
 
     try:
         packages = load_skill_packages()
@@ -266,22 +331,47 @@ def build_tools(
     workspace: Any | None = None,
     project_code: int | None = None,
     profile: str | None = None,
+    *,
+    page_spec: PageSpec | None = None,
+    page_context: PageContext | None = None,
+    proposal_sink: ProposalSink | None = None,
+    include_workspace_tools: bool = True,
+    include_ptc: bool = True,
 ) -> list[Any]:
-    """Every tool the active profile builds, flattened — kept for tests and
-    non-Agent callers. The grouped profile intentionally omits
-    `run_analysis_script`; the Agent itself uses `build_tool_surface` so
-    optional groups stay gated.
+    """Materialize the registry as AgentScope tools bound to one workspace.
+
+    `project_code` is the workspace the caller is currently in; every REST
+    call is scoped to it. `workspace` (a SessionWorkspace) enables the
+    persistent PTC working directory and the read/list workspace tools.
+    `page_spec` limits the surface to one page's reviewed read-only tools.
     """
-    return build_tool_surface(settings, auth, workspace, project_code, profile).all_tools()
+    del include_workspace_tools, include_ptc  # surface rules own these limits
+    return build_tool_surface(
+        settings,
+        auth,
+        workspace,
+        project_code,
+        profile,
+        page_spec=page_spec,
+        page_context=page_context,
+        proposal_sink=proposal_sink,
+    ).all_tools()
 
 
-def _operation_tool(op: dict[str, Any], auth: YakAuth, project_code: int) -> FunctionTool:
+def _operation_tool(
+    op: dict[str, Any],
+    auth: YakAuth,
+    project_code: int,
+    guard: PageToolGuard | None = None,
+) -> FunctionTool:
     readonly = is_read_only(op)
 
     async def async_runner(_op: dict[str, Any] = op, **kwargs: Any) -> str:
         # yak_client is synchronous (it is also used inside analysis
         # scripts); run it off the API event loop so one slow API call
         # cannot freeze every session.
+        if guard is not None:
+            kwargs = await guard.validate(_op["id"], kwargs)
         return await asyncio.to_thread(execute, _op, auth, kwargs, project_code)
 
     return FunctionTool(

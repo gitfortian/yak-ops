@@ -110,6 +110,22 @@ operations:
     params:
       - { name: instance_id, type: integer, required: true, description: 实例 ID，来自 list_sync_instances, location: path }
 
+  - id: query_task_log
+    domain: task-log
+    surface: page
+    risk: readonly
+    method: GET
+    path: /log/detail
+    summary: 查询任务实例执行日志（仅页面只读会话可用）
+    description: |
+      按行分页读取任务实例执行日志（skipLineNum 从 0 开始 + limit）。仅页面伴随会话
+      在对象范围内使用；普通对话不暴露本工具，根因分析走分析脚本。
+    params:
+      - { name: task_instance_id, type: integer, required: true, description: 任务实例 ID，来自 list_sync_instances（taskInstanceId）, location: query, as: taskInstanceId }
+      - { name: skip_line_num, type: integer, required: false, description: 跳过的行数，从 0 开始，用于翻页拉取全量日志, location: query, as: skipLineNum, min: 0, default: 0 }
+      - { name: limit, type: integer, required: false, description: 本次返回的行数，1-1000, location: query, min: 1, max: 1000, default: 200 }
+    response: { truncate_field: message }
+
   - id: download_task_log
     domain: task-log
     surface: platform

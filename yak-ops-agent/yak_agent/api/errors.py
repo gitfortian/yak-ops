@@ -12,8 +12,12 @@ from yak_agent.service.errors import (
     ConfirmationInvalid,
     ConfirmationNotPending,
     ContextBudgetExceeded,
+    InvalidPageContext,
     InvalidSessionContext,
     MemoryDisabled,
+    ProposalExpired,
+    ProposalNotFound,
+    ProposalStateConflict,
     QueueItemNotFound,
     QueueItemStarted,
     SessionBusy,
@@ -38,6 +42,10 @@ _STATUS_BY_ERROR: dict[type[AgentSessionError], int] = {
     ContextBudgetExceeded: HTTPStatus.UNPROCESSABLE_ENTITY,
     MemoryDisabled: HTTPStatus.CONFLICT,
     ToolConfigurationExceeded: HTTPStatus.UNPROCESSABLE_ENTITY,
+    InvalidPageContext: HTTPStatus.UNPROCESSABLE_ENTITY,
+    ProposalNotFound: HTTPStatus.NOT_FOUND,
+    ProposalExpired: HTTPStatus.CONFLICT,
+    ProposalStateConflict: HTTPStatus.CONFLICT,
 }
 
 

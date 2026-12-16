@@ -11,7 +11,7 @@ from yak_agent.config import Settings
 from yak_agent.ptc import runner as ptc_runner
 from yak_agent.ptc.sdk_gen import generate_sdk, write_sdk
 from yak_agent.tools.builder import build_tools
-from yak_agent.tools.registry import load_allowlist
+from yak_agent.tools.registry import load_allowlist, load_allowlist_entries
 from yak_agent.workspace import SessionWorkspace
 from yak_agent.yak_client import YakAuth
 
@@ -100,7 +100,12 @@ class PtcAllowlistCoverageTests(unittest.TestCase):
             for profile in ("data-sync", "schedule", "planning", "general")
             for tool in _tools(_settings(ptc_enabled=True, profile=profile))
         }
-        missing = load_allowlist() - names
+        page_only = {
+            tool
+            for tool, entry in load_allowlist_entries().items()
+            if entry.get("surface") == "page"
+        }
+        missing = (load_allowlist() - page_only) - names
         self.assertEqual(missing, set(), missing)
 
 

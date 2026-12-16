@@ -12,6 +12,7 @@ from yak_agent.tools.registry import (
     RISK_LEVELS,
     is_read_only,
     load_allowlist,
+    load_allowlist_entries,
     load_operations,
     operation_risk,
 )
@@ -72,7 +73,12 @@ class BuiltToolPermissionTests(unittest.TestCase):
             )
 
     def test_every_allowlisted_operation_is_exposed(self) -> None:
-        for tool in load_allowlist():
+        page_only = {
+            tool
+            for tool, entry in load_allowlist_entries().items()
+            if entry.get("surface") == "page"
+        }
+        for tool in load_allowlist() - page_only:
             if tool == "run_analysis_script":
                 continue  # registered only when a sandbox backend is available
             self.assertIn(tool, self.tools)
