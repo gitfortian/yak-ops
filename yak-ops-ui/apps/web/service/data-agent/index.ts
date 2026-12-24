@@ -8,15 +8,23 @@ export {
   listAgentSessions,
   renameAgentSession,
   confirmAgentSession,
+  resolveAgentFormProposal,
 } from "./sessions.ts";
 export { parseAgentSseFrame, resumeAgentStream, sendAgentMessage } from "./stream.ts";
 export {
   DATA_AGENT_API_PREFIX,
   DataAgentApiError,
   DataAgentStreamError,
+  type AgentFormPatch,
+  type AgentFormProposal,
+  type AgentFormProposalStatus,
   type AgentHistoryBlock,
   type AgentHistoryMessage,
+  type AgentPage,
+  type AgentPageContext,
+  type AgentPageObjectType,
   type AgentRequestIdentity,
+  type AgentSessionCreateResult,
   type AgentSessionHistory,
   type AgentSessionContext,
   type AgentSessionContextBreakdown,

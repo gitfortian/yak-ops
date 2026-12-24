@@ -96,6 +96,9 @@ class PageAgentTests(unittest.TestCase):
         prompt = asyncio.run(agent._get_system_prompt())
 
         self.assertIn("propose_form_patch", names)
+        self.assertTrue(
+            {"list_sync_instances", "get_sync_instance_detail", "query_task_log"} <= names
+        )
         self.assertTrue(_WRITE_TOOLS.isdisjoint(names))
         self.assertIn("同步任务编辑页助手", prompt)
         self.assertNotIn("数据同步领域", prompt)

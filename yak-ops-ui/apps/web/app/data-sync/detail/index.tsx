@@ -3,17 +3,18 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { useWorkspace } from "@/hooks/use-workspace";
+import { PageAssistant } from "@/app/data-agent/page-assistant";
 import { ScheduleDialog } from "@/app/schedule/dialog/schedule-dialog";
-import {
-  getWorkflowSchedule,
-  workflowScheduleQueryKey,
-} from "@/service/workflow/management";
+import type { AgentPageContext } from "@/service/data-agent";
+import { getWorkflowSchedule, workflowScheduleQueryKey } from "@/service/workflow/management";
 import {
   getCancelableDataSyncWorkflowInstanceId,
   canManageTaskDefinition,
 } from "@/service/data-sync/execution";
 import {
-  getDataSyncWorkflowInstance, isWorkflowActive, workflowStatusText,
+  getDataSyncWorkflowInstance,
+  isWorkflowActive,
+  workflowStatusText,
   type DataSyncInstanceAction,
 } from "@/service/data-sync";
 import { useActiveTaskInstance } from "./use-active-task-instance";
@@ -45,7 +46,8 @@ export function DataSyncTaskDetailPage() {
   const [pendingInstanceAction, setPendingInstanceAction] = useState<DataSyncInstanceAction>();
   const [scheduleInitialTab, setScheduleInitialTab] = useState<"config" | "history">("config");
   const workflowCode = task?.workflowCode ? Number(task.workflowCode) : undefined;
-  const validWorkflowCode = workflowCode && Number.isFinite(workflowCode) ? workflowCode : undefined;
+  const validWorkflowCode =
+    workflowCode && Number.isFinite(workflowCode) ? workflowCode : undefined;
   const workspaceId = currentWorkspace?.id ? String(currentWorkspace.id) : "";
   const scheduleQueryKey = workflowScheduleQueryKey(workspaceId, validWorkflowCode ?? 0);
   const scheduleQuery = useQuery({
@@ -65,7 +67,8 @@ export function DataSyncTaskDetailPage() {
   } = useActiveTaskInstance(scope, taskId, task?.workflowCode);
   const activeWorkflow = Boolean(workflow && isWorkflowActive(workflow.state));
   const canStart =
-    !task?.configurationError && !activeWorkflow &&
+    !task?.configurationError &&
+    !activeWorkflow &&
     canManageTaskDefinition(instancesReady, activeInstance);
   const {
     executionId,
@@ -99,10 +102,23 @@ export function DataSyncTaskDetailPage() {
     refetchInterval: (result) =>
       result.state.data && isWorkflowActive(result.state.data.state) ? 2000 : false,
   });
-  const selectedWorkflow = workflowDetailQuery.data ??
+  const selectedWorkflow =
+    workflowDetailQuery.data ??
     (workflow && String(workflow.id) === workflowInstanceId ? workflow : undefined);
-  const cancelWorkflowInstanceId = getCancelableDataSyncWorkflowInstanceId(workflow, activeInstance);
-  const { run, cancel, performInstanceAction, copyTaskId, running, canceling, instanceActionPending, pendingWorkflowInstanceId } = useExecutionActions({
+  const cancelWorkflowInstanceId = getCancelableDataSyncWorkflowInstanceId(
+    workflow,
+    activeInstance,
+  );
+  const {
+    run,
+    cancel,
+    performInstanceAction,
+    copyTaskId,
+    running,
+    canceling,
+    instanceActionPending,
+    pendingWorkflowInstanceId,
+  } = useExecutionActions({
     taskId,
     task,
     canStart,
@@ -126,6 +142,14 @@ export function DataSyncTaskDetailPage() {
       </div>
     );
   }
+
+  const detailAgentContext: AgentPageContext = {
+    page: "data-sync.task.detail",
+    objectType: "data-sync-task",
+    objectId: taskId ?? String(task.id),
+    objectName: task.name,
+    tab: activeTab === "log" ? "logs" : activeTab === "offset" ? "offset" : "instances",
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white text-[var(--yak-components-panel-text)] md:flex-row">
@@ -151,7 +175,8 @@ export function DataSyncTaskDetailPage() {
           extra={
             <>
               {supportsScheduling ? (
-                <Button variant="secondary"
+                <Button
+                  variant="secondary"
                   size="sm"
                   isDisabled={Boolean(task.configurationError)}
                   onClick={() => {
@@ -175,13 +200,19 @@ export function DataSyncTaskDetailPage() {
                             : "启动中"}
                     </span>
                     {cancelWorkflowInstanceId && activeInstance?.id ? (
-                      <Button variant="secondary" size="sm" isPending={canceling} onClick={() => setStopConfirmOpen(true)}>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        isPending={canceling}
+                        onClick={() => setStopConfirmOpen(true)}
+                      >
                         停止
                       </Button>
                     ) : null}
                   </div>
                 ) : (
-                  <Button variant="secondary"
+                  <Button
+                    variant="secondary"
                     size="sm"
                     isPending={running}
                     isDisabled={!canStart}
@@ -191,7 +222,8 @@ export function DataSyncTaskDetailPage() {
                   </Button>
                 )
               ) : (
-                <Button variant="secondary"
+                <Button
+                  variant="secondary"
                   size="sm"
                   isDisabled={!canStart}
                   onClick={() => navigate(basePath + "/" + task.id + "/edit")}
@@ -237,10 +269,14 @@ export function DataSyncTaskDetailPage() {
               taskOnline={task.status === "ONLINE" && !task.configurationError}
               instanceActionPending={instanceActionPending}
               onRequestInstanceAction={setPendingInstanceAction}
-              onViewScheduleHistory={validWorkflowCode ? () => {
-                setScheduleInitialTab("history");
-                setScheduleOpen(true);
-              } : undefined}
+              onViewScheduleHistory={
+                validWorkflowCode
+                  ? () => {
+                      setScheduleInitialTab("history");
+                      setScheduleOpen(true);
+                    }
+                  : undefined
+              }
             />
           </div>
         </div>
@@ -309,6 +345,20 @@ export function DataSyncTaskDetailPage() {
           void cancel(savepoint).then((stopped) => {
             if (stopped) setStopConfirmOpen(false);
           });
+        }}
+      />
+      <PageAssistant
+        context={detailAgentContext}
+        handoff={{
+          label: "带着诊断去编辑页",
+          onHandoff: (summary) => {
+            const prompt =
+              "我刚刚在当前任务详情页做了失败排查，请结合下面的诊断继续检查当前编辑页配置，必要时生成可应用的表单修改建议：\n\n" +
+              summary.slice(0, 6000);
+            navigate(`/data-sync/${encodeURIComponent(task.id)}/edit`, {
+              state: { pageAssistantPrompt: prompt },
+            });
+          },
         }}
       />
     </div>

@@ -14,6 +14,8 @@
 
 - `get_sync_task`：读取当前任务定义；
 - `preview_sync_task`：校验修改后的参数并渲染 YAML，无副作用；
+- `list_sync_instances` / `get_sync_instance_detail` / `query_task_log`：
+  读取当前任务的最近运行实例、实例详情和日志，用于定位最近失败原因；
 - `get_data_source` / `list_data_source_tables` / `list_data_source_columns`：
   校验源/目标数据源、表、字段；
 - `propose_form_patch`：生成表单修改建议（只读，不提交）。
@@ -25,8 +27,9 @@
 3. `/source/password`、`/sink/password` 等敏感路径禁止修改；
 4. 每个建议必须包含 summary、patch、必要的 warnings；
 5. 修改后尽量用 `preview_sync_task` 验证参数是否自洽，再把验证结果写进 warnings；
-6. 不调用 create/update/publish/run/delete/stop/force-success，不替用户提交；
-7. 用户点击“应用”后，表单由前端填充；用户仍需检查并点击页面原有提交按钮。
+6. 用户要求排查或修复运行失败时，先读取当前任务最近失败实例与关键日志，再给出修复建议；结论必须引用实例 id 与日志证据，不要只凭任务定义猜测；
+7. 不调用 create/update/publish/run/delete/stop/force-success，不替用户提交；
+8. 用户点击“应用”后，表单由前端填充；用户仍需检查并点击页面原有提交按钮。
 
 ### 边界
 

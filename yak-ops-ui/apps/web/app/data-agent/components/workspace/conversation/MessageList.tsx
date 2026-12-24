@@ -11,6 +11,7 @@ type MessageListProps = {
   selectedMessageId?: string | null;
   selectedActivityId?: string | null;
   onSelectActivity?: (messageId: string, activityId: string) => void;
+  compact?: boolean;
 };
 
 export function MessageList({
@@ -21,6 +22,7 @@ export function MessageList({
   selectedMessageId,
   selectedActivityId,
   onSelectActivity,
+  compact = false,
 }: MessageListProps) {
   return (
     <div
@@ -28,8 +30,12 @@ export function MessageList({
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-subtle"
     >
       <div
-        className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pb-8 pt-14 max-sm:px-4"
-        style={{ paddingLeft: 0, paddingRight: 0 }}
+        className={
+          compact
+            ? "mx-auto flex w-full flex-col gap-4 px-4 pb-5 pt-4"
+            : "mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pb-8 pt-14 max-sm:px-4"
+        }
+        style={compact ? undefined : { paddingLeft: 0, paddingRight: 0 }}
       >
         {messages.map((message) => (
           <MessageItem
@@ -37,9 +43,7 @@ export function MessageList({
             message={message}
             pendingConfirmation={pendingConfirmation}
             onResolveConfirmation={onResolveConfirmation}
-            selectedActivityId={
-              selectedMessageId === message.id ? selectedActivityId : null
-            }
+            selectedActivityId={selectedMessageId === message.id ? selectedActivityId : null}
             onSelectActivity={
               onSelectActivity
                 ? (activityId) => onSelectActivity(message.id, activityId)

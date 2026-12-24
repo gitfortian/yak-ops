@@ -47,7 +47,7 @@ def _preview_parameters(source_id: str = "1", sink_id: str = "2") -> str:
                 "version": 2,
                 "source": {"datasourceId": source_id},
                 "sink": {"datasourceId": sink_id},
-            }
+            },
         }
     )
 
@@ -68,6 +68,14 @@ def _task_guard() -> PageToolGuard:
     )
 
 
+def _task_list_guard() -> PageToolGuard:
+    return PageToolGuard(
+        PageContext(page="data-sync.task.list", objectType="data-sync-task"),
+        _AUTH,
+        1,
+    )
+
+
 class PageScopeTests(unittest.TestCase):
     def _validate(self, guard, op_id, values):
         with patch("yak_agent.tools.page_scope.execute", side_effect=_fake_execute):
@@ -80,6 +88,21 @@ class PageScopeTests(unittest.TestCase):
         self._validate(guard, "list_data_source_tables", {"data_source_id": "12"})
         with self.assertRaises(PageScopeViolation):
             self._validate(guard, "get_data_source", {"data_source_id": 13})
+
+    def test_task_list_page_allows_project_read_tools_and_rejects_others(self) -> None:
+        guard = _task_list_guard()
+
+        values = self._validate(
+            guard,
+            "list_sync_tasks",
+            {"keyword": "orders", "page_no": 1, "page_size": 50},
+        )
+        self.assertEqual(values["keyword"], "orders")
+        self._validate(guard, "get_sync_overview", {})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_sync_task", {"task_code": 42})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "create_sync_task", {})
 
     def test_task_page_binds_task_and_instances(self) -> None:
         guard = _task_guard()
