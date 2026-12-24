@@ -6,7 +6,7 @@
     <parent>
         <groupId>io.yak.ops</groupId>
         <artifactId>yak-ops-cdc-pipeline-connector-jdbc-parent</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.2</version>
     </parent>
 
     <artifactId>yak-ops-cdc-pipeline-connector-jdbc-core</artifactId>
@@ -24,11 +24,6 @@
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
             <version>${cdc.hikari.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>io.yak.ops</groupId>
-            <artifactId>yak-ops-cdc-base</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- Keep focused JDBC pipeline tests independent of the application test suite. -->
         <dependency>

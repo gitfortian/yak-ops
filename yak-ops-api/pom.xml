@@ -5,7 +5,7 @@
     <parent>
         <groupId>io.yak.ops</groupId>
         <artifactId>yak-ops</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.2</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>yak-ops-api</artifactId>
@@ -86,6 +86,13 @@
         <dependency>
             <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-task-data-sync</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- Data quality implementation types required by API validation and snapshots -->
+        <dependency>
+            <groupId>io.yak.ops</groupId>
+            <artifactId>yak-ops-task-data-quality</artifactId>
             <version>${project.version}</version>
         </dependency>
 
@@ -260,15 +267,23 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-assembly-plugin</artifactId>
-                <executions><execution>
-                    <id>production-server-distribution</id><phase>package</phase>
-                    <goals><goal>single</goal></goals>
-                    <configuration>
-                        <skipAssembly>${production.distribution.skip}</skipAssembly>
-                        <finalName>distribution</finalName><appendAssemblyId>false</appendAssemblyId>
-                        <descriptors><descriptor>../yak-ops-dist/src/main/assembly/server.xml</descriptor></descriptors>
-                    </configuration>
-                </execution></executions>
+                <executions>
+                    <execution>
+                        <id>production-server-distribution</id>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                        <phase>package</phase>
+                        <configuration>
+                            <skipAssembly>${production.distribution.skip}</skipAssembly>
+                            <finalName>distribution</finalName>
+                            <appendAssemblyId>false</appendAssemblyId>
+                            <descriptors>
+                                <descriptor>../yak-ops-dist/src/main/assembly/cdc-server.xml</descriptor>
+                            </descriptors>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

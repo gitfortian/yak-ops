@@ -5,7 +5,7 @@
     <parent>
         <groupId>io.yak.ops</groupId>
         <artifactId>yak-ops</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.2</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -156,7 +156,7 @@
                     <configuration>
                         <skipAssembly>${production.distribution.skip}</skipAssembly>
                         <finalName>distribution</finalName><appendAssemblyId>false</appendAssemblyId>
-                        <descriptors><descriptor>../yak-ops-dist/src/main/assembly/worker.xml</descriptor></descriptors>
+                        <descriptors><descriptor>../yak-ops-dist/src/main/assembly/cdc-server.xml</descriptor></descriptors>
                     </configuration>
                 </execution></executions>
             </plugin>

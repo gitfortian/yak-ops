@@ -1,5 +1,6 @@
 import type { PageInfo } from "@/service/http/page-info";
 import {
+  isOfflineSourceDefinition,
   pipelineDatabaseRoute,
   pipelineScope,
   pipelineSteps,
@@ -34,7 +35,6 @@ export function toSyncTaskRecord(task: TaskDefinitionRecord): DataSyncTaskRecord
     name: task.name,
     remark: task.remark,
     status: task.status,
-    archived: task.archived,
     definitionVersion: task.definitionVersion,
     revision: task.revision,
     publishedVersion: task.publishedVersion,
@@ -43,7 +43,7 @@ export function toSyncTaskRecord(task: TaskDefinitionRecord): DataSyncTaskRecord
     updateTime: task.updateTime,
     sourceConnector: pipeline.source.type,
     sinkConnector: pipeline.sink.type,
-    sourceProducesChangelog: pipeline.source.type !== "jdbc",
+    sourceProducesChangelog: !isOfflineSourceDefinition(pipeline),
     sourceDataSourceId: pipeline.source["datasource-id"],
     targetDataSourceId: pipeline.sink["datasource-id"],
     sourceDatabase: source.database,
@@ -52,9 +52,12 @@ export function toSyncTaskRecord(task: TaskDefinitionRecord): DataSyncTaskRecord
     targetTable: target.table,
     scope: pipelineScope(pipeline, task.parameters.scope),
     steps: pipelineSteps(pipeline),
-    syncType: pipelineSyncType(pipeline),
+    syncType: task.syncType ?? pipelineSyncType(pipeline),
     writeMode: "UPSERT",
     tableMappings: displayMappings.map((mapping) => ({ ...mapping, writeMode: "UPSERT" })),
+    warningType: task.parameters.warningType ?? "NONE",
+    warningGroupId: task.parameters.warningGroupId,
+    alertRevision: task.parameters.alertRevision ?? 0,
   };
 }
 
@@ -72,7 +75,6 @@ export function projectSyncTaskPage(
           id: definition.id,
           name: definition.name,
           status: definition.status,
-          archived: definition.archived,
           definitionVersion: definition.definitionVersion,
           revision: definition.revision,
           publishedVersion: definition.publishedVersion,

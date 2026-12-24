@@ -11,19 +11,18 @@ import org.apache.flink.cdc.connectors.jdbc.internal.dialect.JdbcDialect;
 import org.apache.flink.cdc.connectors.jdbc.mysql.converter.MySqlRowConverter;
 import org.apache.flink.cdc.connectors.jdbc.mysql.type.MySqlTypeTransformer;
 
-import org.apache.flink.shaded.guava31.com.google.common.collect.ImmutableSet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /** MySQL SQL dialect and JDBC type mapping. */
 public class MySqlDialect implements JdbcDialect {
 
+    private static final Logger LOG = LoggerFactory.getLogger(MySqlDialect.class);
     private static final String RENAME_DDL = "ALTER TABLE %s RENAME COLUMN `%s` TO `%s`;";
     private static final String DROP_COLUMN_DDL = "ALTER TABLE %s DROP COLUMN `%s`;";
-    private static final Set<String> COLUMN_TYPES_THAT_DO_NOT_SUPPORT_DEFAULT_VALUE =
-            ImmutableSet.of("BLOB", "TEXT", "GEOMETRY", "JSON");
 
     @Override
     public String dialectName() {
@@ -86,11 +85,13 @@ public class MySqlDialect implements JdbcDialect {
         if (!schema.primaryKeys().isEmpty()) {
             String primaryKeys =
                     schema.primaryKeys().stream()
-                            .map(key -> "`" + key + "`")
+                            .map(this::quoteIdentifier)
                             .collect(Collectors.joining(", "));
             sql.append(",\nPRIMARY KEY (").append(primaryKeys).append(")");
         }
-        return sql.append("\n);").toString();
+        sql.append("\n)");
+        appendComment(sql, schema.comment());
+        return sql.append(';').toString();
     }
 
     @Override
@@ -139,47 +140,44 @@ public class MySqlDialect implements JdbcDialect {
 
     public String buildColumnStmt(Column column) {
         StringBuilder sql =
-                new StringBuilder("`")
-                        .append(column.getName())
-                        .append("` ")
+                new StringBuilder(quoteIdentifier(column.getName()))
+                        .append(' ')
                         .append(columnTypeDefinition(column.getType()));
-
-        if (!StringUtils.isNullOrWhitespaceOnly(column.getComment())) {
-            sql.append(String.format(" COMMENT '%s'", column.getComment()));
-        }
-        String type = toMySqlType(column.getType());
-        if (!COLUMN_TYPES_THAT_DO_NOT_SUPPORT_DEFAULT_VALUE.contains(type)
-                && !StringUtils.isNullOrWhitespaceOnly(column.getDefaultValueExpression())) {
-            sql.append(String.format(" DEFAULT '%s'", column.getDefaultValueExpression()));
-        }
+        appendComment(sql, column.getComment());
         return sql.toString();
     }
 
     private String buildAddColumnStmt(AddColumnEvent.ColumnWithPosition position) {
         Column column = position.getAddColumn();
-        StringBuilder sql =
-                new StringBuilder("ADD COLUMN `")
-                        .append(column.getName())
-                        .append("` ")
-                        .append(columnTypeDefinition(column.getType()));
-        if (column.getComment() != null) {
-            sql.append(" COMMENT '").append(column.getComment()).append("'");
+        if (!StringUtils.isNullOrWhitespaceOnly(column.getDefaultValueExpression())) {
+            LOG.warn(
+                    "Adding MySQL column {} without its source default. Existing rows may need a backfill.",
+                    column.getName());
         }
+        StringBuilder sql = new StringBuilder("ADD COLUMN ").append(buildColumnStmt(column));
         switch (position.getPosition()) {
             case FIRST:
                 sql.append(" FIRST");
                 break;
             case AFTER:
-                sql.append(" AFTER `").append(position.getExistedColumnName()).append("`");
+                sql.append(" AFTER ").append(quoteIdentifier(position.getExistedColumnName()));
                 break;
             case BEFORE:
-                sql.append(" BEFORE `").append(position.getExistedColumnName()).append("`");
+                sql.append(" BEFORE ").append(quoteIdentifier(position.getExistedColumnName()));
                 break;
             case LAST:
             default:
                 break;
         }
         return sql.toString();
+    }
+
+    private static void appendComment(StringBuilder sql, String comment) {
+        if (!StringUtils.isNullOrWhitespaceOnly(comment)) {
+            sql.append(" COMMENT '")
+                    .append(comment.replace("\\", "\\\\").replace("'", "''"))
+                    .append('\'');
+        }
     }
 
     private static String columnTypeDefinition(DataType type) {

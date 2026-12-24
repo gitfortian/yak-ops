@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>io.yak.ops</groupId><artifactId>yak-ops</artifactId><version>2.0.0</version>
+        <groupId>io.yak.ops</groupId><artifactId>yak-ops</artifactId><version>2.0.2</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>yak-ops-dist</artifactId>
@@ -18,6 +18,7 @@
         <dependency><groupId>io.yak.ops</groupId><artifactId>yak-ops-tools</artifactId><scope>runtime</scope></dependency>
     </dependencies>
     <build>
+        <finalName>yak-ops-${project.version}-bin</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId><artifactId>maven-assembly-plugin</artifactId>
@@ -26,9 +27,11 @@
                     <goals><goal>single</goal></goals>
                     <configuration>
                         <skipAssembly>${production.distribution.skip}</skipAssembly>
-                        <finalName>yak-ops-${project.version}-bin</finalName>
                         <appendAssemblyId>false</appendAssemblyId>
-                        <descriptors><descriptor>src/main/assembly/yak-ops-dist.xml</descriptor></descriptors>
+                        <descriptors>
+                            <descriptor>src/main/assembly/yak-ops-dist-dir.xml</descriptor>
+                            <descriptor>src/main/assembly/yak-ops-dist-tar.xml</descriptor>
+                        </descriptors>
                     </configuration>
                 </execution></executions>
             </plugin>

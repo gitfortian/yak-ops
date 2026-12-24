@@ -5,7 +5,7 @@
     <parent>
         <groupId>io.yak.ops</groupId>
         <artifactId>yak-ops</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.2</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -17,6 +17,7 @@
         <module>yak-ops-task-api</module>
         <module>yak-ops-task-shell</module>
         <module>yak-ops-task-data-sync</module>
+        <module>yak-ops-task-data-quality</module>
         <module>yak-ops-task-grpc</module>
         <module>yak-ops-task-http</module>
         <module>yak-ops-task-python</module>

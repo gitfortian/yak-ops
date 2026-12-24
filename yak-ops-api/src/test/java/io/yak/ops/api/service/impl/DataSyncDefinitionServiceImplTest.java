@@ -1,6 +1,7 @@
 package io.yak.ops.api.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,7 +14,6 @@ import static org.mockito.Mockito.when;
 
 import io.yak.ops.api.dto.datasync.DataSyncPublishRequest;
 import io.yak.ops.api.dto.datasync.DataSyncTaskRequest;
-import io.yak.ops.api.enums.DataSyncScope;
 import io.yak.ops.api.enums.DataSyncType;
 import io.yak.ops.api.enums.Status;
 import io.yak.ops.api.exceptions.ServiceException;
@@ -33,6 +33,8 @@ import io.yak.ops.dao.entity.WorkflowTaskRelation;
 import io.yak.ops.dao.model.DataSyncOverviewTaskRow;
 import io.yak.ops.dao.model.DataSyncTaskPageRow;
 import io.yak.ops.dao.model.WorkflowInstanceSummaryDto;
+import io.yak.ops.plugin.task.datasync.definition.SyncDefinition.Scope;
+import io.yak.ops.plugin.task.datasync.definition.SyncDefinition;
 import io.yak.ops.spi.enums.DbType;
 
 import java.util.Arrays;
@@ -44,6 +46,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 @ExtendWith(MockitoExtension.class)
 class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
@@ -90,7 +94,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         DataSyncTaskRequest request = new DataSyncTaskRequest();
         request.setName("order_sync");
         request.setParameters(JSONUtils.parseObject(
-                "{\"definition\":{\"source\":{\"type\":\"mysql\",\"datasource-id\":\"1\",\"tables\":\"src_db.orders\",\"scan.startup.mode\":\"initial\"},\"sink\":{\"type\":\"jdbc\",\"datasource-id\":\"2\",\"exclude.schema.changes\":[\"drop.column\"]},\"route\":[{\"source-table\":\"src_db.orders\",\"sink-table\":\"dst_db.orders\"}],\"pipeline\":{\"execution.runtime-mode\":\"STREAMING\"}}}"));
+                "{\"definition\":{\"source\":{\"type\":\"mysql\",\"datasource-id\":\"1\",\"tables\":\"src_db.orders\",\"scan.startup.mode\":\"initial\"},\"sink\":{\"type\":\"jdbc\",\"datasource-id\":\"2\",\"exclude.schema.changes\":[\"drop.column\"]},\"route\":[{\"source-table\":\"src_db.orders\",\"sink-table\":\"dst_db.orders\"}],\"pipeline\":{\"execution.runtime-mode\":\"STREAMING\"}}}", SyncDefinition.class));
         DataSource source = new DataSource();
         source.setType(DbType.MYSQL);
         when(dataSourceDao.queryByIdAndProjectCode(1, PROJECT_CODE)).thenReturn(source);
@@ -109,11 +113,11 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         DataSyncTaskRequest request = new DataSyncTaskRequest();
         request.setName("order_sync");
         request.setParameters(JSONUtils.parseObject(
-                "{\"definition\":{\"source\":{\"type\":\"mysql\",\"datasource-id\":\"1\",\"tables\":\"src_db.orders\",\"scan.startup.mode\":\"initial\"},\"sink\":{\"type\":\"jdbc\",\"datasource-id\":\"2\",\"exclude.schema.changes\":[\"drop.column\"]},\"route\":[{\"source-table\":\"src_db.orders\",\"sink-table\":\"dst_db.orders\"}],\"pipeline\":{\"execution.runtime-mode\":\"STREAMING\"}}}"));
+                "{\"definition\":{\"source\":{\"type\":\"mysql\",\"datasource-id\":\"1\",\"tables\":\"src_db.orders\",\"scan.startup.mode\":\"initial\"},\"sink\":{\"type\":\"jdbc\",\"datasource-id\":\"2\",\"exclude.schema.changes\":[\"drop.column\"]},\"route\":[{\"source-table\":\"src_db.orders\",\"sink-table\":\"dst_db.orders\"}],\"pipeline\":{\"execution.runtime-mode\":\"STREAMING\"}}}", SyncDefinition.class));
         DataSource source = new DataSource();
         source.setType(DbType.MYSQL);
         DataSource sink = new DataSource();
-        sink.setType(DbType.POSTGRESQL);
+        sink.setType(DbType.SQLSERVER);
         when(dataSourceDao.queryByIdAndProjectCode(1, PROJECT_CODE)).thenReturn(source);
         when(dataSourceDao.queryByIdAndProjectCode(2, PROJECT_CODE)).thenReturn(sink);
 
@@ -129,7 +133,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         DataSyncTaskRequest request = new DataSyncTaskRequest();
         request.setName("order_sync");
         request.setParameters(JSONUtils.parseObject(
-                "{\"definition\":{\"source\":{\"auth\":{\"token\":\"must-not-be-saved\"}}}}"));
+                "{\"definition\":{\"source\":{\"auth\":{\"token\":\"must-not-be-saved\"}}}}", SyncDefinition.class));
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> definitionService.createTask(new User(), PROJECT_CODE, request));
@@ -144,7 +148,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
     void rejectsTaskDefinitionWithoutPipelineDefinition() {
         DataSyncTaskRequest request = new DataSyncTaskRequest();
         request.setName("order_sync");
-        request.setParameters(JSONUtils.parseObject("{}"));
+        request.setParameters(JSONUtils.parseObject("{}", SyncDefinition.class));
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> definitionService.createTask(new User(), PROJECT_CODE, request));
@@ -188,7 +192,8 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
                 "{\"definition\":{\"source\":{\"tables\":\"sales.orders\"},\"pipeline\":{\"execution.runtime-mode\":\"STREAMING\"}}}",
                 ReleaseState.OFFLINE, 6);
         singleTable.setTaskCode(33L);
-        when(taskDefinitionDao.queryDataSyncOverview(PROJECT_CODE))
+        when(taskDefinitionDao.queryDataSyncScopeCandidates(
+                PROJECT_CODE, "DATA_SYNC", "sales", null, ReleaseState.ONLINE.getCode(), null))
                 .thenReturn(Arrays.asList(database, multiTable, singleTable));
         Page<DataSyncTaskPageRow> page = new Page<>(2, 20);
         page.setTotal(1);
@@ -197,7 +202,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
                 .thenReturn(page);
 
         PageInfo<DataSyncTaskVO> result = definitionService.listTasks(new User(), PROJECT_CODE, 2, 20,
-                "sales", ReleaseState.ONLINE, DataSyncScope.MULTI_TABLE, null);
+                "sales", ReleaseState.ONLINE, Scope.MULTI_TABLE, null);
 
         assertEquals(1, result.getTotal());
         assertEquals(2, result.getCurrentPage());
@@ -206,13 +211,13 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
 
     @Test
     void scopeFilterReturnsEmptyPageWhenNoTaskMatches() {
-        when(taskDefinitionDao.queryDataSyncOverview(PROJECT_CODE))
+        when(taskDefinitionDao.queryDataSyncScopeCandidates(PROJECT_CODE, "DATA_SYNC", null, null, null, null))
                 .thenReturn(Collections.singletonList(overviewTask(
                         "{\"definition\":{\"source\":{\"tables\":\"sales.orders\"},\"pipeline\":{\"execution.runtime-mode\":\"STREAMING\"}}}",
                         ReleaseState.ONLINE, 1)));
 
         PageInfo<DataSyncTaskVO> result = definitionService.listTasks(new User(), PROJECT_CODE, 1, 20,
-                null, null, DataSyncScope.DATABASE, null);
+                null, null, Scope.DATABASE, null);
 
         assertEquals(0, result.getTotal());
         assertTrue(result.getTotalList().isEmpty());
@@ -220,11 +225,12 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
     }
 
     @Test
-    void archiveHidesTaskAndDeletesHistoricalInstances() {
+    void deleteTaskPhysicallyDeletesWorkflowAndItsExecutionHistory() {
         TaskDefinition task = taskDefinition(99L);
         task.setTaskParams("{}");
         WorkflowDefinition workflow = workflow(101L, 99L);
         WorkflowTaskRelation relation = relation(101L, 99L);
+        User user = testUser();
         when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
         when(workflowTaskRelationDao.queryByTaskCode(99L)).thenReturn(Collections.singletonList(relation));
         when(workflowTaskRelationDao.queryByWorkflowDefinitionCode(101L))
@@ -232,22 +238,17 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         when(workflowDefinitionDao.queryByCode(101L)).thenReturn(Optional.of(workflow));
         when(workflowInstanceDao.queryByWorkflowDefinitionCodeAndStatus(eq(101L), any()))
                 .thenReturn(Collections.emptyList());
-        when(taskDefinitionDao.updateById(task)).thenReturn(true);
-        when(workflowDefinitionDao.updateById(workflow)).thenReturn(true);
 
-        definitionService.deleteTask(new User(), PROJECT_CODE, 99L);
+        definitionService.deleteTask(user, PROJECT_CODE, 99L);
 
-        assertEquals(Flag.NO, task.getFlag());
-        assertEquals(Flag.NO, workflow.getFlag());
-        assertTrue(definitionService.getTask(new User(), PROJECT_CODE, 99L).isArchived());
-        assertThrows(ServiceException.class, () -> definitionService.publish(new User(), PROJECT_CODE, 99L,
-                publication(1)));
-        verify(workflowInstanceService).deleteWorkflowInstanceByWorkflowDefinitionCode(101L);
-        verifyNoInteractions(workflowDefinitionService, taskInstanceDao);
+        verify(workflowDefinitionService).deleteWorkflowDefinitionByCode(user, 101L);
+        verify(taskDefinitionDao, never()).updateById(any(TaskDefinition.class));
+        verify(workflowDefinitionDao, never()).updateById(any(WorkflowDefinition.class));
+        verifyNoInteractions(workflowInstanceService, taskInstanceDao);
     }
 
     @Test
-    void batchDeleteArchivesEveryTaskAfterAllTasksPassValidation() {
+    void batchDeletePhysicallyDeletesEveryWorkflowAfterAllTasksPassValidation() {
         TaskDefinition firstTask = taskDefinition(99L);
         TaskDefinition secondTask = taskDefinition(100L);
         WorkflowDefinition firstWorkflow = workflow(101L, 99L);
@@ -269,28 +270,19 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
                 .thenReturn(Collections.emptyList());
         when(workflowInstanceDao.queryByWorkflowDefinitionCodeAndStatus(eq(102L), any()))
                 .thenReturn(Collections.emptyList());
-        when(taskDefinitionDao.updateById(firstTask)).thenReturn(true);
-        when(taskDefinitionDao.updateById(secondTask)).thenReturn(true);
-        when(workflowDefinitionDao.updateById(firstWorkflow)).thenReturn(true);
-        when(workflowDefinitionDao.updateById(secondWorkflow)).thenReturn(true);
+        User user = testUser();
+        definitionService.deleteTasks(user, PROJECT_CODE, "99,100");
 
-        definitionService.deleteTasks(new User(), PROJECT_CODE, "99,100");
-
-        assertEquals(Flag.NO, firstTask.getFlag());
-        assertEquals(Flag.NO, secondTask.getFlag());
-        assertEquals(Flag.NO, firstWorkflow.getFlag());
-        assertEquals(Flag.NO, secondWorkflow.getFlag());
-        verify(taskDefinitionDao).updateById(firstTask);
-        verify(taskDefinitionDao).updateById(secondTask);
-        verify(workflowDefinitionDao).updateById(firstWorkflow);
-        verify(workflowDefinitionDao).updateById(secondWorkflow);
-        verify(workflowInstanceService).deleteWorkflowInstanceByWorkflowDefinitionCode(101L);
-        verify(workflowInstanceService).deleteWorkflowInstanceByWorkflowDefinitionCode(102L);
-        verifyNoInteractions(workflowDefinitionService, taskInstanceDao);
+        org.mockito.InOrder deletionOrder = org.mockito.Mockito.inOrder(workflowDefinitionService);
+        deletionOrder.verify(workflowDefinitionService).deleteWorkflowDefinitionByCode(user, 101L);
+        deletionOrder.verify(workflowDefinitionService).deleteWorkflowDefinitionByCode(user, 102L);
+        verify(taskDefinitionDao, never()).updateById(any(TaskDefinition.class));
+        verify(workflowDefinitionDao, never()).updateById(any(WorkflowDefinition.class));
+        verifyNoInteractions(workflowInstanceService, taskInstanceDao);
     }
 
     @Test
-    void batchDeleteValidatesEveryTaskBeforeArchivingAnyTask() {
+    void batchDeleteValidatesEveryTaskBeforePhysicallyDeletingAnyTask() {
         TaskDefinition firstTask = taskDefinition(99L);
         WorkflowDefinition firstWorkflow = workflow(101L, 99L);
         WorkflowDefinition secondWorkflow = workflow(102L, 100L);
@@ -317,7 +309,21 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         assertEquals(Status.WORKFLOW_INSTANCE_EXIST.getCode(), error.getCode());
         verify(taskDefinitionDao, never()).updateById(any(TaskDefinition.class));
         verify(workflowDefinitionDao, never()).updateById(any(WorkflowDefinition.class));
-        verifyNoInteractions(workflowInstanceService);
+        verifyNoInteractions(workflowDefinitionService, workflowInstanceService);
+    }
+
+    @Test
+    void legacyArchivedTaskCannotBeLoadedOrVersioned() {
+        TaskDefinition task = taskDefinition(99L);
+        task.setFlag(Flag.NO);
+        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
+
+        assertThrows(ServiceException.class,
+                () -> definitionService.getTask(new User(), PROJECT_CODE, 99L));
+        assertThrows(ServiceException.class,
+                () -> definitionService.getVersion(new User(), PROJECT_CODE, 99L, 1));
+
+        verifyNoInteractions(workflowTaskRelationDao);
     }
 
     @Test
@@ -334,7 +340,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         task.setVersion(4);
         WorkflowDefinition workflow = workflow(101L, 99L);
         WorkflowTaskRelation relation = relation(101L, 99L);
-        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
+        when(taskDefinitionDao.queryByCodeForUpdate(99L)).thenReturn(task);
         when(workflowTaskRelationDao.queryByTaskCode(99L)).thenReturn(Collections.singletonList(relation));
         when(workflowTaskRelationDao.queryByWorkflowDefinitionCode(101L))
                 .thenReturn(Collections.singletonList(relation));
@@ -355,7 +361,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         task.setVersion(4);
         WorkflowDefinition workflow = workflow(101L, 99L);
         WorkflowTaskRelation relation = relation(101L, 99L);
-        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
+        when(taskDefinitionDao.queryByCodeForUpdate(99L)).thenReturn(task);
         when(workflowTaskRelationDao.queryByTaskCode(99L)).thenReturn(Collections.singletonList(relation));
         when(workflowTaskRelationDao.queryByWorkflowDefinitionCode(101L))
                 .thenReturn(Collections.singletonList(relation));
@@ -367,7 +373,7 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         request.setName("changed_sync");
         request.setRemark("updated");
         request.setExpectedRevision(4);
-        request.setParameters(validParameters());
+        request.setParameters(JSONUtils.parseObject(JSONUtils.toJsonString(validParameters()), SyncDefinition.class));
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> definitionService.updateTask(testUser(), PROJECT_CODE, 99L, request));
@@ -379,12 +385,13 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
 
     @Test
     void updateRejectsRacingRevisionChanges() {
-        prepareDataSyncTask(ReleaseState.OFFLINE);
+        TaskDefinition task = prepareDataSyncTask(ReleaseState.OFFLINE);
+        when(taskDefinitionDao.queryByCodeForUpdate(99L)).thenReturn(task);
         DataSyncTaskRequest request = new DataSyncTaskRequest();
         request.setName("changed_sync");
         request.setRemark("updated");
         request.setExpectedRevision(4);
-        request.setParameters(validParameters());
+        request.setParameters(JSONUtils.parseObject(JSONUtils.toJsonString(validParameters()), SyncDefinition.class));
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> definitionService.updateTask(testUser(), PROJECT_CODE, 99L, request));
@@ -396,12 +403,14 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
 
     @Test
     void updateSkipsUnchangedDefinitionsWithoutConsumingRevision() {
-        prepareDataSyncTask(ReleaseState.OFFLINE);
+        TaskDefinition task = prepareDataSyncTask(ReleaseState.OFFLINE);
+        when(taskDefinitionDao.queryByCodeForUpdate(99L)).thenReturn(task);
+        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
         DataSyncTaskRequest request = new DataSyncTaskRequest();
         request.setName("order_sync");
         request.setRemark("original");
         request.setExpectedRevision(4);
-        request.setParameters(validParameters());
+        request.setParameters(JSONUtils.parseObject(JSONUtils.toJsonString(validParameters()), SyncDefinition.class));
 
         definitionService.updateTask(testUser(), PROJECT_CODE, 99L, request);
 
@@ -437,7 +446,8 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
 
     @Test
     void publishCurrentVersionThroughWorkflowService() {
-        prepareDataSyncTask(ReleaseState.OFFLINE);
+        TaskDefinition task = prepareDataSyncTask(ReleaseState.OFFLINE);
+        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
         definitionService.publish(testUser(), PROJECT_CODE, 99L, publication(4));
         verify(workflowDefinitionService).onlineWorkflowDefinition(any(), eq(PROJECT_CODE), eq(101L));
     }
@@ -510,5 +520,69 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         assertEquals("101", task.getWorkflowCode());
         assertEquals(ReleaseState.ONLINE, task.getStatus());
         verifyNoInteractions(workflowDefinitionDao, workflowTaskRelationDao);
+    }
+
+    @Test
+    void overviewNormalizesLegacyModesAndIsolatesUnreadableTasks() {
+        String prefix = "{\"scope\":\"SINGLE_TABLE\",\"definition\":{\"pipeline\":";
+        when(taskDefinitionDao.queryDataSyncOverview(PROJECT_CODE)).thenReturn(Arrays.asList(
+                overviewTask(prefix + "{\"execution.runtime-mode\":\" batch \"}}}", ReleaseState.ONLINE, 1),
+                overviewTask(prefix + "{}}}", ReleaseState.ONLINE, 1),
+                overviewTask(prefix + "{\"execution.runtime-mode\":\"BAD\"}}}", ReleaseState.ONLINE, 1)));
+        when(taskInstanceDao.queryByProjectAndTaskType(any(), eq(PROJECT_CODE), eq("DATA_SYNC"),
+                isNull(), any(int[].class), isNull()))
+                .thenReturn(new Page<>(1, 5));
+
+        DataSyncOverviewVO overview = definitionService.getOverview(testUser(), PROJECT_CODE);
+
+        assertEquals(1, overview.getTaskTypes().get(2).getOffline());
+        assertEquals(1, overview.getTaskTypes().get(2).getRealtime());
+        assertEquals(1, overview.getUnreadableCount());
+    }
+
+    @Test
+    void rejectsStaleAlertsWhenEditingThePipelineInTheSameRequest() {
+        TaskDefinition task = prepareDataSyncTask(ReleaseState.OFFLINE);
+        ObjectNode parameters = (ObjectNode) validParameters();
+        parameters.put("alertRevision", 3);
+        task.setTaskParams(parameters.toString());
+        when(taskDefinitionDao.queryByCodeForUpdate(99L)).thenReturn(task);
+        DataSyncTaskRequest request = new DataSyncTaskRequest();
+        request.setName("order_sync");
+        request.setExpectedRevision(4);
+        request.setExpectedAlertRevision(2);
+        request.setWarningType("NONE");
+        request.setParameters(JSONUtils.parseObject(validParameters().toString(), SyncDefinition.class));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> definitionService.updateTask(testUser(), PROJECT_CODE, 99L, request));
+
+        assertEquals(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(), error.getCode());
+        verify(taskDefinitionDao, never()).compareAndSetDataSyncRevision(PROJECT_CODE, 99L, 4);
+        verifyNoInteractions(workflowDefinitionService);
+    }
+
+    @Test
+    void alertUpdatesPreserveTheOriginalAndDoNotLoseTheRevision() {
+        ObjectNode previous = (ObjectNode) validParameters();
+        previous.put("warningType", "SUCCESS").put("warningGroupId", 10).put("alertRevision", 3);
+        DataSyncTaskRequest request = new DataSyncTaskRequest();
+        assertEquals(previous, DataSyncAlerts.merge(validParameters(), previous, request, id -> {}));
+        request.setWarningType(" none ");
+        request.setExpectedAlertRevision(3);
+        JsonNode cleared = DataSyncAlerts.merge(validParameters(), previous, request, id -> {
+            throw new AssertionError("NONE does not require a notification group");
+        });
+        assertEquals(4, cleared.path("alertRevision").asInt());
+        assertEquals("NONE", cleared.path("warningType").asText());
+        assertFalse(cleared.has("warningGroupId"));
+        assertEquals(10, previous.path("warningGroupId").asInt());
+        request.setWarningType("failure");
+        request.setWarningGroupId(12);
+        request.setExpectedAlertRevision(4);
+        JsonNode enabled = DataSyncAlerts.merge(validParameters(), cleared, request, id -> assertEquals(12, id.intValue()));
+        assertEquals(5, enabled.path("alertRevision").asInt());
+        assertEquals("FAILURE", enabled.path("warningType").asText());
+        assertEquals(12, enabled.path("warningGroupId").asInt());
     }
 }

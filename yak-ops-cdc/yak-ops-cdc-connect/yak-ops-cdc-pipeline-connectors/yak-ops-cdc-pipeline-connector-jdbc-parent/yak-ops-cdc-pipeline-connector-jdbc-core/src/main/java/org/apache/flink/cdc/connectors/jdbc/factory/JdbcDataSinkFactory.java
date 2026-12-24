@@ -6,12 +6,10 @@ import org.apache.flink.cdc.common.factories.DataSinkFactory;
 import org.apache.flink.cdc.common.factories.FactoryHelper;
 import org.apache.flink.cdc.common.sink.DataSink;
 import org.apache.flink.cdc.common.utils.Preconditions;
-import org.apache.flink.cdc.connectors.base.utils.OptionUtils;
 import org.apache.flink.cdc.connectors.jdbc.config.JdbcSinkConfig;
 import org.apache.flink.cdc.connectors.jdbc.internal.dialect.JdbcDialectFactory;
 import org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions;
 import org.apache.flink.cdc.connectors.jdbc.sink.JdbcDataSink;
-import org.apache.flink.configuration.ConfigurationUtils;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +29,7 @@ import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.CONNE
 import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.CONNECT_MAX_RETRIES;
 import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.CONNECT_TIMEOUT;
 import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.CONN_URL;
+import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.DEFAULT_VALUE_FAILURE_POLICY;
 import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.DRIVER_CLASS_NAME;
 import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.JDBC_PROPERTIES_PROP_PREFIX;
 import static org.apache.flink.cdc.connectors.jdbc.options.JdbcSinkOptions.PASSWORD;
@@ -102,10 +101,7 @@ public class JdbcDataSinkFactory implements DataSinkFactory {
 
         JdbcDialectFactory<JdbcSinkConfig> dialectFactory = availableFactories.get(0);
 
-        if (LOG.isInfoEnabled()) {
-            OptionUtils.printOptions(
-                    IDENTIFIER, ConfigurationUtils.hideSensitiveValues(config.toMap()));
-        }
+        LOG.debug("Using JDBC sink dialect {}", dialectFactory.identifier());
 
         org.apache.flink.cdc.connectors.jdbc.internal.dialect.JdbcDialect targetDialect =
                 dialectFactory.createDialect(jdbcSinkConfig);
@@ -133,6 +129,7 @@ public class JdbcDataSinkFactory implements DataSinkFactory {
     public Set<ConfigOption<?>> optionalOptions() {
         Set<ConfigOption<?>> options = new HashSet<>();
         options.add(DRIVER_CLASS_NAME);
+        options.add(DEFAULT_VALUE_FAILURE_POLICY);
         options.add(SERVER_TIME_ZONE);
         options.add(CONNECT_TIMEOUT);
         options.add(CONNECTION_POOL_SIZE);

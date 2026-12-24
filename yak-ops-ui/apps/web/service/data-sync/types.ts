@@ -1,49 +1,40 @@
+import type * as Contract from "./contract.generated";
+import type { SourceConnector, SinkConnector } from "./connectors/types";
 import type { TaskInstanceRecord, TaskInstanceStatus } from "../task-execution/types";
 import type { DataSyncWorkflowInstance } from "./workflow";
 
 export type DataSyncWriteMode = "UPSERT";
 
-export type DataSyncType = "OFFLINE" | "REALTIME";
+export type DataSyncSourceMode = Contract.SyncIntent["mode"];
+export type DataSyncType = Contract.SyncExecutionType;
 
 export interface DataSyncCapabilities {
+  engineDefaults: Contract.SyncEngineDefaults;
+  sources?: Array<Omit<SourceConnector, "type" | "databaseLabel"> & { connectorType: string }>;
+  sinks?: Array<Omit<SinkConnector, "type" | "databaseLabel"> & { connectorType: string }>;
   realtimeSourceTypes: string[];
   offlineSourceTypes: string[];
   sinkTypes: string[];
 }
 
-export type DataSyncConnectorDirection = "SOURCE" | "SINK";
-export type DataSyncConnectorOptionType = "INTEGER" | "DECIMAL" | "STRING" | "BOOLEAN";
-
-export interface DataSyncConnectorOption {
-  key: string;
-  label: string;
-  description: string;
-  type: DataSyncConnectorOptionType;
-  defaultValue: string | number | boolean | null;
-  min?: number | null;
-  max?: number | null;
-  suffix?: string | null;
-  placeholder?: string | null;
-  group: string;
-  groupLabel: string;
-  required: boolean;
-  advanced: boolean;
-}
-
-export interface DataSyncConnectorOptions {
-  direction: DataSyncConnectorDirection;
-  dbType: string;
-  connectorType: string;
-  options: DataSyncConnectorOption[];
-  customOptionPrefixes: string[];
-}
-
-export type DataSyncScope = "SINGLE_TABLE" | "MULTI_TABLE" | "DATABASE";
+export type DataSyncConnectorDirection = Contract.SyncConnectorOptions["direction"];
+export type DataSyncConnectorOptionType = Contract.SyncOptionType;
+export type DataSyncConnectorOption = Contract.SyncConnectorOption;
+export type DataSyncConnectorOptions = Contract.SyncConnectorOptions;
+export type DataSyncScope = Contract.SyncDefinition["scope"];
 export type DataSyncStep = "SCHEMA" | "FULL" | "INCREMENTAL";
 
-export interface DataSyncTablePath { database?: string; schema?: string; table: string; }
+export interface DataSyncTablePath {
+  database?: string;
+  schema?: string;
+  table: string;
+}
 
-export interface DataSyncTableMapping { source: DataSyncTablePath; target: DataSyncTablePath; writeMode: "UPSERT"; }
+export interface DataSyncTableMapping {
+  source: DataSyncTablePath;
+  target: DataSyncTablePath;
+  writeMode: "UPSERT";
+}
 
 export interface DataSyncTableResult {
   mappingIndex: number;
@@ -116,7 +107,6 @@ export interface DataSyncTaskRecord {
   name: string;
   remark?: string;
   status: DataSyncTaskStatus | string;
-  archived?: boolean;
   configurationError?: string;
   definitionVersion: number;
   revision: number;
@@ -135,9 +125,12 @@ export interface DataSyncTaskRecord {
   targetTable: string;
   scope: DataSyncScope;
   steps: DataSyncStep[];
-  syncType: DataSyncType | string;
+  syncType: DataSyncType;
   writeMode: DataSyncWriteMode;
   tableMappings: DataSyncTableMapping[];
+  warningType?: Contract.SyncWarningType;
+  warningGroupId?: number;
+  alertRevision?: number;
 }
 
 export interface DataSyncTaskPageParams {
@@ -156,7 +149,6 @@ export interface DataSyncUnreadableTaskRecord {
   id: string;
   name: string;
   status: DataSyncTaskStatus | string;
-  archived?: boolean;
   definitionVersion: number;
   revision: number;
   publishedVersion: number | null;
@@ -168,22 +160,8 @@ export interface DataSyncUnreadableTaskRecord {
 export type DataSyncTaskListRecord = DataSyncTaskRecord | DataSyncUnreadableTaskRecord;
 
 /** Shared persisted Data Sync definition. Mode-specific types keep JDBC and CDC settings distinct. */
-export type DataSyncSchemaChangeBehavior =
-  | "ignore"
-  | "lenient"
-  | "try_evolve"
-  | "evolve"
-  | "exception";
-
-export type DataSyncSchemaChangeEvent =
-  | "create.table"
-  | "add.column"
-  | "alter.column.type"
-  | "rename.column"
-  | "drop.column"
-  | "truncate.table"
-  | "drop.table"
-  | "alter.table.comment";
+export type DataSyncSchemaChangeBehavior = Contract.SyncSchemaBehavior;
+export type DataSyncSchemaChangeEvent = Contract.SyncSchemaEvent;
 
 export interface DataSyncPipelineDefinition {
   source: Record<string, unknown> & {
@@ -197,10 +175,12 @@ export interface DataSyncPipelineDefinition {
     "datasource-id": string;
     "exclude.schema.changes"?: DataSyncSchemaChangeEvent[];
   };
-  route: Array<Record<string, unknown> & {
-    "source-table": string;
-    "sink-table": string;
-  }>;
+  route: Array<
+    Record<string, unknown> & {
+      "source-table": string;
+      "sink-table": string;
+    }
+  >;
   pipeline: Record<string, unknown> & {
     "execution.runtime-mode": "BATCH" | "STREAMING";
     "schema.change.behavior"?: DataSyncSchemaChangeBehavior;
@@ -208,40 +188,45 @@ export interface DataSyncPipelineDefinition {
   transform?: Array<Record<string, unknown>>;
 }
 
-export type DataSyncOfflinePipelineDefinition =
-  Omit<DataSyncPipelineDefinition, "source" | "sink" | "pipeline"> & {
-    source: Omit<DataSyncPipelineDefinition["source"], "type"> & { type: "jdbc" };
-    sink: Omit<DataSyncPipelineDefinition["sink"], "exclude.schema.changes"> & {
-      "exclude.schema.changes"?: never;
-    };
-    pipeline: Omit<
-      DataSyncPipelineDefinition["pipeline"],
-      "execution.runtime-mode" | "schema.change.behavior"
-    > & {
-      "execution.runtime-mode": "BATCH";
-      "schema.change.behavior"?: never;
-    };
+export type DataSyncOfflinePipelineDefinition = Omit<
+  DataSyncPipelineDefinition,
+  "source" | "sink" | "pipeline"
+> & {
+  source: Omit<DataSyncPipelineDefinition["source"], "type"> & { type: string };
+  sink: Omit<DataSyncPipelineDefinition["sink"], "exclude.schema.changes"> & {
+    "exclude.schema.changes"?: never;
   };
+  pipeline: Omit<
+    DataSyncPipelineDefinition["pipeline"],
+    "execution.runtime-mode" | "schema.change.behavior"
+  > & {
+    "execution.runtime-mode": "BATCH";
+    "schema.change.behavior"?: never;
+  };
+};
 
-export type DataSyncRealtimePipelineDefinition =
-  Omit<DataSyncPipelineDefinition, "source"> & {
-    source: Omit<DataSyncPipelineDefinition["source"], "type"> & {
-      type: "mysql" | "postgres";
-    };
+export type DataSyncRealtimePipelineDefinition = Omit<DataSyncPipelineDefinition, "source"> & {
+  source: Omit<DataSyncPipelineDefinition["source"], "type"> & {
+    type: string;
   };
+};
 
 export interface DataSyncParameters {
+  intent?: import("./sync-form").SyncForm;
   scope?: DataSyncScope;
   definition: DataSyncPipelineDefinition;
+  warningType?: Contract.SyncWarningType;
+  warningGroupId?: number;
+  alertRevision?: number;
 }
 
 export interface TaskDefinitionRecord {
+  syncType?: DataSyncType;
   id: string;
   workflowCode: string;
   name: string;
   taskType: string;
   status: DataSyncTaskStatus | string;
-  archived?: boolean;
   definitionVersion: number;
   revision: number;
   publishedVersion: number | null;
@@ -256,7 +241,6 @@ export interface PublishTaskRequest {
   version: number;
   expectedRevision: number;
 }
-
 
 export type DataSyncInstanceStatus = TaskInstanceStatus;
 
@@ -282,12 +266,11 @@ export interface DataSyncDefinitionSnapshot {
   steps?: DataSyncStep[];
   taskName: string;
   taskVersion: number;
-  syncType?: DataSyncType | string;
+  syncType?: DataSyncType;
   writeMode?: DataSyncWriteMode | string;
   source: DataSyncEndpointSnapshot;
   target: DataSyncEndpointSnapshot;
 }
-
 
 export interface DataSyncMetricsSnapshot {
   readRecords: number | null;
@@ -345,7 +328,7 @@ export interface DataSyncMetricsExecutionReport {
   offsetPoints?: DataSyncOffsetPoint[];
 }
 
-export type DataSyncInstanceAction = "STOP" | "RESUME" | "RECOVER_FAILURE" | "RERUN";
+export type DataSyncInstanceAction = Contract.SyncInstanceAction;
 
 export interface DataSyncInstanceActionMetadata {
   workflowStatus?: string | null;
@@ -366,8 +349,8 @@ export interface DataSyncInstanceActionResult {
 }
 
 /** Latest task instance enriched with server-authoritative lifecycle actions. */
-export interface DataSyncTaskInstanceRecord extends TaskInstanceRecord, DataSyncInstanceActionMetadata {}
-
+export interface DataSyncTaskInstanceRecord
+  extends TaskInstanceRecord, DataSyncInstanceActionMetadata {}
 
 export interface DataSyncInstanceRecord extends DataSyncInstanceActionMetadata {
   executionReport?: DataSyncExecutionReport;
@@ -380,7 +363,7 @@ export interface DataSyncInstanceRecord extends DataSyncInstanceActionMetadata {
   taskId: string;
   taskName: string;
   taskVersion: number;
-  syncType: DataSyncType | string;
+  syncType: DataSyncType;
   triggerType?: string;
   scheduledTime?: string | null;
   status: DataSyncInstanceStatus;
@@ -424,5 +407,3 @@ export interface DataSyncInstancePageParams {
   startTimeStart?: string;
   startTimeEnd?: string;
 }
-
-

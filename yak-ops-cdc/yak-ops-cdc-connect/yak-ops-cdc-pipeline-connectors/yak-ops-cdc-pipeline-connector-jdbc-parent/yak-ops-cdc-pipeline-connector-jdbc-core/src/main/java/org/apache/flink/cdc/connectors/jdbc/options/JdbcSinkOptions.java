@@ -46,6 +46,7 @@ public class JdbcSinkOptions {
             ConfigOptions.key("connect.timeout")
                     .durationType()
                     .defaultValue(Duration.ofSeconds(30))
+                    .withBounds(250, null)
                     .withDescription(
                             "Maximum time to wait for a connection from the JDBC pool. Minimum is 250ms.");
 
@@ -53,14 +54,16 @@ public class JdbcSinkOptions {
             ConfigOptions.key("connection.pool.size")
                     .intType()
                     .defaultValue(20)
+                    .withBounds(1, null)
                     .withDescription(
-                            "Maximum connections per JDBC pool. The DML pool is created per Sink subtask; "
-                                    + "the Catalog uses a separate pool.");
+                            "Maximum connections in the Catalog pool. Each Sink subtask shares "
+                                    + "one separate DML connection across tables.");
 
     public static final ConfigOption<Integer> CONNECT_MAX_RETRIES =
             ConfigOptions.key("connect.max-retries")
                     .intType()
                     .defaultValue(3)
+                    .withBounds(0, null)
                     .withDescription(
                             "Number of additional connection attempts after the initial attempt.");
 
@@ -68,6 +71,7 @@ public class JdbcSinkOptions {
             ConfigOptions.key("write.batch.interval.ms")
                     .longType()
                     .defaultValue(1000L)
+                    .withBounds(0, null)
                     .withDescription(
                             "Maximum time between Subtask-level flushes. Set to 0 to disable interval flushing.");
 
@@ -75,14 +79,16 @@ public class JdbcSinkOptions {
             ConfigOptions.key("write.max-open-tables")
                     .intType()
                     .defaultValue(32)
+                    .withBounds(1, null)
                     .withDescription(
-                            "Maximum open JDBC table writers per Sink subtask. The effective limit is capped "
-                                    + "by connection.pool.size; least recently used writers are flushed and closed first.");
+                            "Maximum cached table writers per Sink subtask, independent of pool size. "
+                                    + "Least recently used writers are flushed and closed first.");
 
     public static final ConfigOption<Integer> WRITE_BATCH_SIZE =
             ConfigOptions.key("write.batch.size")
                     .intType()
-                    .defaultValue(512)
+                    .defaultValue(5000)
+                    .withBounds(0, null)
                     .withDescription(
                             "Maximum records in a writing batch. Set to 0 to disable size-based flushing; "
                                     + "tables without primary keys are flushed per record.");
@@ -91,8 +97,16 @@ public class JdbcSinkOptions {
             ConfigOptions.key("write.max.retries")
                     .intType()
                     .defaultValue(3)
+                    .withBounds(0, null)
                     .withDescription(
                             "Number of additional batch execution attempts after the initial attempt.");
+
+    public static final ConfigOption<String> DEFAULT_VALUE_FAILURE_POLICY =
+            ConfigOptions.key("default-value.failure-policy")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "Deprecated. Accepted for existing pipelines and ignored by the sink.");
 
     public static final String JDBC_PROPERTIES_PROP_PREFIX = "jdbc.properties.";
 

@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import type { DataSyncTaskRecord } from "@/service/data-sync";
 import type { WorkflowAlertOptions } from "@/service/workflow/execution";
-import { WorkflowAlertSettings } from "@/app/workflow/alert-settings";
+import { WorkflowAlertSettings } from "@/app/components/alert-settings";
 
 export function DataSyncAlertConfigDialog({
   task,
@@ -14,7 +14,7 @@ export function DataSyncAlertConfigDialog({
   task: DataSyncTaskRecord;
   value: WorkflowAlertOptions;
   onClose: () => void;
-  onSave: (value: WorkflowAlertOptions) => void;
+  onSave: (value: WorkflowAlertOptions) => void | Promise<void>;
 }) {
   const [draft, setDraft] = useState<WorkflowAlertOptions>(value);
   const [valid, setValid] = useState(true);
@@ -37,7 +37,7 @@ export function DataSyncAlertConfigDialog({
             isDisabled={!valid}
             onClick={() => onSave(draft)}
           >
-            应用
+            保存
           </Button>
         </>
       }
@@ -48,7 +48,7 @@ export function DataSyncAlertConfigDialog({
             {task.name}
           </div>
           <div className="mt-1 text-xs text-[var(--yak-components-muted-text)]">
-            当前会话手动运行默认 · 不影响调度与运行中实例
+            任务默认告警配置 · 保存后对后续启动生效
           </div>
         </div>
 

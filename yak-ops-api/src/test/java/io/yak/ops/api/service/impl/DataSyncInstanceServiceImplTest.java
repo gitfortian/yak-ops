@@ -2,9 +2,9 @@ package io.yak.ops.api.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -21,12 +21,12 @@ import io.yak.ops.api.enums.DataSyncInstanceAction;
 import io.yak.ops.api.enums.DataSyncType;
 import io.yak.ops.api.enums.Status;
 import io.yak.ops.api.exceptions.ServiceException;
+import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.DataSyncExecutionReportVO;
 import io.yak.ops.api.vo.DataSyncExecutionStatsVO;
 import io.yak.ops.api.vo.DataSyncInstanceActionResultVO;
 import io.yak.ops.api.vo.DataSyncInstanceVO;
 import io.yak.ops.api.vo.DataSyncTaskExecutionStateVO;
-import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.common.enums.CommandType;
 import io.yak.ops.common.enums.Flag;
 import io.yak.ops.common.enums.ReleaseState;
@@ -140,6 +140,8 @@ class DataSyncInstanceServiceImplTest extends AbstractDataSyncServiceTest {
                 .id(42)
                 .taskCode(99L)
                 .taskType("DATA_SYNC")
+                .taskExecuteType(TaskExecuteType.STREAM)
+                .host("worker-1")
                 .projectCode(PROJECT_CODE)
                 .taskDefinitionVersion(2)
                 .workflowInstanceId(200)
@@ -283,7 +285,7 @@ class DataSyncInstanceServiceImplTest extends AbstractDataSyncServiceTest {
         workflow.setId(34);
         workflow.setCommandType(CommandType.SCHEDULER);
         when(taskInstanceDao.queryById(42)).thenReturn(instance);
-        when(workflowInstanceDao.queryById(34)).thenReturn(workflow);
+        when(workflowInstanceDao.queryByIds(Collections.singleton(34))).thenReturn(Collections.singletonList(workflow));
 
         assertEquals(TaskExecutionStatus.FORCED_SUCCESS,
                 instanceService.getInstance(new User(), PROJECT_CODE, 42).getStatus());
@@ -600,19 +602,19 @@ class DataSyncInstanceServiceImplTest extends AbstractDataSyncServiceTest {
     }
 
     @Test
-    void rerunStartsFromScratchAndSupersedesOldSavepoint() {
+    void rerunUsesLatestPublishedVersionAndSupersedesOldSavepoint() {
         User user = testUser();
         TaskInstance instance = streamTaskInstance(42, TaskExecutionStatus.KILL);
         WorkflowInstance workflow = actionWorkflow(34, WorkflowExecutionStatus.STOP);
         DataSyncRecoveryPoint point = availableRecoveryPoint(55L);
-        WorkflowDefinition definition = workflowVersion(5);
+        WorkflowDefinition definition = onlineWorkflow(101L);
+        definition.setVersion(6);
         when(taskInstanceDao.queryByIdForUpdateWithAttempt(42)).thenReturn(instance);
         when(workflowInstanceDao.queryById(34)).thenReturn(workflow);
         when(workflowInstanceDao.queryByWorkflowDefinitionCodeAndStatus(eq(101L), any(int[].class)))
                 .thenReturn(Collections.emptyList());
         when(dataSyncRecoveryPointDao.queryByTaskInstanceId(42)).thenReturn(point);
-        when(workflowDefinitionService.queryWorkflowDefinitionThrowExceptionIfNotFound(101L, 5))
-                .thenReturn(definition);
+        when(workflowDefinitionDao.queryByCode(101L)).thenReturn(Optional.of(definition));
         when(executorService.triggerDataSyncWorkflowInstance(
                 eq(user), eq(PROJECT_CODE), eq(workflow), eq(definition), any()))
                 .thenReturn(100);

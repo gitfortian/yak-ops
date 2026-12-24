@@ -41,6 +41,7 @@ import {
   deleteWorkflowDefinition,
   getWorkflowDefinition,
   listWorkflowDefinitions,
+  listWorkflowTaskMap,
   listWorkflowTasks,
   moveWorkflowDefinition,
   renameWorkflowDefinition,
@@ -48,6 +49,7 @@ import {
   type WorkflowDefinitionRecord,
   type WorkflowTaskRecord,
 } from "@/service/workflow/definition";
+import { isVisibleWorkflowTaskType } from "@/service/workflow/task-type";
 import { copyTextToClipboard } from "@/utils/clipboard";
 
 import {
@@ -341,7 +343,7 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
     enabled: Boolean(workspaceId),
   });
 
-  const workflows = useMemo(() => {
+  const workflowCandidates = useMemo(() => {
     const records = workflowsQuery.data?.totalList ?? [];
     if (
       !focusedWorkflow ||
@@ -351,6 +353,36 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
     }
     return [...records, focusedWorkflow];
   }, [focusedWorkflow, workflowsQuery.data]);
+
+  const workflowCodes = useMemo(
+    () => workflowCandidates.map((workflow) => workflow.code),
+    [workflowCandidates],
+  );
+  const workflowTaskMapQuery = useQuery({
+    queryKey: [
+      ...workflowExplorerKey,
+      workspaceId,
+      "task-map",
+      ...workflowCodes,
+    ],
+    queryFn: ({ signal }) => listWorkflowTaskMap(workflowCodes, signal),
+    enabled: Boolean(workspaceId && workflowCodes.length > 0),
+  });
+
+  const workflowTaskMap = workflowTaskMapQuery.data;
+  const workflows = useMemo(() => {
+    if (!workflowTaskMap) return [];
+
+    return workflowCandidates.filter((workflow) => {
+      const tasks = workflowTaskMap[String(workflow.code)] ?? [];
+      const isStandaloneDataSyncWorkflow =
+        tasks.length > 0 &&
+        tasks.every((task) => !isVisibleWorkflowTaskType(task.taskType));
+      return !isStandaloneDataSyncWorkflow;
+    });
+  }, [workflowCandidates, workflowTaskMap]);
+  const hiddenWorkflowCount = workflowCandidates.length - workflows.length;
+
   const expandedWorkflows = workflows.filter((workflow) =>
     expandedCodes.has(workflow.code),
   );
@@ -434,7 +466,9 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
         continue;
       }
 
-      const tasks = taskQuery.data ?? [];
+      const tasks = (taskQuery.data ?? []).filter((task) =>
+        isVisibleWorkflowTaskType(task.taskType),
+      );
       if (tasks.length === 0) {
         items.push({
           ...childBase,
@@ -766,6 +800,24 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
               重试
             </Button>
           </div>
+        ) : workflowTaskMapQuery.isPending && workflowCandidates.length > 0 ? (
+          <div className="px-3 py-8 text-center text-xs text-[var(--yak-components-muted-text)]">
+            正在识别工作流类型…
+          </div>
+        ) : workflowTaskMapQuery.isError ? (
+          <div className="px-3 py-8 text-center">
+            <div className="text-xs text-[var(--yak-color-danger)]">
+              工作流类型加载失败
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-3"
+              onClick={() => void workflowTaskMapQuery.refetch()}
+            >
+              重试
+            </Button>
+          </div>
         ) : workflows.length === 0 ? (
           <div className="px-3 py-8 text-center text-xs text-[var(--yak-components-muted-text)]">
             {deferredSearch ? "没有匹配的工作流" : "暂无工作流"}
@@ -808,11 +860,6 @@ export function DataDevelopmentResourcePanel({ width }: { width: number }) {
         )}
       </div>
 
-      {(workflowsQuery.data?.total ?? 0) > workflows.length ? (
-        <div className="shrink-0 border-t border-[var(--yak-components-border)] px-3 py-2 text-center text-[11px] text-[var(--yak-components-muted-text)]">
-          当前显示前 {workflows.length} 个工作流
-        </div>
-      ) : null}
 
       {/* The trigger and menu share document.body's viewport coordinate space. */}
       {contextMenu && contextMenuPortalRoot

@@ -17,6 +17,8 @@ export interface DataSyncSearchableSelectOption {
   value: string;
   label: string;
   searchText?: string;
+  status?: string;
+  statusTone?: "success" | "warning" | "muted";
   icon?: ReactNode;
 }
 
@@ -28,6 +30,7 @@ interface DataSyncSearchableSelectProps {
   searchPlaceholder?: string;
   emptyText?: string;
   triggerClassName?: string;
+  showStatusInValue?: boolean;
   disabled?: boolean;
   refreshing?: boolean;
   footer?: ReactNode;
@@ -44,6 +47,7 @@ export function DataSyncSearchableSelect({
   searchPlaceholder = "请输入关键字",
   emptyText = "暂无选项",
   triggerClassName,
+  showStatusInValue = true,
   disabled = false,
   refreshing = false,
   footer,
@@ -53,8 +57,8 @@ export function DataSyncSearchableSelect({
 }: DataSyncSearchableSelectProps) {
   const [keyword, setKeyword] = useState("");
   const items = useMemo(
-    () => Object.fromEntries(options.map((option) => [option.value, option.label])),
-    [options],
+    () => Object.fromEntries(options.map((option) => [option.value, showStatusInValue ? [option.label, option.status].filter(Boolean).join(" ") : option.label])),
+    [options, showStatusInValue],
   );
   const selectedOption = options.find((option) => option.value === value);
   const filteredOptions = useMemo(() => {
@@ -133,7 +137,23 @@ export function DataSyncSearchableSelect({
                 {option.icon}
               </span>
             ) : null}
-            <SelectItemText>{option.label}</SelectItemText>
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <SelectItemText>{option.label}</SelectItemText>
+              {option.status ? (
+                <span
+                  className={[
+                    "shrink-0 text-xs",
+                    option.statusTone === "success"
+                      ? "text-emerald-600"
+                      : option.statusTone === "warning"
+                        ? "text-amber-600"
+                        : "text-[var(--yak-components-muted-text)]",
+                  ].join(" ")}
+                >
+                  {option.status}
+                </span>
+              ) : null}
+            </span>
             <SelectItemIndicator />
           </SelectItem>
         ))}

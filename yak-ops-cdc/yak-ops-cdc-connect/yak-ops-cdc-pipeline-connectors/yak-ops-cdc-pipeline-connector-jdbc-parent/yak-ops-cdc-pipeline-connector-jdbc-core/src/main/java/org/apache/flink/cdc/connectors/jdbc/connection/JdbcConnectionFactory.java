@@ -12,6 +12,7 @@ import java.io.Serializable;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.regex.Pattern;
 
 /** Owns a bounded JDBC pool and opens connections with bounded retries. */
 public final class JdbcConnectionFactory implements Serializable, AutoCloseable {
@@ -19,11 +20,37 @@ public final class JdbcConnectionFactory implements Serializable, AutoCloseable 
     private static final int RETRY_DELAY_MS = 300;
     private static final int CONNECTION_VALIDATION_TIMEOUT_SECONDS = 5;
 
+    private static final String REWRITE_BATCHES = "rewriteBatchedStatements";
+    private static final Pattern REWRITE_IN_URL =
+            Pattern.compile("[?&]" + REWRITE_BATCHES + "(?:=|&|$)", Pattern.CASE_INSENSITIVE);
+
     private final JdbcSinkConfig sinkConfig;
+    private final Properties driverProperties;
+    private final int maximumPoolSize;
     private transient volatile HikariDataSource dataSource;
 
     public JdbcConnectionFactory(JdbcSinkConfig sinkConfig) {
+        this(sinkConfig, sinkConfig.getConnectionPoolSize());
+    }
+
+    /** A serialized Sink writer never needs a second physical connection. */
+    public static JdbcConnectionFactory forWriter(JdbcSinkConfig sinkConfig) {
+        JdbcConnectionFactory writer = new JdbcConnectionFactory(sinkConfig, 1);
+        if ("mysql".equalsIgnoreCase(sinkConfig.getDialect())
+                && sinkConfig.getWriteBatchSize() != 1
+                && !REWRITE_IN_URL.matcher(sinkConfig.getConnUrl()).find()
+                && writer.driverProperties.keySet().stream()
+                        .noneMatch(key -> REWRITE_BATCHES.equalsIgnoreCase(key.toString()))) {
+            writer.driverProperties.setProperty(REWRITE_BATCHES, "true");
+        }
+        return writer;
+    }
+
+    private JdbcConnectionFactory(JdbcSinkConfig sinkConfig, int maximumPoolSize) {
         this.sinkConfig = sinkConfig;
+        this.maximumPoolSize = maximumPoolSize;
+        Properties properties = sinkConfig.getJdbcProperties();
+        this.driverProperties = properties == null ? new Properties() : properties;
     }
 
     public Connection connect() throws SQLException {
@@ -56,16 +83,14 @@ public final class JdbcConnectionFactory implements Serializable, AutoCloseable 
         throw lastFailure;
     }
 
-    /** Creates a table-scoped provider backed by this factory's shared pool. */
+    /** Creates the provider shared by all tables of a Sink subtask. */
     public JdbcConnectionProvider createConnectionProvider() {
         return new PooledConnectionProvider(this, connectionProperties());
     }
 
     private Properties connectionProperties() {
         Properties properties = new Properties();
-        if (sinkConfig.getJdbcProperties() != null) {
-            properties.putAll(sinkConfig.getJdbcProperties());
-        }
+        properties.putAll(driverProperties);
         if (sinkConfig.getUsername() != null) {
             properties.setProperty("user", sinkConfig.getUsername());
         }
@@ -104,7 +129,7 @@ public final class JdbcConnectionFactory implements Serializable, AutoCloseable 
         config.setUsername(sinkConfig.getUsername());
         config.setPassword(sinkConfig.getPassword());
         config.setMinimumIdle(0);
-        config.setMaximumPoolSize(sinkConfig.getConnectionPoolSize());
+        config.setMaximumPoolSize(maximumPoolSize);
         config.setConnectionTimeout(sinkConfig.getConnectTimeout().toMillis());
         if (sinkConfig.getDriverClassName() != null
                 && !sinkConfig.getDriverClassName().isBlank()) {
@@ -117,10 +142,8 @@ public final class JdbcConnectionFactory implements Serializable, AutoCloseable 
         config.addDataSourceProperty("cachePrepStmts", "true");
         config.addDataSourceProperty("prepStmtCacheSize", "250");
         config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
-        if (sinkConfig.getJdbcProperties() != null) {
-            sinkConfig.getJdbcProperties().forEach(
-                    (key, value) -> config.addDataSourceProperty(key.toString(), value));
-        }
+        driverProperties.forEach(
+                (key, value) -> config.addDataSourceProperty(key.toString(), value));
         return new HikariDataSource(config);
     }
 

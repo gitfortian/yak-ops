@@ -1,10 +1,10 @@
 package io.yak.ops.plugin.task.datasync.flink.metrics;
 
-import io.yak.ops.extract.master.transportor.DataSyncSourceOffset;
+import io.yak.ops.common.enums.DataSyncMetricsState;
+import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
 import io.yak.ops.plugin.task.datasync.metrics.ExecutionSnapshot;
 import io.yak.ops.plugin.task.datasync.metrics.TableMetrics;
 import io.yak.ops.plugin.task.datasync.metrics.TableSplitMetrics;
-import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
 
 import org.apache.commons.lang3.StringUtils;
 
@@ -35,7 +35,11 @@ final class FlinkMetricsSnapshotAssembler {
     private static final String SNAPSHOT_SPLITS_FINISHED = "numSnapshotSplitsFinished";
 
     ExecutionSnapshot assemble(RawFlinkMetrics raw, List<TableMapping> mappings, long collectedAt) {
-        return aggregate(raw.counters(), collectedAt, mappings).toBuilder()
+        ExecutionSnapshot snapshot = aggregate(raw.counters(), collectedAt, mappings);
+        boolean incomplete = raw.failedEndpoints() > 0 && !DataSyncMetricsState.UNAVAILABLE.matches(snapshot.getMetricsState());
+        return snapshot.toBuilder()
+                .metricsState(incomplete ? DataSyncMetricsState.PARTIAL.name() : snapshot.getMetricsState())
+                .errorMessage(incomplete ? "Unavailable Flink metric endpoints: " + raw.failedEndpoints() : null)
                 .sourceOffsets(raw.sourceOffsets())
                 .build();
     }
@@ -129,36 +133,15 @@ final class FlinkMetricsSnapshotAssembler {
                 : safeCount(schemaTablesPreparedMetric);
         boolean tableMetricsIncomplete = !mappings.isEmpty()
                 && (tables.isEmpty()
-                        || tables.stream().anyMatch(table -> !"AVAILABLE".equals(table.getMetricsState())));
+                        || tables.stream().anyMatch(table -> !DataSyncMetricsState.AVAILABLE.matches(table.getMetricsState())));
         String state = snapshotRecords == null || committedRecords == null || tableMetricsIncomplete
-                ? "PARTIAL"
-                : "AVAILABLE";
+                ? DataSyncMetricsState.PARTIAL.name()
+                : DataSyncMetricsState.AVAILABLE.name();
         if (metrics.isEmpty()) {
-            state = "UNAVAILABLE";
+            state = DataSyncMetricsState.UNAVAILABLE.name();
         }
-        if (snapshotRecords == null || committedRecords == null || tableMetricsIncomplete) {
-            log.warn(
-                    "Flink metrics are incomplete after aggregation, rawMetricIds={}, sourceMetricTables={}, sinkMetricTables={}, snapshotRecords={}, incrementalRecords={}, readRecords={}, committedRecords={}, tables={}",
-                    metrics.keySet(),
-                    sourceCounters.keySet(),
-                    sinkCounters.keySet(),
-                    snapshotRecords,
-                    incrementalRecords,
-                    readRecords,
-                    committedRecords,
-                    tables);
-        }
-        log.info(
-                "Flink metrics aggregation completed, rawMetricCount={}, sourceMetricTables={}, sinkMetricTables={}, metricsState={}, readRecords={}, snapshotRecords={}, incrementalRecords={}, committedRecords={}, tables={}",
-                metrics.size(),
-                sourceCounters.keySet(),
-                sinkCounters.keySet(),
-                state,
-                readRecords,
-                snapshotRecords,
-                incrementalRecords,
-                committedRecords,
-                tables);
+        log.debug("Flink metrics aggregated, counters={}, sourceTables={}, sinkTables={}, tables={}",
+                metrics.size(), sourceCounters.size(), sinkCounters.size(), tables.size());
 
         return ExecutionSnapshot.builder()
                 .readRecords(readRecords)
@@ -258,8 +241,8 @@ final class FlinkMetricsSnapshotAssembler {
                 SNAPSHOT, INSERT, UPDATE, DELETE, DDL, ERRORS);
         boolean sinkAvailable = tableCommitted != null;
         String state = sourceAvailable && sinkAvailable
-                ? "AVAILABLE"
-                : (sourceAvailable || sinkAvailable ? "PARTIAL" : "UNAVAILABLE");
+                ? DataSyncMetricsState.AVAILABLE.name()
+                : (sourceAvailable || sinkAvailable ? DataSyncMetricsState.PARTIAL.name() : DataSyncMetricsState.UNAVAILABLE.name());
 
         return TableMetrics.builder()
                 .sourceTable(sourceTable)

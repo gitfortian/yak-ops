@@ -17,7 +17,6 @@ import {
   renameAgentSession,
   resumeAgentStream,
   sendAgentMessage,
-  type AgentPageContext,
   type AgentSessionContext,
   type AgentSessionQueueItem,
   type AgentSessionStatus,
@@ -48,7 +47,6 @@ type SendMessageResult = {
 
 type UseDataAgentConversationOptions = {
   sessionId: string | null;
-  pageContext?: AgentPageContext;
   onSessionCreated?: (sessionId: string) => void;
 };
 
@@ -199,7 +197,6 @@ function createSessionSummary(
 
 export function useDataAgentConversation({
   sessionId,
-  pageContext,
   onSessionCreated,
 }: UseDataAgentConversationOptions) {
   const { currentUser } = useAuth();
@@ -854,11 +851,7 @@ export function useDataAgentConversation({
 
       try {
         if (!resolvedSessionId) {
-          const created = await createAgentSession(
-            requestIdentity,
-            pageContext,
-            controller.signal,
-          );
+          const created = await createAgentSession(requestIdentity, controller.signal);
           resolvedSessionId = created.sessionId;
           streamSessionIdRef.current = resolvedSessionId;
           setContextTokensBySession((current) => ({ ...current, [resolvedSessionId!]: 0 }));
@@ -930,7 +923,6 @@ export function useDataAgentConversation({
     [
       requestIdentity,
       sessionId,
-      pageContext,
       createStreamOptions,
       restoreSessionSnapshot,
     ],

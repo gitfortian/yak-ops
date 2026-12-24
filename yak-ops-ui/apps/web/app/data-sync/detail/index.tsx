@@ -1,8 +1,7 @@
 import { Button, PageHeader, Spinner } from "@yak-ops/yak-ui";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Sparkles } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { ScheduleDialog } from "@/app/schedule/dialog/schedule-dialog";
 import {
@@ -33,13 +32,12 @@ export function DataSyncTaskDetailPage() {
   const basePath = "/data-sync";
   const { id: taskId } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const location = useLocation();
   const queryClient = useQueryClient();
   const { currentWorkspace } = useWorkspace();
   const scope = useDetailScope();
   const { task, taskLoading, dataSources, updatedBy } = useTaskInformation(taskId, scope);
   const realtime = task?.syncType === "REALTIME";
-  const supportsScheduling = task?.syncType === "OFFLINE" && !task?.archived;
+  const supportsScheduling = task?.syncType === "OFFLINE";
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
@@ -67,7 +65,7 @@ export function DataSyncTaskDetailPage() {
   } = useActiveTaskInstance(scope, taskId, task?.workflowCode);
   const activeWorkflow = Boolean(workflow && isWorkflowActive(workflow.state));
   const canStart =
-    !task?.archived && !task?.configurationError && !activeWorkflow &&
+    !task?.configurationError && !activeWorkflow &&
     canManageTaskDefinition(instancesReady, activeInstance);
   const {
     executionId,
@@ -152,31 +150,6 @@ export function DataSyncTaskDetailPage() {
           className="shrink-0 bg-white px-6 max-md:px-4"
           extra={
             <>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  navigate("/data-agent/new", {
-                    state: {
-                      initialPrompt:
-                        activeTab === "log"
-                          ? "请分析当前同步任务最近的运行日志，定位异常并给出处理建议。"
-                          : "请分析当前同步任务的配置和运行状态，指出问题、风险与优化建议。",
-                      pageContext: {
-                        page: "data-sync.task.detail",
-                        objectType: "data-sync-task",
-                        objectId: taskId!,
-                        objectName: task.name,
-                        tab: activeTab === "log" ? "logs" : "instances",
-                      },
-                      returnTo: location.pathname + location.search,
-                    },
-                  })
-                }
-              >
-                <Sparkles aria-hidden="true" size={14} />
-                询问 Agent
-              </Button>
               {supportsScheduling ? (
                 <Button variant="secondary"
                   size="sm"
@@ -189,9 +162,7 @@ export function DataSyncTaskDetailPage() {
                   调度设置
                 </Button>
               ) : null}
-              {task.archived ? (
-                <span className="text-sm text-[var(--yak-components-muted-text)]">已归档 · 仅可查看历史</span>
-              ) : task.status === "ONLINE" ? (
+              {task.status === "ONLINE" ? (
                 activeWorkflow || activeInstance || pendingWorkflowInstanceId ? (
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-[var(--yak-components-muted-text)]">
@@ -263,7 +234,7 @@ export function DataSyncTaskDetailPage() {
               onRefresh={() => void refreshExecution()}
               activeWorkflowInstanceId={activeWorkflow ? workflow?.id : undefined}
               scheduleTimeZone={scheduleQuery.data?.timezoneId}
-              taskOnline={task.status === "ONLINE" && !task.archived && !task.configurationError}
+              taskOnline={task.status === "ONLINE" && !task.configurationError}
               instanceActionPending={instanceActionPending}
               onRequestInstanceAction={setPendingInstanceAction}
               onViewScheduleHistory={validWorkflowCode ? () => {

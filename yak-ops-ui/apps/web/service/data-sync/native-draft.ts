@@ -1,4 +1,5 @@
-import type { PipelineDefinition } from "./native-pipeline";
+import { registeredConnectors, builtinSource, builtinSink } from "./connectors/registry.ts";
+import type { SyncForm } from "./sync-form";
 import type { DataSyncScope, DataSyncStep, DataSyncType } from "./types";
 
 export interface NativeSyncDraft {
@@ -9,12 +10,13 @@ export interface NativeSyncDraft {
   targetType: string;
   scope: DataSyncScope;
   steps: DataSyncStep[];
-  definition: PipelineDefinition;
+  definition: SyncForm;
 }
 
 const PREFIX = "yak.data-sync.native-draft:";
 
-export const nativeDraftKey = (userId: string) => PREFIX + encodeURIComponent(userId);
+export const nativeDraftKey = (userId: string, projectId: string) =>
+  PREFIX + encodeURIComponent(userId) + ":" + encodeURIComponent(projectId);
 
 export function readNativeDraft(key: string): NativeSyncDraft | undefined {
   try {
@@ -22,26 +24,33 @@ export function readNativeDraft(key: string): NativeSyncDraft | undefined {
     if (!stored) return undefined;
     const value = JSON.parse(stored);
     const draft = value?.draft;
-    const syncType: DataSyncType =
-      draft?.syncType || (draft?.definition?.source?.type === "jdbc" ? "OFFLINE" : "REALTIME");
-    const targetType =
-      typeof draft?.targetType === "string" ? draft.targetType.trim().toUpperCase() : "";
-    const expectedSinkConnector = targetType === "DORIS" ? "doris" : "jdbc";
-    if (syncType !== "OFFLINE" && syncType !== "REALTIME") return undefined;
-    if ((value?.version !== 2 && value?.version !== 3) || !draft ||
-        typeof draft.sourceType !== "string" || !draft.sourceType.trim() ||
-        draft.sourceType.trim().toUpperCase() === "SSH" ||
-        !targetType || targetType === "SSH" ||
-        draft.definition?.sink?.type !== expectedSinkConnector ||
-        !["SINGLE_TABLE", "MULTI_TABLE", "DATABASE"].includes(draft.scope) ||
-        !Array.isArray(draft.steps) ||
-        !draft.steps.includes("SCHEMA") ||
-        (!draft.steps.includes("FULL") && !draft.steps.includes("INCREMENTAL")) ||
-        !draft.definition ||
-        (syncType === "OFFLINE" && (draft.definition.source?.type !== "jdbc" ||
-          draft.steps.includes("INCREMENTAL"))) ||
-        (syncType === "REALTIME" && (draft.definition.source?.type !== "mysql" ||
-          !draft.steps.includes("INCREMENTAL")))) return undefined;
+    if (
+      value?.version !== 4 ||
+      !draft ||
+      typeof draft.sourceType !== "string" ||
+      typeof draft.targetType !== "string" ||
+      !["SINGLE_TABLE", "MULTI_TABLE", "DATABASE"].includes(draft.scope) ||
+      !Array.isArray(draft.steps) ||
+      !draft.steps.includes("SCHEMA") ||
+      (!draft.steps.includes("FULL") && !draft.steps.includes("INCREMENTAL")) ||
+      !draft.definition?.source ||
+      !draft.definition.sink
+    )
+      return undefined;
+    const source = builtinSource(draft.definition.source.type);
+    const sink = builtinSink(draft.definition.sink.type);
+    const syncType = draft.syncType ?? source?.mode;
+    const knownSource = registeredConnectors.source(draft.sourceType, source?.mode ?? "REALTIME");
+    const knownSink = registeredConnectors.sink(draft.targetType);
+    if (
+      (syncType !== "OFFLINE" && syncType !== "REALTIME") ||
+      !draft.definition.source.type ||
+      !draft.definition.sink.type ||
+      (source && (source.mode !== syncType || (knownSource && knownSource.type !== source.type))) ||
+      (sink && knownSink && knownSink.type !== sink.type) ||
+      (syncType === "REALTIME") !== draft.steps.includes("INCREMENTAL")
+    )
+      return undefined;
     return { ...draft, syncType } as NativeSyncDraft;
   } catch {
     return undefined;
@@ -50,7 +59,7 @@ export function readNativeDraft(key: string): NativeSyncDraft | undefined {
 
 export function writeNativeDraft(key: string, draft: NativeSyncDraft) {
   try {
-    window.sessionStorage.setItem(key, JSON.stringify({ version: 3, draft }));
+    window.sessionStorage.setItem(key, JSON.stringify({ version: 4, draft }));
   } catch {
     // Editing remains possible without session storage.
   }

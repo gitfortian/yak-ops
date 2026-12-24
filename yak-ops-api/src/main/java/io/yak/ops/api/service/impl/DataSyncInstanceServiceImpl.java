@@ -17,6 +17,7 @@ import io.yak.ops.api.vo.DataSyncMetricsSnapshotVO;
 import io.yak.ops.api.vo.DataSyncOffsetPointVO;
 import io.yak.ops.api.vo.DataSyncTableReportVO;
 import io.yak.ops.api.vo.DataSyncTaskExecutionStateVO;
+import io.yak.ops.common.enums.DataSyncRecoveryState;
 import io.yak.ops.common.enums.Flag;
 import io.yak.ops.common.enums.ReleaseState;
 import io.yak.ops.common.enums.TaskExecuteType;
@@ -42,6 +43,8 @@ import io.yak.ops.plugin.task.api.enums.TaskExecutionStatus;
 import io.yak.ops.service.datasync.DataSyncExecutionReportService;
 import io.yak.ops.service.datasync.model.DataSyncExecutionReportDetail;
 
+import org.apache.commons.lang3.StringUtils;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -61,8 +64,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.apache.commons.lang3.StringUtils;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -70,9 +71,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
@@ -107,8 +106,7 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
             if (row.getBucketDate() == null || row.getExecuteType() == null || row.getState() == null) {
                 continue;
             }
-            String type = row.getExecuteType() == TaskExecuteType.BATCH.getCode() ? "OFFLINE"
-                    : row.getExecuteType() == TaskExecuteType.STREAM.getCode() ? "REALTIME" : "UNKNOWN";
+            String type = DataSyncType.label(row.getExecuteType());
             String key = row.getBucketDate() + ":" + type;
             DataSyncExecutionStatsVO.Daily daily = days.computeIfAbsent(key,
                     ignored -> DataSyncExecutionStatsVO.Daily.builder()
@@ -338,7 +336,7 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
         }
 
         Integer newWorkflowInstanceId = dataSyncExecutorService.execute(
-                user, instance, workflow, recoveryPoint, action, savepoint);
+                user, instance, workflow, taskWorkflow, recoveryPoint, action, savepoint);
 
         return DataSyncInstanceActionResultVO.builder()
                 .action(action)
@@ -351,26 +349,7 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
     public DataSyncExecutionReportVO getInstanceReport(User user, long projectCode, int instanceId) {
         requireInstance(user, projectCode, instanceId);
         DataSyncExecutionReportDetail report = dataSyncExecutionReportService.getLatestReport(instanceId);
-        log.info(
-                "Loaded data sync instance report for API response, projectCode={}, taskInstanceId={}, reportFound={}, executionId={}, metricsState={}, finalized={}, tableCount={}, tables={}",
-                projectCode,
-                instanceId,
-                report != null,
-                report == null ? null : report.getExecutionId(),
-                report == null ? null : report.getMetricsState(),
-                report == null ? null : report.isFinalized(),
-                report == null || report.getTables() == null ? 0 : report.getTables().size(),
-                report == null ? null : report.getTables());
-        DataSyncExecutionReportVO result = toExecutionReportVO(report);
-        log.info(
-                "Mapped data sync instance report to API VO, taskInstanceId={}, reportFound={}, metricsState={}, finalSnapshot={}, tableCount={}, tables={}",
-                instanceId,
-                result != null,
-                result == null ? null : result.getMetricsState(),
-                result == null ? null : result.getFinalSnapshot(),
-                result == null || result.getTables() == null ? 0 : result.getTables().size(),
-                result == null ? null : result.getTables());
-        return result;
+        return toExecutionReportVO(report);
     }
 
     private static DataSyncExecutionReportVO toExecutionReportVO(DataSyncExecutionReportDetail report) {
@@ -577,7 +556,6 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
                 instance, workflow, taskReleaseState, recoveryPoint != null && recoveryPoint.isUsable());
         return DataSyncInstanceVO.builder()
                 .id(String.valueOf(instance.getId()))
-                .currentAttempt(instance.getFlag() != Flag.NO)
                 .definitionId(String.valueOf(instance.getTaskCode()))
                 .taskName(instance.getName())
                 .definitionVersion(instance.getTaskDefinitionVersion())
@@ -688,24 +666,28 @@ public class DataSyncInstanceServiceImpl implements DataSyncInstanceService {
         if (recoveryPoint == null) {
             return "当前实例没有可用恢复点";
         }
-        if ("CREATING".equals(recoveryPoint.getState())) {
-            return "恢复点正在生成";
+        DataSyncRecoveryState state = DataSyncRecoveryState.fromStored(recoveryPoint.getState());
+        if (state == null) {
+            return "当前实例没有可用恢复点";
         }
-        if ("FAILED".equals(recoveryPoint.getState())) {
-            return "恢复点生成失败";
+        switch (state) {
+            case CREATING:
+                return "恢复点正在生成";
+            case FAILED:
+                return "恢复点生成失败";
+            case USED:
+                return "恢复点已使用";
+            case SUPERSEDED:
+                return "恢复点已被新实例替代";
+            case EXPIRED:
+                return "恢复点已过期";
+            case AVAILABLE:
+                if (!recoveryPoint.isUsable()) {
+                    return "恢复点路径不可用";
+                }
+                return null;
+            default:
+                return "当前实例没有可用恢复点";
         }
-        if ("USED".equals(recoveryPoint.getState())) {
-            return "恢复点已使用";
-        }
-        if ("SUPERSEDED".equals(recoveryPoint.getState())) {
-            return "恢复点已被新实例替代";
-        }
-        if ("EXPIRED".equals(recoveryPoint.getState())) {
-            return "恢复点已过期";
-        }
-        if ("AVAILABLE".equals(recoveryPoint.getState()) && !recoveryPoint.isUsable()) {
-            return "恢复点路径不可用";
-        }
-        return "当前实例没有可用恢复点";
     }
 }

@@ -7,11 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.yak.ops.plugin.task.api.parameters.resource.DataSourceParameters;
+import io.yak.ops.plugin.task.datasync.connector.ConnectorProvider.Direction;
 import io.yak.ops.plugin.task.datasync.connector.ConnectorRegistry;
 import io.yak.ops.plugin.task.datasync.connector.sink.JdbcSinkProvider;
 import io.yak.ops.spi.enums.DbType;
 
+import org.apache.flink.cdc.common.factories.DataSinkFactory;
+import org.apache.flink.cdc.composer.utils.FactoryDiscoveryUtils;
+
 import java.util.List;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -20,6 +25,16 @@ import org.junit.jupiter.api.Test;
 class ConnectorRegistryTest {
     private final ConnectorRegistry registry = new ConnectorRegistry();
     private final ObjectMapper mapper = new ObjectMapper();
+
+    @Test
+    void resolvesSourceAndSinkIndependentlyForTheSameConnector() {
+        assertEquals(registry.source(DbType.MYSQL, "jdbc"),
+                registry.provider(Direction.SOURCE, DbType.MYSQL, "jdbc"));
+        assertEquals(registry.sink(DbType.MYSQL, "jdbc"),
+                registry.provider(Direction.SINK, DbType.MYSQL, "jdbc"));
+        assertTrue(registry.schemaTypes("jdbc", Direction.SOURCE).contains(DbType.POSTGRESQL.name()));
+        assertFalse(registry.schemaTypes("jdbc", Direction.SOURCE).contains(DbType.MYSQL.name()));
+    }
 
     @Test
     void exposesConnectorSpecificSchemasAndCustomPrefixes() {
@@ -43,6 +58,28 @@ class ConnectorRegistryTest {
                 .contains("table.create.properties."));
         assertTrue(registry.sink(DbType.MYSQL, "jdbc").getCustomOptionPrefixes()
                 .contains("jdbc.properties."));
+    }
+
+    @Test
+    void exposesJdbcBatchSizeDefault() {
+        for (DbType type : List.of(DbType.MYSQL, DbType.POSTGRESQL)) {
+            Object expected = FactoryDiscoveryUtils.getFactoryByIdentifier("jdbc", DataSinkFactory.class)
+                    .optionalOptions().stream().filter(option -> "write.batch.size".equals(option.key()))
+                    .findFirst().orElseThrow().defaultValue();
+            assertEquals(expected, registry.sink(type, "jdbc").getOptions().stream()
+                    .filter(option -> "write.batch.size".equals(option.getKey()))
+                    .findFirst().orElseThrow().getDefaultValue());
+        }
+    }
+
+    @Test
+    void advertisesOceanBaseOnlyAsRealtimeSource() {
+        assertEquals(List.of("OCEANBASE"), registry.supportedSourceTypes("oceanbase"));
+        assertEquals(registry.source(DbType.MYSQL, "mysql").getOptions().stream()
+                        .map(option -> option.getOption()).collect(Collectors.toList()),
+                registry.source(DbType.OCEANBASE, "oceanbase").getOptions().stream()
+                        .map(option -> option.getOption()).collect(Collectors.toList()));
+        assertThrows(IllegalArgumentException.class, () -> registry.source(DbType.OCEANBASE, "jdbc"));
     }
 
     @Test
@@ -113,6 +150,36 @@ class ConnectorRegistryTest {
 
         assertThrows(IllegalArgumentException.class, () -> registry.validateConnectorOptions(
                 definition, datasource(DbType.MYSQL), datasource(DbType.MYSQL)));
+    }
+
+    @Test
+    void acceptsDisabledSizeFlushAndRejectsNegativeOrOverflowingSizes() {
+        ObjectNode definition = definition();
+        ObjectNode sink = (ObjectNode) definition.path("sink");
+        sink.put("type", "jdbc").put("write.batch.size", 0);
+        assertDoesNotThrow(() -> registry.validateConnectorOptions(
+                definition, datasource(DbType.MYSQL), datasource(DbType.MYSQL)));
+        for (long invalid : List.of(-1L, 2147483648L)) {
+            sink.put("write.batch.size", invalid);
+            assertThrows(IllegalArgumentException.class, () -> registry.validateConnectorOptions(
+                    definition, datasource(DbType.MYSQL), datasource(DbType.MYSQL)));
+        }
+    }
+
+    @Test
+    void everyExposedOptionResolvesAndAcceptsItsFactoryDefault() {
+        registry.sourceProviders().forEach(provider -> provider.getOptions().forEach(option -> {
+            assertFalse(option.getKey().isBlank());
+            if (option.getDefaultValue() != null) {
+                option.validate("source", mapper.valueToTree(option.getDefaultValue()));
+            }
+        }));
+        registry.sinkProviders().forEach(provider -> provider.getOptions().forEach(option -> {
+            assertFalse(option.getKey().isBlank());
+            if (option.getDefaultValue() != null) {
+                option.validate("sink", mapper.valueToTree(option.getDefaultValue()));
+            }
+        }));
     }
 
     private ObjectNode definition() {

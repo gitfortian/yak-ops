@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { PanelLeft } from "lucide-react";
 
 import { useDataAgentConversation } from "@/hooks/useDataAgentConversation";
-import type { AgentPageContext, AgentSessionContext } from "@/service/data-agent";
+import type { AgentSessionContext } from "@/service/data-agent";
 
 import { DataAgentSidebar } from "./DataAgentSidebar";
 import { DataAgentSidebarResizer } from "./DataAgentSidebarResizer";
@@ -19,8 +19,6 @@ import MagicPatternsParticleTransition, {
 type DataAgentWorkspaceProps = {
   sessionId: string | null;
   initialPrompt?: string;
-  pageContext?: AgentPageContext;
-  returnTo?: string;
   enableInitialParticleTransition?: boolean;
   onSessionCreated: (sessionId: string) => void;
   onNewConversation: () => void;
@@ -30,8 +28,6 @@ type DataAgentWorkspaceProps = {
 export function DataAgentWorkspace({
   sessionId,
   initialPrompt = "",
-  pageContext,
-  returnTo,
   enableInitialParticleTransition = false,
   onSessionCreated,
   onNewConversation,
@@ -59,7 +55,7 @@ export function DataAgentWorkspace({
     stopCurrentTurn,
     renameConversation,
     deleteConversation,
-  } = useDataAgentConversation({ sessionId, pageContext, onSessionCreated });
+  } = useDataAgentConversation({ sessionId, onSessionCreated });
 
   const [selectedModel, setSelectedModel] = useState("DeepSeek");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -342,25 +338,7 @@ export function DataAgentWorkspace({
                   </button>
                 </div>
 
-                {pageContext ? (
-                <div className="shrink-0 border-b border-[#ecefed] bg-[#fafbfb] px-4 py-2 text-xs text-[#66716f]">
-                  <span className="font-medium text-[#303936]">
-                    {pageContext.objectName || pageContext.objectId}
-                  </span>
-                  <span className="mx-1.5 text-[#a1aaa6]">·</span>
-                  <span>{pageContext.page === "data-sync.task.editor" ? "同步任务编辑" : "同步任务详情"}</span>
-                  {returnTo ? (
-                    <button
-                      type="button"
-                      className="ml-3 cursor-pointer text-[#315b4c] hover:underline"
-                      onClick={() => window.history.back()}
-                    >
-                      返回原页面
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-              <DataAgentEmptyState
+                <DataAgentEmptyState
                   connectionError={connectionError}
                   sessionNotice={sessionNotice}
                   restored={Boolean(activeConversation?.restored)}
@@ -398,8 +376,6 @@ export function DataAgentWorkspace({
                 initialDraft={initialDraft}
                 onSubmit={handlePromptSubmit}
                 trailingActions={composerActions}
-                pageContext={pageContext}
-                returnTo={returnTo}
               />
             </main>
           )}

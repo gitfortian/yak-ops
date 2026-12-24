@@ -1,9 +1,20 @@
 package io.yak.ops.plugin.task.datasync.pipeline;
 
+import io.yak.ops.plugin.task.datasync.connector.ConnectorRegistry;
+import io.yak.ops.plugin.task.datasync.connector.source.SourceProvider.SchemaRequirement;
+import io.yak.ops.plugin.task.datasync.connector.source.SourceProvider;
+import io.yak.ops.plugin.task.datasync.definition.SyncDefinition.Mode;
+import io.yak.ops.plugin.task.datasync.definition.SyncDefinition.Scope;
+import io.yak.ops.plugin.task.datasync.execution.ExecutionMode;
 import io.yak.ops.plugin.task.datasync.pipeline.common.FlinkPipelineParser;
-import io.yak.ops.plugin.task.datasync.pipeline.common.SourceType;
+import io.yak.ops.plugin.task.datasync.planner.SyncPlan;
+
+import org.apache.flink.cdc.common.event.SchemaChangeEventType;
+import org.apache.flink.cdc.common.pipeline.PipelineOptions;
+import org.apache.flink.cdc.common.pipeline.SchemaChangeBehavior;
 
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,19 +34,15 @@ public final class PipelineValidator {
 
     private final FlinkPipelineParser flinkPipelineParser = new FlinkPipelineParser();
 
-    private static final Set<String> SCHEMA_CHANGE_BEHAVIORS =
-            Set.of("ignore", "lenient", "try_evolve", "evolve", "exception");
+    private static final Set<SchemaChangeBehavior> SCHEMA_CHANGE_BEHAVIORS = EnumSet.of(
+            SchemaChangeBehavior.IGNORE, SchemaChangeBehavior.LENIENT, SchemaChangeBehavior.TRY_EVOLVE,
+            SchemaChangeBehavior.EVOLVE, SchemaChangeBehavior.EXCEPTION);
 
-    private static final Set<String> SCHEMA_CHANGE_EVENTS =
-            Set.of(
-                    "create.table",
-                    "add.column",
-                    "alter.column.type",
-                    "rename.column",
-                    "drop.column",
-                    "truncate.table",
-                    "drop.table",
-                    "alter.table.comment");
+    private static final Set<String> SCHEMA_CHANGE_EVENTS = EnumSet.of(
+            SchemaChangeEventType.CREATE_TABLE, SchemaChangeEventType.ADD_COLUMN, SchemaChangeEventType.ALTER_COLUMN_TYPE,
+            SchemaChangeEventType.RENAME_COLUMN, SchemaChangeEventType.DROP_COLUMN, SchemaChangeEventType.TRUNCATE_TABLE,
+            SchemaChangeEventType.DROP_TABLE, SchemaChangeEventType.ALTER_TABLE_COMMENT)
+            .stream().map(SchemaChangeEventType::getTag).collect(Collectors.toSet());
 
     private static final Set<String> SUPPORTED_TRANSFORM_KEYS =
             Set.of("source-table", "projection", "filter", "primary-keys");
@@ -48,9 +55,9 @@ public final class PipelineValidator {
         if (definition == null || !definition.isObject()) {
             throw new IllegalArgumentException("definition: object required");
         }
+        rejectCredentials(definition);
         String sourceType = definition.path("source").path("type").asText();
-        SourceType profile = SourceType.fromConnectorType(sourceType);
-        validateDefinition(definition, scope, profile);
+        validateDefinition(definition, scope, ConnectorRegistry.installed().sourceProfile(sourceType));
     }
 
     public static int datasourceId(JsonNode endpoint) {
@@ -65,9 +72,7 @@ public final class PipelineValidator {
         }
     }
 
-    private void validateDefinition(JsonNode definition, String scope, SourceType profile) {
-        object(definition, "definition");
-        rejectCredentials(definition);
+    private void validateDefinition(JsonNode definition, String scope, SourceProvider provider) {
         JsonNode source = definition.path("source");
         JsonNode sink = definition.path("sink");
         JsonNode pipeline = definition.path("pipeline");
@@ -77,23 +82,12 @@ public final class PipelineValidator {
 
         datasourceId(source);
         datasourceId(sink);
-        String sourceType = text(source, "type").toLowerCase(Locale.ROOT);
-        if (!profile.connectorType().equals(sourceType)) {
-            throw new IllegalArgumentException("source.type: unsupported value");
-        }
-        boolean jdbcSource = profile.isJdbc();
-        boolean postgresSource = profile == SourceType.POSTGRES_CDC;
-        boolean mysqlSource = profile == SourceType.MYSQL_CDC;
-        String sinkType = text(sink, "type").toLowerCase(Locale.ROOT);
-        if (!Set.of("jdbc", "doris").contains(sinkType)) {
-            throw new IllegalArgumentException("sink.type: unsupported value");
-        }
-        JsonNode runtimeModeNode = pipeline.path("execution.runtime-mode");
-        String runtimeMode = (runtimeModeNode.isMissingNode()
-                ? "STREAMING"
-                : text(pipeline, "execution.runtime-mode")).toUpperCase(Locale.ROOT);
-        if (jdbcSource) {
-            if (!"BATCH".equals(runtimeMode)) {
+        boolean offlineSource = provider.mode() == Mode.OFFLINE;
+        boolean schemaSource = provider.schemaPolicy() == SchemaRequirement.REQUIRED;
+        boolean schemaSink = ConnectorRegistry.installed().sinkProfile(text(sink, "type")).supportsSchemaPath();
+        ExecutionMode runtimeMode = ExecutionMode.fromPipeline(pipeline);
+        if (offlineSource) {
+            if (runtimeMode != ExecutionMode.BATCH) {
                 throw new IllegalArgumentException(
                         "JDBC source only supports pipeline.execution.runtime-mode=BATCH");
             }
@@ -101,17 +95,10 @@ public final class PipelineValidator {
                 throw new IllegalArgumentException(
                         "source.scan.startup.mode is only supported by CDC sources");
             }
-            validatePositiveInteger(source, "scan.fetch-size");
-            validatePositiveInteger(source, "scan.batch-size");
-            validatePositiveInteger(source, "scan.split-size");
-            validateNonNegativeInteger(source, "scan.query-timeout");
+            ConnectorRegistry.installed().validateSourceOptions(source, provider);
         } else {
             String startupMode = text(source, "scan.startup.mode").toLowerCase(Locale.ROOT);
-            if (!Set.of("initial", "snapshot", "latest-offset").contains(startupMode)) {
-                throw new IllegalArgumentException("source.scan.startup.mode: unsupported value");
-            }
-            if (("snapshot".equals(startupMode) && !"BATCH".equals(runtimeMode))
-                    || (!"snapshot".equals(startupMode) && !"STREAMING".equals(runtimeMode))) {
+            if (runtimeMode != ExecutionMode.forStrategy(ExecutionMode.strategy(startupMode))) {
                 throw new IllegalArgumentException(
                         "pipeline.execution.runtime-mode does not match source.scan.startup.mode");
             }
@@ -123,16 +110,18 @@ public final class PipelineValidator {
                 .filter(value -> !value.isEmpty())
                 .collect(Collectors.toList());
         boolean databaseScope = sourceTables.size() == 1
-                && (postgresSource
+                && (schemaSource
                         ? isPostgresDatabasePattern(sourceTables.get(0))
                         : isDatabasePattern(sourceTables.get(0)));
-        validateScope(scope, jdbcSource, databaseScope, sourceTables);
+        if (scope != null && !scope.trim().isEmpty()) {
+            SyncPlan.validateScope(Scope.valueOf(scope), provider.mode(), databaseScope, sourceTables.size());
+        }
 
         JsonNode excludedTablesNode = source.path("tables.exclude");
         if (!excludedTablesNode.isMissingNode()) {
-            if (jdbcSource || !databaseScope) {
+            if (!provider.supportsTableExclusions() || !databaseScope) {
                 throw new IllegalArgumentException(
-                        "source.tables.exclude is only supported for MySQL / PostgreSQL database sync");
+                        "source.tables.exclude is only supported for CDC database sync");
             }
             if (!excludedTablesNode.isTextual() || excludedTablesNode.asText().trim().isEmpty()) {
                 throw new IllegalArgumentException(
@@ -142,29 +131,31 @@ public final class PipelineValidator {
                     .map(String::trim)
                     .collect(Collectors.toList());
             String database = sourceDatabase(sourceTables.get(0));
+            String schema = schemaSource ? fixedPostgresSchema(sourceTables.get(0)) : null;
             if (excludedTables.stream().anyMatch(value ->
                             value.isEmpty()
-                                    || !isSourceTablePath(value, sourceType)
-                                    || !database.equals(sourceDatabase(value)))
+                                    || !isSourceTablePath(value, provider)
+                                    || !database.equals(sourceDatabase(value))
+                                    || (schema != null && !value.startsWith(database + "." + schema + ".")))
                     || new LinkedHashSet<>(excludedTables).size() != excludedTables.size()) {
                 throw new IllegalArgumentException(
-                        "source.tables.exclude: tables must be unique and belong to the source database");
+                        "source.tables.exclude: tables must be unique and within the selected database and schema");
             }
         }
 
-        if (jdbcSource && databaseScope) {
+        if (offlineSource && databaseScope) {
             throw new IllegalArgumentException(
                     "JDBC source V1 requires explicit tables and does not support database-wide patterns");
         }
         if (!databaseScope
                 && (sourceTables.isEmpty()
-                        || sourceTables.stream().anyMatch(value -> !isSourceTablePath(value, sourceType))
+                        || sourceTables.stream().anyMatch(value -> !isSourceTablePath(value, provider))
                         || new LinkedHashSet<>(sourceTables).size() != sourceTables.size())) {
             throw new IllegalArgumentException(
                     "source.tables: expected unique database.table or database.schema.table values "
                             + "or one database-wide pattern");
         }
-        if (postgresSource && sourceTables.stream()
+        if (schemaSource && sourceTables.stream()
                 .map(PipelineValidator::sourceDatabase)
                 .distinct()
                 .count() > 1) {
@@ -182,10 +173,10 @@ public final class PipelineValidator {
             object(route, "route[0]");
             String routeSource = text(route, "source-table");
             String routeSink = text(route, "sink-table");
-            boolean validRoute = postgresSource
-                    ? isPostgresDatabaseRoute(sourceTables.get(0), routeSource, routeSink, text(sink, "type"), route)
+            boolean validRoute = schemaSource && fixedPostgresSchema(sourceTables.get(0)) == null
+                    ? isPostgresDatabaseRoute(sourceTables.get(0), routeSource, routeSink, schemaSink, route)
                     : sourceTables.get(0).equals(routeSource)
-                            && isDatabaseSinkPattern(routeSink)
+                            && isDatabaseSinkPattern(routeSink, schemaSink)
                             && "<>".equals(text(route, "replace-symbol"));
             if (!validRoute) {
                 throw new IllegalArgumentException(
@@ -203,13 +194,13 @@ public final class PipelineValidator {
                 object(route, "route[" + index + "]");
                 String routeSource = text(route, "source-table");
                 String routeTarget = text(route, "sink-table");
-                if (!isSourceTablePath(routeSource, sourceType)
+                if (!isSourceTablePath(routeSource, provider)
                         || !sourceTableSet.contains(routeSource)
                         || !routedSources.add(routeSource)) {
                     throw new IllegalArgumentException(
                             "route[" + index + "].source-table must uniquely reference source.tables");
                 }
-                if (!isSinkTablePath(routeTarget, text(sink, "type"))) {
+                if (!isSinkTablePath(routeTarget, schemaSink)) {
                     throw new IllegalArgumentException(
                             "route[" + index + "].sink-table: expected database.table or database.schema.table");
                 }
@@ -262,9 +253,9 @@ public final class PipelineValidator {
 
         JsonNode chunkKeyColumn =
                 source.path("scan.incremental.snapshot.chunk.key-column");
-        if (!mysqlSource && !chunkKeyColumn.isMissingNode()) {
+        if (!provider.supportsChunkKey() && !chunkKeyColumn.isMissingNode()) {
             throw new IllegalArgumentException(
-                    "source.scan.incremental.snapshot.chunk.key-column is only supported by MySQL CDC");
+                    "source.scan.incremental.snapshot.chunk.key-column is not supported by this source");
         }
         if (databaseScope && !chunkKeyColumn.isMissingNode()) {
             throw new IllegalArgumentException(
@@ -301,17 +292,17 @@ public final class PipelineValidator {
         if (!parallelism.isMissingNode()) {
             try {
                 int count = Integer.parseInt(parallelism.asText());
-                if (count < 1 || count > 128) {
+                if (count < 1 || count > SyncDefaults.MAX_PARALLELISM) {
                     throw new IllegalArgumentException("pipeline.parallelism must be between 1 and 128");
                 }
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException("pipeline.parallelism must be an integer", e);
             }
         }
-        if (profile.isRealtime()) {
-            String evolution = pipeline.path("schema.change.behavior").asText("lenient")
-                    .toLowerCase(Locale.ROOT);
-            if (!SCHEMA_CHANGE_BEHAVIORS.contains(evolution)) {
+        if (provider.supportsSchemaEvolution()) {
+            String evolution = pipeline.path(PipelineOptions.PIPELINE_SCHEMA_CHANGE_BEHAVIOR.key())
+                    .asText(PipelineOptions.PIPELINE_SCHEMA_CHANGE_BEHAVIOR.defaultValue().name());
+            if (SCHEMA_CHANGE_BEHAVIORS.stream().noneMatch(value -> value.name().equalsIgnoreCase(evolution))) {
                 throw new IllegalArgumentException("pipeline.schema.change.behavior: unsupported setting");
             }
             JsonNode excludes = sink.path("exclude.schema.changes");
@@ -330,95 +321,24 @@ public final class PipelineValidator {
         flinkPipelineParser.validate(definition);
     }
 
-    private static void validateScope(
-            String scope,
-            boolean jdbcSource,
-            boolean databasePattern,
-            List<String> sourceTables) {
-        if (scope == null || scope.trim().isEmpty()) {
-            return;
-        }
-        boolean valid;
-        switch (scope) {
-            case "SINGLE_TABLE":
-                valid = !databasePattern && sourceTables.size() == 1;
-                break;
-            case "MULTI_TABLE":
-                valid = !databasePattern && sourceTables.size() >= 2;
-                break;
-            case "DATABASE":
-                // CDC uses a live database pattern; JDBC stores the fixed table list.
-                valid = jdbcSource
-                        ? !databasePattern && !sourceTables.isEmpty()
-                        : databasePattern;
-                break;
-            default:
-                throw new IllegalArgumentException("scope: unsupported value");
-        }
-        if (!valid) {
-            throw new IllegalArgumentException(
-                    "scope does not match the source table selection: " + scope);
-        }
-    }
-
-    private static void validatePositiveInteger(JsonNode object, String key) {
-        JsonNode value = object.path(key);
-        if (value.isMissingNode()) {
-            return;
-        }
-        try {
-            if (value.isNumber() && !value.isIntegralNumber()) {
-                throw new IllegalArgumentException("source." + key + " must be an integer");
-            }
-            int parsed = value.isNumber() ? value.asInt() : Integer.parseInt(value.asText());
-            int maximum = "scan.split-size".equals(key) ? 10000000 : 100000;
-            if (parsed < 1 || parsed > maximum) {
-                throw new IllegalArgumentException(
-                        "source." + key + " must be between 1 and " + maximum);
-            }
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("source." + key + " must be a positive integer", e);
-        }
-    }
-
-    private static void validateNonNegativeInteger(JsonNode object, String key) {
-        JsonNode value = object.path(key);
-        if (value.isMissingNode()) {
-            return;
-        }
-        try {
-            if (value.isNumber() && !value.isIntegralNumber()) {
-                throw new IllegalArgumentException("source." + key + " must be an integer");
-            }
-            int parsed = value.isNumber() ? value.asInt() : Integer.parseInt(value.asText());
-            if (parsed < 0 || parsed > 86400) {
-                throw new IllegalArgumentException(
-                        "source." + key + " must be between 0 and 86400");
-            }
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(
-                    "source." + key + " must be a non-negative integer", e);
-        }
-    }
-
     private static String sourceDatabase(String tablePath) {
         int separator = tablePath.indexOf('.');
         return separator < 0 ? tablePath : tablePath.substring(0, separator);
     }
 
-    private static boolean isSourceTablePath(String value, String sourceType) {
-        if ("postgres".equals(sourceType)) {
+    private static boolean isSourceTablePath(String value, SourceProvider provider) {
+        if (provider.schemaPolicy() == SchemaRequirement.REQUIRED) {
             return isThreePartTablePath(value);
         }
-        if ("jdbc".equals(sourceType)) {
+        if (provider.schemaPolicy() == SchemaRequirement.OPTIONAL) {
             return isTwoPartTablePath(value) || isThreePartTablePath(value);
         }
         return isTwoPartTablePath(value);
     }
 
-    private static boolean isSinkTablePath(String value, String sinkConnector) {
+    private static boolean isSinkTablePath(String value, boolean schemaSink) {
         return isTwoPartTablePath(value)
-                || ("jdbc".equalsIgnoreCase(sinkConnector) && isThreePartTablePath(value));
+                || (schemaSink && isThreePartTablePath(value));
     }
 
     private static boolean isTwoPartTablePath(String value) {
@@ -429,7 +349,21 @@ public final class PipelineValidator {
         return value.matches("[A-Za-z0-9_$-]+\\.[A-Za-z0-9_$-]+\\.[A-Za-z0-9_$-]+");
     }
 
+    private static String fixedPostgresSchema(String pattern) {
+        int separator = pattern.indexOf('.');
+        if (separator <= 0 || !pattern.substring(0, separator).matches("[A-Za-z0-9_$-]+")) {
+            return null;
+        }
+        String remainder = pattern.substring(separator + 1);
+        return isDatabasePattern(remainder) && !remainder.contains("$")
+                ? sourceDatabase(remainder)
+                : null;
+    }
+
     private static boolean isPostgresDatabasePattern(String value) {
+        if (fixedPostgresSchema(value) != null) {
+            return true;
+        }
         int separator = value.indexOf('.');
         return separator > 0
                 && value.substring(0, separator).matches("[A-Za-z0-9_$-]+")
@@ -440,7 +374,7 @@ public final class PipelineValidator {
             String sourcePattern,
             String routeSource,
             String routeSink,
-            String sinkConnector,
+            boolean schemaSink,
             JsonNode route) {
         int separator = sourcePattern.indexOf('.');
         if (separator <= 0 || !isPostgresDatabasePattern(sourcePattern)) {
@@ -451,7 +385,7 @@ public final class PipelineValidator {
         boolean schemaPreservingSink = routeSink.matches("[A-Za-z0-9_$-]+\\.\\$1\\.\\$2");
         return expectedSource.equals(routeSource)
                 && (databaseEncodedSink
-                        || ("jdbc".equalsIgnoreCase(sinkConnector) && schemaPreservingSink))
+                        || (schemaSink && schemaPreservingSink))
                 && route.path("replace-symbol").isMissingNode();
     }
 
@@ -462,11 +396,13 @@ public final class PipelineValidator {
                 && "\\.*".equals(value.substring(separator + 1));
     }
 
-    private static boolean isDatabaseSinkPattern(String value) {
-        int separator = value.indexOf('.');
-        return separator > 0
-                && value.substring(0, separator).matches("[A-Za-z0-9_$-]+")
-                && "<>".equals(value.substring(separator + 1));
+    private static boolean isDatabaseSinkPattern(String value, boolean schemaSink) {
+        if (!value.endsWith(".<>")) {
+            return false;
+        }
+        String namespace = value.substring(0, value.length() - ".<>".length());
+        return namespace.matches("[A-Za-z0-9_$-]+")
+                || (schemaSink && isTwoPartTablePath(namespace));
     }
 
     private static String text(JsonNode object, String key) {
@@ -483,7 +419,7 @@ public final class PipelineValidator {
         }
     }
 
-    private static void rejectCredentials(JsonNode value) {
+    public static void rejectCredentials(JsonNode value) {
         if (value.isArray()) {
             value.forEach(PipelineValidator::rejectCredentials);
             return;

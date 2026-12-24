@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, Workflow } from "lucide-react";
+import type { ReactNode } from "react";
+import { Alert, CollapseSection } from "@yak-ops/yak-ui";
+import { DataSyncSearchableSelect } from "@/app/data-sync/components/searchable-select";
+import { listDataSyncTaskNames } from "@/service/data-sync";
 
 import {
   listWorkflowDefinitions,
@@ -9,9 +12,27 @@ import {
 
 import { LogicTaskEditor, type LogicTaskFormProps } from "../shared/logic-task-editor";
 import { useGenericLogicTaskRunConfig } from "../shared/use-generic-logic-run-config";
-import { LogicField, LogicSection, LogicSelect } from "../shared/logic-form-controls";
 import { normalizeSubWorkflowTaskParams } from "./adapter";
 import { hasSubWorkflowCycle } from "./service";
+
+function SubWorkflowField({
+  label,
+  required = false,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[148px_minmax(0,1fr)] items-center gap-3 max-md:grid-cols-1">
+      <span className="text-xs text-[var(--yak-components-field-label)]">
+        {label}{required ? <span className="ml-1 text-[var(--yak-color-danger)]">*</span> : null}
+      </span>
+      <div className="min-w-0 max-w-[760px]">{children}</div>
+    </div>
+  );
+}
 
 function SubWorkflowForm({
   params,
@@ -20,83 +41,111 @@ function SubWorkflowForm({
   workflows,
   isLoading,
   isError,
+  dataSyncTaskNames,
 }: LogicTaskFormProps & {
   workflows: WorkflowDefinitionRecord[];
   isLoading: boolean;
   isError: boolean;
+  dataSyncTaskNames: Array<{ taskCode: string; name: string }>;
 }) {
   const normalized = normalizeSubWorkflowTaskParams(params);
   const selectedWorkflow = workflows.find(
     (workflow) => workflow.code === normalized.workflowDefinitionCode,
   );
+  const dataSyncTaskNamesByCode = new Map(
+    (dataSyncTaskNames ?? []).map((item) => [item.taskCode, item.name]),
+  );
+  const getDataSyncTaskCode = (workflow: WorkflowDefinitionRecord) =>
+    /^data_sync_(\d+)(?:-\d+)?$/i.exec(workflow.name.trim())?.[1] ?? null;
+  const isOrphanedDataSyncWorkflow = (workflow: WorkflowDefinitionRecord) => {
+    const taskCode = getDataSyncTaskCode(workflow);
+    return taskCode !== null && !dataSyncTaskNamesByCode.has(taskCode);
+  };
+  const getWorkflowDisplayName = (workflow: WorkflowDefinitionRecord) => {
+    const taskCode = getDataSyncTaskCode(workflow);
+    if (taskCode) {
+      return dataSyncTaskNamesByCode.get(taskCode)?.trim() || "数据同步任务（原任务不存在）";
+    }
+    return workflow.name;
+  };
+  const selectableWorkflows = workflows.filter(
+    (workflow) => !isOrphanedDataSyncWorkflow(workflow),
+  );
 
   return (
     <div className="space-y-3">
-      <LogicSection
-        title="子工作流"
-        description="选择一个已有工作流作为当前节点的执行内容。子工作流运行完成后，当前节点才会结束。"
+      <CollapseSection
+        id="sub-workflow-reference"
+        title="工作流引用"
+        triggerClassName="!h-8 rounded-sm px-3"
+        contentClassName="space-y-3 pt-3"
       >
-        <div className="space-y-3">
-          <LogicField label="目标工作流" required>
-            <LogicSelect
-              id="sub-workflow-definition"
-              value={normalized.workflowDefinitionCode > 0 ? String(normalized.workflowDefinitionCode) : ""}
-              options={workflows.map((workflow) => ({
-                value: String(workflow.code),
-                label: workflow.name + "（" + workflow.code + "）",
-              }))}
-              placeholder={
-                isLoading
-                  ? "正在加载工作流..."
-                  : isError
-                    ? "工作流列表加载失败"
-                    : "请选择子工作流"
-              }
-              disabled={disabled || isLoading || isError}
-              onChange={(value) => onChange({
-                ...params,
-                workflowDefinitionCode: Number(value),
-              })}
-            />
-          </LogicField>
+        <SubWorkflowField label="目标工作流" required>
+          <DataSyncSearchableSelect
+            value={normalized.workflowDefinitionCode > 0 ? String(normalized.workflowDefinitionCode) : null}
+            options={selectableWorkflows.map((workflow) => ({
+              value: String(workflow.code),
+              label: getWorkflowDisplayName(workflow) + "（" + workflow.code + "）",
+              status: workflow.releaseState === "ONLINE" ? "已发布" : "未发布",
+              statusTone: workflow.releaseState === "ONLINE" ? "success" : "warning",
+              searchText: getWorkflowDisplayName(workflow) + " " + workflow.name + " " + workflow.code,
+            }))}
+            showStatusInValue={false}
+            placeholder={
+              isLoading
+                ? "正在加载工作流..."
+                : isError
+                  ? "工作流列表加载失败"
+                  : "请选择子工作流"
+            }
+            searchPlaceholder="搜索工作流名称或编码"
+            emptyText="没有找到匹配的工作流"
+            disabled={disabled || isLoading || isError}
+            onValueChange={(value) => onChange({
+              ...params,
+              workflowDefinitionCode: Number(value),
+            })}
+          />
+        </SubWorkflowField>
 
-          {selectedWorkflow ? (
-            <div className="rounded-md border border-[#e4e7ec] bg-[#f9fafb] p-3">
-              <div className="flex items-center gap-2">
-                <Workflow size={15} className="text-[#475467]" />
-                <span className="text-xs font-semibold text-[#344054]">{selectedWorkflow.name}</span>
-                <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-[10px] text-[#667085]">
-                  {selectedWorkflow.releaseState === "ONLINE" ? "已发布" : "未发布"}
-                </span>
+        {selectedWorkflow ? (
+          <div className="grid grid-cols-[148px_minmax(0,1fr)] gap-3 max-md:grid-cols-1">
+            <div />
+            <div className="min-w-0 max-w-[760px]">
+              <div className="rounded-sm border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)] px-3 py-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--yak-components-panel-text)]">
+                    {getWorkflowDisplayName(selectedWorkflow)}
+                  </span>
+                  <span
+                    className={[
+                      "shrink-0 text-[11px]",
+                      selectedWorkflow.releaseState === "ONLINE"
+                        ? "text-emerald-600"
+                        : "text-amber-600",
+                    ].join(" ")}
+                  >
+                    {selectedWorkflow.releaseState === "ONLINE" ? "已发布" : "未发布"}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--yak-components-panel-border)] pt-2 text-[11px] text-[var(--yak-components-muted-text)]">
+                  <span>工作流编码 <span className="ml-1 font-medium text-[var(--yak-components-panel-text)]">{selectedWorkflow.code}</span></span>
+                  <span>版本 <span className="ml-1 font-medium text-[var(--yak-components-panel-text)]">{selectedWorkflow.version}</span></span>
+                </div>
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-[#667085]">
-                <span>工作流编码：{selectedWorkflow.code}</span>
-                <span>版本：{selectedWorkflow.version}</span>
-              </div>
+              {isOrphanedDataSyncWorkflow(selectedWorkflow) ? (
+                <Alert className="mt-2">
+                  该数据同步任务已不存在，当前工作流引用已失效，请重新选择子工作流。
+                </Alert>
+              ) : selectedWorkflow.releaseState !== "ONLINE" ? (
+                <Alert className="mt-2">
+                  可以先保存此引用；发布父工作流前，需要先发布该子工作流。
+                </Alert>
+              ) : null}
             </div>
-          ) : (
-            <div className="rounded-md border border-dashed border-[#d0d5dd] bg-[#f9fafb] px-3 py-5 text-center text-xs text-[#667085]">
-              选择工作流后，这里会展示子工作流的版本与发布状态
-            </div>
-          )}
-
-          {selectedWorkflow?.releaseState !== "ONLINE" && selectedWorkflow ? (
-            <div className="flex items-start gap-2 rounded-md border border-[#fedf89] bg-[#fffaeb] px-3 py-2 text-[11px] leading-4 text-[#b54708]">
-              <AlertCircle size={14} className="mt-0.5 shrink-0" />
-              当前子工作流尚未发布。请确认该工作流已具备可执行版本后再发布父工作流。
-            </div>
-          ) : null}
-        </div>
-      </LogicSection>
-
-      <LogicSection title="执行说明">
-        <ul className="list-disc space-y-1 pl-4 text-[11px] leading-5 text-[#667085]">
-          <li>子工作流使用所选工作流的当前版本执行。</li>
-          <li>父工作流的全局参数、启动参数和变量池由后端按现有机制传递。</li>
-          <li>子工作流完成后，当前节点沿普通输出端口继续执行。</li>
-          <li>不允许选择当前工作流，也不允许形成多层循环引用。</li>
-        </ul>
-      </LogicSection>
+          </div>
+        ) : null}
+      </CollapseSection>
     </div>
   );
 }
@@ -127,6 +176,12 @@ export function SubWorkflowEditor({
   const workflows = (workflowsQuery.data?.totalList ?? []).filter(
     (workflow) => workflow.code !== workflowCode,
   );
+  const dataSyncTaskNamesQuery = useQuery({
+    queryKey: ["workflow-logic-sub-workflow-data-sync-task-names", task.projectCode],
+    queryFn: ({ signal }) => listDataSyncTaskNames(signal),
+    enabled: task.projectCode > 0,
+    staleTime: 30_000,
+  });
 
   return (
     <LogicTaskEditor
@@ -151,8 +206,9 @@ export function SubWorkflowEditor({
         <SubWorkflowForm
           {...formProps}
           workflows={workflows}
-          isLoading={workflowsQuery.isPending}
-          isError={workflowsQuery.isError}
+          isLoading={workflowsQuery.isPending || dataSyncTaskNamesQuery.isPending}
+          isError={workflowsQuery.isError || dataSyncTaskNamesQuery.isError}
+          dataSyncTaskNames={dataSyncTaskNamesQuery.data ?? []}
         />
       )}
     </LogicTaskEditor>

@@ -27,6 +27,7 @@ _TASK_TOOLS = {"TaskCreate", "TaskList", "TaskGet", "TaskUpdate"}
 _DOMAIN_BASIC = _TASK_TOOLS | {
     "list_sync_tasks",
     "get_sync_task",
+    "get_sync_connector_options",
     "preview_sync_task",
     "get_sync_overview",
     "list_sync_instances",
@@ -75,6 +76,7 @@ _PLANNING_BASIC = _TASK_TOOLS | {
 
 # The ops view adds read-only domain tools so it can drill into any domain.
 _GENERAL_BASIC = _PLANNING_BASIC | {
+    "get_sync_connector_options",
     "preview_sync_task",
     "get_sync_overview",
     "get_sync_instance_detail",

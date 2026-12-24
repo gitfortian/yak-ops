@@ -1,11 +1,12 @@
 package io.yak.ops.plugin.task.datasync.connector;
 
 import io.yak.ops.plugin.task.api.parameters.resource.DataSourceParameters;
+import io.yak.ops.plugin.task.datasync.connector.ConnectorProvider.Direction;
 import io.yak.ops.plugin.task.datasync.connector.sink.SinkProvider;
 import io.yak.ops.plugin.task.datasync.connector.source.SourceProvider;
 import io.yak.ops.spi.enums.DbType;
 
-import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,16 +23,32 @@ import com.fasterxml.jackson.databind.JsonNode;
 public final class ConnectorRegistry {
     private final Map<String, SourceProvider> sources = new HashMap<>();
     private final Map<String, SinkProvider> sinks = new HashMap<>();
+    private final Map<String, SourceProvider> sourceProfiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<String, SinkProvider> sinkProfiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> knownCustomPrefixes;
 
     public ConnectorRegistry() {
         ServiceLoader.load(SourceProvider.class).forEach(provider -> {
+            SourceProvider profile = sourceProfiles.putIfAbsent(provider.getConnectorType(), provider);
+            if (profile != null && (profile.mode() != provider.mode()
+                    || profile.schemaPolicy() != provider.schemaPolicy()
+                    || profile.supportsChunkKey() != provider.supportsChunkKey()
+                    || profile.supportsTableExclusions() != provider.supportsTableExclusions()
+                    || profile.supportsSchemaEvolution() != provider.supportsSchemaEvolution()
+                    || profile.hasPersistentResources() != provider.hasPersistentResources()
+                    || !profile.getInitialOptions().equals(provider.getInitialOptions()))) {
+                throw new IllegalStateException("Conflicting source profiles: " + provider.getConnectorType());
+            }
             String key = key(provider.getDbType(), provider.getConnectorType());
             if (sources.putIfAbsent(key, provider) != null) {
                 throw new IllegalStateException("Duplicate DATA_SYNC source provider: " + key);
             }
         });
         ServiceLoader.load(SinkProvider.class).forEach(provider -> {
+            SinkProvider profile = sinkProfiles.putIfAbsent(provider.getConnectorType(), provider);
+            if (profile != null && profile.supportsSchemaPath() != provider.supportsSchemaPath()) {
+                throw new IllegalStateException("Conflicting sink profiles: " + provider.getConnectorType());
+            }
             String key = key(provider.getDbType(), provider.getConnectorType());
             if (sinks.putIfAbsent(key, provider) != null) {
                 throw new IllegalStateException("Duplicate DATA_SYNC sink provider: " + key);
@@ -49,8 +67,7 @@ public final class ConnectorRegistry {
         JsonNode sink = definition.path("sink");
         SourceProvider sourceProvider = source(sourceResource.getType(), source.path("type").asText());
         SinkProvider sinkProvider = sink(sinkResource.getType(), sink.path("type").asText());
-        validateEndpointOptions(source, sourceProvider.getOptions(),
-                sourceProvider.getCustomOptionPrefixes(), "source");
+        validateSourceOptions(source, sourceProvider);
         validateEndpointOptions(sink, sinkProvider.getOptions(),
                 sinkProvider.getCustomOptionPrefixes(), "sink");
     }
@@ -79,6 +96,58 @@ public final class ConnectorRegistry {
         throw new IllegalArgumentException("No DATA_SYNC sink provider for " + key(type, connector));
     }
 
+    private static final class Installed {
+        private static final ConnectorRegistry INSTANCE = new ConnectorRegistry();
+    }
+
+    public static ConnectorRegistry installed() {
+        return Installed.INSTANCE;
+    }
+
+    public List<SourceProvider> sourceProviders() {
+        return new ArrayList<>(sourceProfiles.values());
+    }
+
+    public List<SinkProvider> sinkProviders() {
+        return new ArrayList<>(sinkProfiles.values());
+    }
+
+    public SourceProvider sourceProfile(String connector) {
+        SourceProvider profile = sourceProfiles.get(connector);
+        if (profile == null) {
+            throw new IllegalArgumentException("Unsupported DATA_SYNC source type: " + connector);
+        }
+        return profile;
+    }
+
+    public SinkProvider sinkProfile(String connector) {
+        SinkProvider profile = sinkProfiles.get(connector);
+        if (profile == null) {
+            throw new IllegalArgumentException("Unsupported DATA_SYNC sink type: " + connector);
+        }
+        return profile;
+    }
+
+    public ConnectorProvider provider(Direction direction, DbType type, String connector) {
+        switch (direction) {
+            case SOURCE:
+                return source(type, connector);
+            case SINK:
+                return sink(type, connector);
+            default:
+                throw new IllegalArgumentException("Unsupported direction " + direction);
+        }
+    }
+
+    public List<String> schemaTypes(String connector, Direction direction) {
+        return Arrays.stream(DbType.values()).filter(type -> {
+            if (direction == Direction.SOURCE) {
+                return sources.values().stream().anyMatch(p -> p.supports(type, connector) && p.requiresSchema(type));
+            }
+            return sinks.values().stream().anyMatch(p -> p.supports(type, connector) && p.supportsSchemaPath(type));
+        }).map(Enum::name).sorted().collect(Collectors.toList());
+    }
+
     public List<String> supportedSourceTypes(String connector) {
         return Arrays.stream(DbType.values())
                 .filter(type -> sources.values().stream().anyMatch(provider -> provider.supports(type, connector)))
@@ -98,6 +167,10 @@ public final class ConnectorRegistry {
                 .map(Enum::name).sorted().collect(Collectors.toList());
     }
 
+    public void validateSourceOptions(JsonNode source, SourceProvider provider) {
+        validateEndpointOptions(source, provider.getOptions(), provider.getCustomOptionPrefixes(), "source");
+    }
+
     private void validateEndpointOptions(
             JsonNode endpoint, List<ConnectorOption> options,
             List<String> allowedCustomPrefixes, String endpointName) {
@@ -109,7 +182,7 @@ public final class ConnectorRegistry {
                 }
                 continue;
             }
-            validateOptionValue(endpointName, option, value);
+            option.validate(endpointName, value);
         }
 
         endpoint.fields().forEachRemaining(field -> {
@@ -148,57 +221,6 @@ public final class ConnectorRegistry {
                 || normalized.contains("apikey")
                 || normalized.contains("privatekey")
                 || normalized.contains("credentials");
-    }
-
-    private static void validateOptionValue(String endpointName, ConnectorOption option, JsonNode value) {
-        String field = endpointName + "." + option.getKey();
-        switch (option.getType()) {
-            case INTEGER: {
-                BigDecimal number = decimalValue(value, field);
-                if (number.stripTrailingZeros().scale() > 0) {
-                    throw new IllegalArgumentException(field + " must be an integer");
-                }
-                validateRange(field, option, number);
-                break;
-            }
-            case DECIMAL:
-                validateRange(field, option, decimalValue(value, field));
-                break;
-            case BOOLEAN:
-                if (!(value.isBoolean() || (value.isTextual()
-                        && ("true".equalsIgnoreCase(value.asText())
-                                || "false".equalsIgnoreCase(value.asText()))))) {
-                    throw new IllegalArgumentException(field + " must be a boolean");
-                }
-                break;
-            case STRING:
-                if (!value.isTextual()) throw new IllegalArgumentException(field + " must be a string");
-                break;
-            default:
-                throw new IllegalArgumentException(field + " has an unsupported option type");
-        }
-    }
-
-    private static void validateRange(String field, ConnectorOption option, BigDecimal number) {
-        if (option.getMin() != null
-                && number.compareTo(new BigDecimal(option.getMin().toString())) < 0) {
-            throw new IllegalArgumentException(field + " must be greater than or equal to " + option.getMin());
-        }
-        if (option.getMax() != null
-                && number.compareTo(new BigDecimal(option.getMax().toString())) > 0) {
-            throw new IllegalArgumentException(field + " must be less than or equal to " + option.getMax());
-        }
-    }
-
-    private static BigDecimal decimalValue(JsonNode value, String field) {
-        if (!(value.isNumber() || value.isTextual())) {
-            throw new IllegalArgumentException(field + " must be numeric");
-        }
-        try {
-            return new BigDecimal(value.asText().trim());
-        } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException(field + " must be numeric", exception);
-        }
     }
 
     private static String key(DbType type, String connector) {

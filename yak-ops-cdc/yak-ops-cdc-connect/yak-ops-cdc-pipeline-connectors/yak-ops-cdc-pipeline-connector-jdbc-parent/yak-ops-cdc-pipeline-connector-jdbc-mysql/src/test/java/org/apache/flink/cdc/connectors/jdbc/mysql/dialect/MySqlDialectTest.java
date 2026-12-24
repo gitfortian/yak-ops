@@ -10,6 +10,8 @@ import org.apache.flink.cdc.connectors.jdbc.mysql.type.MySqlTypeTransformer;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectOutputStream;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +24,16 @@ class MySqlDialectTest {
     private static final MySqlDialect DIALECT = new MySqlDialect();
     private static final TableId TABLE_ID =
             TableId.tableId("yak_e2e_target", "orders_flink_cdc");
+
+    @Test
+    void dialectCanBeSerializedForFlinkOperators() throws Exception {
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                ObjectOutputStream output = new ObjectOutputStream(bytes)) {
+            output.writeObject(DIALECT);
+            output.flush();
+            assertTrue(bytes.size() > 0);
+        }
+    }
 
     @Test
     void createTablePreservesOrdersSchema() {
@@ -69,26 +81,26 @@ class MySqlDialectTest {
     void mapsTimestampAndLocalZonedTimestampToDifferentMysqlTypes() {
         assertEquals(
                 "`created_at` DATETIME(3) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn(
                                 "created_at", DataTypes.TIMESTAMP(3).notNull())));
         assertEquals(
                 "`updated_at` DATETIME(3)",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("updated_at", DataTypes.TIMESTAMP(3))));
         assertEquals(
                 "`created_at` DATETIME NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn(
                                 "created_at", DataTypes.TIMESTAMP(0).notNull())));
         assertEquals(
                 "`server_time` TIMESTAMP(3) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn(
                                 "server_time", DataTypes.TIMESTAMP_LTZ(3).notNull())));
         assertEquals(
                 "`server_time` TIMESTAMP",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("server_time", DataTypes.TIMESTAMP_LTZ(0))));
     }
 
@@ -96,31 +108,31 @@ class MySqlDialectTest {
     void keepsNullabilityForVarcharCharDecimalAndNumericColumns() {
         assertEquals(
                 "`order_no` VARCHAR(64) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("order_no", DataTypes.VARCHAR(64).notNull())));
         assertEquals(
                 "`order_no` VARCHAR(64)",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("order_no", DataTypes.VARCHAR(64))));
         assertEquals(
                 "`code` CHAR(8) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("code", DataTypes.CHAR(8).notNull())));
         assertEquals(
                 "`amount` DECIMAL(14,2) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("amount", DataTypes.DECIMAL(14, 2).notNull())));
         assertEquals(
                 "`quantity` INT NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("quantity", DataTypes.INT().notNull())));
         assertEquals(
                 "`weight` FLOAT NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("weight", DataTypes.FLOAT().notNull())));
         assertEquals(
                 "`rate` DOUBLE NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("rate", DataTypes.DOUBLE().notNull())));
     }
 
@@ -128,24 +140,24 @@ class MySqlDialectTest {
     void retainsDateTimeAndBinaryNullability() {
         assertEquals(
                 "`order_date` DATE NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("order_date", DataTypes.DATE().notNull())));
         assertEquals(
                 "`delivery_time` TIME(3) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("delivery_time", DataTypes.TIME(3).notNull())));
         assertEquals(
                 "`delivery_time` TIME",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn("delivery_time", DataTypes.TIME(0))));
         assertEquals(
                 "`binary_key` BINARY(8) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn(
                                 "binary_key", DataTypes.BINARY(8).notNull())));
         assertEquals(
                 "`binary_key` VARBINARY(8) NOT NULL",
-                FACTORY.buildColumnStmt(
+                DIALECT.buildColumnStmt(
                         Column.physicalColumn(
                                 "binary_key", DataTypes.VARBINARY(8).notNull())));
     }
@@ -158,7 +170,7 @@ class MySqlDialectTest {
                 Column.physicalColumn("tracking_code", DataTypes.VARCHAR(60));
 
         String ddl =
-                FACTORY.buildAlterAddColumnsSql(
+                DIALECT.buildAlterAddColumnsSql(
                         TABLE_ID,
                         List.of(
                                 AddColumnEvent.after(createdAt, "id"),
@@ -173,13 +185,13 @@ class MySqlDialectTest {
     @Test
     void modifyColumnUsesSameDatetimeAndNullabilityRules() {
         String requiredDateTime =
-                FACTORY.buildAlterColumnTypeSql(
+                DIALECT.buildAlterColumnTypeSql(
                         TABLE_ID, "created_at", DataTypes.TIMESTAMP(3).notNull());
         String nullableDateTime =
-                FACTORY.buildAlterColumnTypeSql(
+                DIALECT.buildAlterColumnTypeSql(
                         TABLE_ID, "updated_at", DataTypes.TIMESTAMP(3));
         String requiredVarchar =
-                FACTORY.buildAlterColumnTypeSql(
+                DIALECT.buildAlterColumnTypeSql(
                         TABLE_ID, "order_no", DataTypes.VARCHAR(64).notNull());
 
         assertTrue(requiredDateTime.contains("MODIFY COLUMN `created_at` DATETIME(3) NOT NULL"),
@@ -205,6 +217,43 @@ class MySqlDialectTest {
         assertType(DataTypes.TIME(3).notNull(), "TIME(3)", false);
         assertType(DataTypes.TIMESTAMP(3).notNull(), "DATETIME(3)", false);
         assertType(DataTypes.TIMESTAMP_LTZ(3).notNull(), "TIMESTAMP(3)", false);
+        assertType(DataTypes.TIMESTAMP_TZ(3).notNull(), "TIMESTAMP(3)", false);
+    }
+
+    @Test
+    void createTableOmitsSourceDefaultsAndPreservesColumnMetadata() {
+        Schema schema =
+                Schema.newBuilder()
+                        .physicalColumn("id", DataTypes.BIGINT().notNull(), null, "nextval('ids')")
+                        .physicalColumn("amount", DataTypes.DECIMAL(12, 2), null, "0")
+                        .physicalColumn("name", DataTypes.VARCHAR(80), "User's name", "'x'::text")
+                        .physicalColumn("created_at", DataTypes.TIMESTAMP(3).notNull(), null, "LOCALTIMESTAMP")
+                        .physicalColumn("updated_at", DataTypes.TIMESTAMP(3).notNull(), null, "now()")
+                        .primaryKey("id")
+                        .comment("Today's orders")
+                        .build();
+
+        String ddl = DIALECT.buildCreateTableSql(TABLE_ID, schema, true);
+
+        assertFalse(ddl.contains("DEFAULT"), ddl);
+        assertFalse(ddl.contains("LOCALTIMESTAMP"), ddl);
+        assertFalse(ddl.contains("nextval"), ddl);
+        assertTrue(ddl.contains("`created_at` DATETIME(3) NOT NULL"), ddl);
+        assertTrue(ddl.contains("`updated_at` DATETIME(3) NOT NULL"), ddl);
+        assertTrue(ddl.contains("`amount` DECIMAL(12,2)"), ddl);
+        assertTrue(ddl.contains("`name` VARCHAR(80) COMMENT 'User''s name'"), ddl);
+        assertTrue(ddl.contains("PRIMARY KEY (`id`)"), ddl);
+        assertTrue(ddl.endsWith(") COMMENT 'Today''s orders';"), ddl);
+    }
+
+    @Test
+    void addColumnOmitsSourceDefaultsAndQuotesIdentifiers() {
+        Column column = Column.physicalColumn("a`b", DataTypes.VARCHAR(80), "O'Reilly", "'Yak'");
+        String ddl = DIALECT.buildAlterAddColumnsSql(
+                TABLE_ID, List.of(AddColumnEvent.after(column, "x`y")));
+
+        assertTrue(ddl.contains("ADD COLUMN `a``b` VARCHAR(80) COMMENT 'O''Reilly' AFTER `x``y`"), ddl);
+        assertFalse(ddl.contains("DEFAULT"), ddl);
     }
 
     private static void assertType(DataType logicalType, String expectedType, boolean nullable) {

@@ -8,6 +8,8 @@ import io.yak.ops.api.service.DataSyncExecutorService;
 import io.yak.ops.api.service.ExecutorService;
 import io.yak.ops.api.service.TaskInstanceService;
 import io.yak.ops.api.service.WorkflowDefinitionService;
+import io.yak.ops.common.enums.DataSyncRecoveryState;
+import io.yak.ops.common.enums.DataSyncRecoveryType;
 import io.yak.ops.common.enums.TaskExecuteType;
 import io.yak.ops.common.enums.WorkflowExecutionStatus;
 import io.yak.ops.dao.entity.DataSyncRecoveryPoint;
@@ -51,6 +53,7 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             User user,
             TaskInstance instance,
             WorkflowInstance workflow,
+            WorkflowDefinition publishedWorkflow,
             DataSyncRecoveryPoint recoveryPoint,
             DataSyncInstanceAction action,
             boolean savepointEnabled) {
@@ -58,7 +61,7 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             return executeOffline(user, instance, workflow, action);
         }
         if (instance.getTaskExecuteType() == TaskExecuteType.STREAM) {
-            return executeRealtime(user, instance, workflow, recoveryPoint, action, savepointEnabled);
+            return executeRealtime(user, instance, workflow, publishedWorkflow, recoveryPoint, action, savepointEnabled);
         }
         throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "executeType");
     }
@@ -86,6 +89,7 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             User user,
             TaskInstance instance,
             WorkflowInstance workflow,
+            WorkflowDefinition publishedWorkflow,
             DataSyncRecoveryPoint recoveryPoint,
             DataSyncInstanceAction action,
             boolean savepointEnabled) {
@@ -101,7 +105,7 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             case RECOVER_FAILURE:
                 return recover(user, instance, workflow, recoveryPoint);
             case RERUN:
-                return rerun(user, instance, workflow);
+                return rerun(user, instance, workflow, publishedWorkflow);
             default:
                 throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "action");
         }
@@ -127,7 +131,7 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
                     "该实例的恢复点正在生成，请稍后刷新");
         }
         if (recoveryPoint != null
-                && "SAVEPOINT".equals(recoveryPoint.getRecoveryType())
+                && DataSyncRecoveryType.SAVEPOINT.matches(recoveryPoint.getRecoveryType())
                 && recoveryPoint.isUsable()) {
             // A retried stop request returns the already persisted Savepoint.
             return;
@@ -140,8 +144,8 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
                 .taskDefinitionVersion(instance.getTaskDefinitionVersion())
                 .recoveryPointId("savepoint:" + java.util.UUID.randomUUID())
                 .runtimeMode("LOCAL_MINICLUSTER")
-                .recoveryType("SAVEPOINT")
-                .state("CREATING")
+                .recoveryType(DataSyncRecoveryType.SAVEPOINT.name())
+                .state(DataSyncRecoveryState.CREATING.name())
                 .createdAt(new Date())
                 .build();
         if (!recoveryPointDao.insertPending(point)) {
@@ -224,7 +228,13 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
                     "该实例没有可用的恢复点，无法恢复执行");
         }
         ensureNoOtherActiveWorkflow(workflow);
-        Integer newWorkflowInstanceId = startStreamDataSyncInstance(user, instance, workflow, recoveryPoint);
+        WorkflowDefinition pinned = workflowDefinitionService.queryWorkflowDefinitionThrowExceptionIfNotFound(
+                workflow.getWorkflowDefinitionCode(), workflow.getWorkflowDefinitionVersion());
+        Map<String, String> startParams = new LinkedHashMap<>();
+        startParams.put(DataSyncRuntimeOptions.RESTORE_PATH, recoveryPoint.getRestorePath());
+        startParams.put(DataSyncRuntimeOptions.RECOVERY_POINT_ID, recoveryPoint.getRecoveryPointId());
+        Integer newWorkflowInstanceId = executorService.triggerDataSyncWorkflowInstance(
+                user, instance.getProjectCode(), workflow, pinned, startParams);
         if (!recoveryPointDao.markUsed(recoveryPoint.getId(), newWorkflowInstanceId)) {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
                     "恢复点已被其他操作使用，请刷新实例状态");
@@ -233,9 +243,11 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
         return newWorkflowInstanceId;
     }
 
-    private Integer rerun(User user, TaskInstance instance, WorkflowInstance workflow) {
+    private Integer rerun(
+            User user, TaskInstance instance, WorkflowInstance workflow, WorkflowDefinition publishedWorkflow) {
         ensureNoOtherActiveWorkflow(workflow);
-        Integer newWorkflowInstanceId = startStreamDataSyncInstance(user, instance, workflow, null);
+        Integer newWorkflowInstanceId = executorService.triggerDataSyncWorkflowInstance(
+                user, instance.getProjectCode(), workflow, publishedWorkflow, Collections.emptyMap());
         recoveryPointDao.markAllAvailableSuperseded(instance.getId());
         return newWorkflowInstanceId;
     }
@@ -253,24 +265,5 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR,
                     "该数据同步任务已有其他运行中的实例，请先停止当前实例");
         }
-    }
-
-    private Integer startStreamDataSyncInstance(
-            User user,
-            TaskInstance instance,
-            WorkflowInstance sourceWorkflow,
-            DataSyncRecoveryPoint recoveryPoint) {
-        WorkflowDefinition definition = workflowDefinitionService.queryWorkflowDefinitionThrowExceptionIfNotFound(
-                sourceWorkflow.getWorkflowDefinitionCode(), sourceWorkflow.getWorkflowDefinitionVersion());
-        Map<String, String> startParams;
-        if (recoveryPoint == null) {
-            startParams = Collections.emptyMap();
-        } else {
-            startParams = new LinkedHashMap<>();
-            startParams.put(DataSyncRuntimeOptions.RESTORE_PATH, recoveryPoint.getRestorePath());
-            startParams.put(DataSyncRuntimeOptions.RECOVERY_POINT_ID, recoveryPoint.getRecoveryPointId());
-        }
-        return executorService.triggerDataSyncWorkflowInstance(
-                user, instance.getProjectCode(), sourceWorkflow, definition, startParams);
     }
 }
