@@ -15,8 +15,12 @@ import {
   interruptAgentSession,
   listAgentSessions,
   renameAgentSession,
+  resolveAgentFormProposal,
   resumeAgentStream,
   sendAgentMessage,
+  type AgentFormProposal,
+  type AgentFormProposalStatus,
+  type AgentPageContext,
   type AgentSessionContext,
   type AgentSessionQueueItem,
   type AgentSessionStatus,
@@ -48,7 +52,13 @@ type SendMessageResult = {
 type UseDataAgentConversationOptions = {
   sessionId: string | null;
   onSessionCreated?: (sessionId: string) => void;
+  pageContext?: AgentPageContext | null;
+  pageScoped?: boolean;
 };
+
+function pendingFormProposals(proposals?: AgentFormProposal[] | null) {
+  return (proposals ?? []).filter((proposal) => proposal?.status === "pending");
+}
 
 const EMPTY_USAGE: AgentSessionUsage = {
   inputTokens: 0,
@@ -85,9 +95,7 @@ function appendActiveTurn(
   });
   const lastUser = lastUserIndex >= 0 ? messages[lastUserIndex] : null;
   const activeUserAlreadyRestored =
-    Boolean(activeText) &&
-    lastUser?.content === activeText &&
-    lastUserIndex >= messages.length - 2;
+    Boolean(activeText) && lastUser?.content === activeText && lastUserIndex >= messages.length - 2;
 
   if (!activeUserAlreadyRestored && activeText) {
     messages.push({
@@ -107,9 +115,7 @@ function appendActiveTurn(
     messages.push({
       id: assistantId,
       role: "assistant",
-      content: status.stale
-        ? "上一轮执行因 Agent 服务重启而中断，已恢复此前保存的对话记录。"
-        : "",
+      content: status.stale ? "上一轮执行因 Agent 服务重启而中断，已恢复此前保存的对话记录。" : "",
       createdAt: status.startedAt || new Date().toISOString(),
       status: status.stale ? "interrupted" : "streaming",
       toolCalls: [],
@@ -123,10 +129,7 @@ function appendActiveTurn(
   };
 }
 
-function appendQueuedTurns(
-  conversation: AgentConversation,
-  queueItems: AgentSessionQueueItem[],
-) {
+function appendQueuedTurns(conversation: AgentConversation, queueItems: AgentSessionQueueItem[]) {
   if (queueItems.length === 0) {
     return { conversation, firstAssistantMessageId: null as string | null };
   }
@@ -144,9 +147,7 @@ function appendQueuedTurns(
     }
 
     const createdAt = item.createdAt || new Date().toISOString();
-    const startedAt = Number.isFinite(Date.parse(createdAt))
-      ? Date.parse(createdAt)
-      : Date.now();
+    const startedAt = Number.isFinite(Date.parse(createdAt)) ? Date.parse(createdAt) : Date.now();
 
     messages.push({
       id: userId,
@@ -181,9 +182,7 @@ function appendQueuedTurns(
   };
 }
 
-function createSessionSummary(
-  session: AgentSessionSummary,
-): AgentConversation {
+function createSessionSummary(session: AgentSessionSummary): AgentConversation {
   return {
     id: session.sessionId,
     title: session.title || "历史会话 · " + session.sessionId.slice(0, 6),
@@ -198,6 +197,8 @@ function createSessionSummary(
 export function useDataAgentConversation({
   sessionId,
   onSessionCreated,
+  pageContext = null,
+  pageScoped = false,
 }: UseDataAgentConversationOptions) {
   const { currentUser } = useAuth();
   const { currentWorkspace, loading: isWorkspaceLoading } = useWorkspace();
@@ -212,10 +213,7 @@ export function useDataAgentConversation({
     [currentUser?.id, currentWorkspace?.id],
   );
 
-  const [state, dispatch] = useReducer(
-    conversationReducer,
-    initialConversationState,
-  );
+  const [state, dispatch] = useReducer(conversationReducer, initialConversationState);
   const [isSending, setIsSending] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isLoadingSessions, setIsLoadingSessions] = useState(true);
@@ -225,8 +223,9 @@ export function useDataAgentConversation({
   const [sessionNotice, setSessionNotice] = useState("");
   const [sessionUsage, setSessionUsage] = useState<AgentSessionUsage>(EMPTY_USAGE);
   const [contextTokensBySession, setContextTokensBySession] = useState<Record<string, number>>({});
-  const [pendingConfirmation, setPendingConfirmation] =
-    useState<PendingConfirmation | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const [formProposals, setFormProposals] = useState<AgentFormProposal[]>([]);
+  const [sessionPageContext, setSessionPageContext] = useState<AgentPageContext | null>(null);
 
   const requestIdentityKey = requestIdentity
     ? requestIdentity.userId + ":" + requestIdentity.workspaceId
@@ -242,6 +241,7 @@ export function useDataAgentConversation({
   const pendingConfirmationRef = useRef<PendingConfirmation | null>(null);
   const stateRef = useRef(state);
   const onSessionCreatedRef = useRef(onSessionCreated);
+  const pageContextRef = useRef<AgentPageContext | null>(pageContext);
 
   useEffect(() => {
     stateRef.current = state;
@@ -250,6 +250,10 @@ export function useDataAgentConversation({
   useEffect(() => {
     onSessionCreatedRef.current = onSessionCreated;
   }, [onSessionCreated]);
+
+  useEffect(() => {
+    pageContextRef.current = pageContext;
+  }, [pageContext]);
 
   const activeConversation = useMemo(
     () =>
@@ -268,11 +272,7 @@ export function useDataAgentConversation({
   }, []);
 
   const restoreSessionSnapshot = useCallback(
-    async (
-      targetSessionId: string,
-      signal: AbortSignal,
-      preferredAssistantId?: string,
-    ) => {
+    async (targetSessionId: string, signal: AbortSignal, preferredAssistantId?: string) => {
       if (!requestIdentity) throw new Error("请先登录并选择工作空间");
 
       const [status, history, queue] = await Promise.all([
@@ -281,10 +281,12 @@ export function useDataAgentConversation({
         getAgentSessionQueue(targetSessionId, requestIdentity, signal),
       ]);
       if (signal.aborted) return { status, assistantMessageId: null };
+      if (!pageScoped && status.pageContext) {
+        setSessionPageContext(status.pageContext);
+        throw new Error("该会话绑定页面上下文，请在对应页面使用页面助手");
+      }
 
-      const existing = stateRef.current.conversations.find(
-        (item) => item.id === targetSessionId,
-      );
+      const existing = stateRef.current.conversations.find((item) => item.id === targetSessionId);
       const summary = {
         ...status,
         contextTokens: status.context?.usedTokens ?? existing?.contextTokens ?? 0,
@@ -299,17 +301,15 @@ export function useDataAgentConversation({
         }));
       }
       let conversation = mapAgentHistoryToConversation(targetSessionId, summary, history);
-      const activeTurn = appendActiveTurn(
-        conversation,
-        status,
-        preferredAssistantId,
-      );
+      const activeTurn = appendActiveTurn(conversation, status, preferredAssistantId);
       conversation = activeTurn.conversation;
       const queuedTurns = appendQueuedTurns(conversation, queue.items);
       conversation = queuedTurns.conversation;
 
       dispatch({ type: "HYDRATE_CONVERSATION", conversation });
       setSessionUsage(normalizeUsage(status.usage ?? history.usage));
+      setFormProposals(pendingFormProposals(status.proposals));
+      setSessionPageContext(status.pageContext ?? null);
 
       if (status.stale) {
         setSessionNotice("上一轮执行因 Agent 服务重启而中断，已恢复此前保存的对话记录。");
@@ -352,25 +352,18 @@ export function useDataAgentConversation({
 
       return {
         status,
-        assistantMessageId:
-          activeTurn.assistantMessageId ?? queuedTurns.firstAssistantMessageId,
+        assistantMessageId: activeTurn.assistantMessageId ?? queuedTurns.firstAssistantMessageId,
       };
     },
-    [requestIdentity, setPending],
+    [pageScoped, requestIdentity, setPending],
   );
 
   const createStreamOptions = useCallback(
-    (
-      targetSessionId: string,
-      assistantMessageId: string,
-      signal: AbortSignal,
-    ) => ({
+    (targetSessionId: string, assistantMessageId: string, signal: AbortSignal) => ({
       identity: requestIdentity!,
       signal,
       onReconnect: () => setIsReconnecting(true),
-      onConfirmRequired: (
-        event: Extract<AgentStreamEvent, { type: "confirm_required" }>,
-      ) => {
+      onConfirmRequired: (event: Extract<AgentStreamEvent, { type: "confirm_required" }>) => {
         if (event.turnId) turnIdRef.current = event.turnId;
         const pending = {
           sessionId: targetSessionId,
@@ -495,6 +488,15 @@ export function useDataAgentConversation({
               state: event.state,
               updatedAt,
             });
+            break;
+          case "form_proposal":
+            if (event.proposal.status === "pending") {
+              setFormProposals((current) =>
+                current.some((item) => item.proposalId === event.proposal.proposalId)
+                  ? current
+                  : [...current, event.proposal],
+              );
+            }
             break;
           case "queue_waiting":
             dispatch({
@@ -629,11 +631,19 @@ export function useDataAgentConversation({
     setSessionNotice("");
     setSessionUsage(EMPTY_USAGE);
     setContextTokensBySession({});
+    setFormProposals([]);
+    setSessionPageContext(null);
     dispatch({ type: "RESET" });
 
     if (!requestIdentity) {
       setIsLoadingSessions(false);
       setRestoredIdentityKey(null);
+      return () => controller.abort();
+    }
+
+    if (pageScoped) {
+      setRestoredIdentityKey(requestIdentityKey);
+      setIsLoadingSessions(false);
       return () => controller.abort();
     }
 
@@ -644,16 +654,14 @@ export function useDataAgentConversation({
         dispatch({
           type: "RESTORE_CONVERSATIONS",
           conversations: sessions
-            .filter((session) => Boolean(session.sessionId))
+            .filter((session) => Boolean(session.sessionId) && !session.page)
             .map(createSessionSummary),
         });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof DataAgentApiError && error.status === 401) {
-          handleAuthenticationFailure(
-            "Data Agent 无法验证当前 Yak-OPS 登录状态，请重新登录。",
-          );
+          handleAuthenticationFailure("Data Agent 无法验证当前 Yak-OPS 登录状态，请重新登录。");
           return;
         }
         setConnectionError(agentErrorMessage(error));
@@ -666,7 +674,7 @@ export function useDataAgentConversation({
       });
 
     return () => controller.abort();
-  }, [requestIdentity, requestIdentityKey, setPending]);
+  }, [pageScoped, requestIdentity, requestIdentityKey, setPending]);
 
   useEffect(() => {
     if (!requestIdentity || !sessionId) {
@@ -682,6 +690,8 @@ export function useDataAgentConversation({
       dispatch({ type: "SELECT_CONVERSATION", sessionId: null });
       setPending(null);
       setSessionNotice("");
+      setFormProposals([]);
+      setSessionPageContext(null);
       return;
     }
 
@@ -700,6 +710,8 @@ export function useDataAgentConversation({
     lastEventCursorRef.current = 0;
     setIsRestoringSession(true);
     setConnectionError("");
+    setFormProposals([]);
+    setSessionPageContext(null);
 
     void (async () => {
       let restored = await restoreSessionSnapshot(sessionId, controller.signal);
@@ -708,13 +720,10 @@ export function useDataAgentConversation({
 
       while (
         !controller.signal.aborted &&
-        (restored.status.busy ||
-          restored.status.state === "queued" ||
-          restored.status.queued > 0)
+        (restored.status.busy || restored.status.state === "queued" || restored.status.queued > 0)
       ) {
         const assistantMessageId =
-          restored.assistantMessageId ||
-          "turn:" + (restored.status.turnId || sessionId);
+          restored.assistantMessageId || "turn:" + (restored.status.turnId || sessionId);
         sendingRef.current = true;
         activeSendCountRef.current = Math.max(1, activeSendCountRef.current);
         setIsSending(true);
@@ -732,9 +741,7 @@ export function useDataAgentConversation({
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof DataAgentApiError && error.status === 401) {
-          handleAuthenticationFailure(
-            "Data Agent 无法验证当前 Yak-OPS 登录状态，请重新登录。",
-          );
+          handleAuthenticationFailure("Data Agent 无法验证当前 Yak-OPS 登录状态，请重新登录。");
         } else {
           setConnectionError(agentErrorMessage(error));
         }
@@ -760,13 +767,7 @@ export function useDataAgentConversation({
         streamControllerRef.current = null;
       }
     };
-  }, [
-    sessionId,
-    requestIdentity,
-    restoreSessionSnapshot,
-    createStreamOptions,
-    setPending,
-  ]);
+  }, [sessionId, requestIdentity, restoreSessionSnapshot, createStreamOptions, setPending]);
 
   useEffect(
     () => () => {
@@ -800,12 +801,13 @@ export function useDataAgentConversation({
   );
 
   const sendMessage = useCallback(
-    async (
-      content: string,
-      onAccepted?: () => void,
-    ): Promise<SendMessageResult> => {
+    async (content: string, onAccepted?: () => void): Promise<SendMessageResult> => {
       if (!requestIdentity) {
         setConnectionError("请先登录并选择工作空间，再使用 Data Agent。");
+        return { restoreDraft: true };
+      }
+      if (!pageScoped && sessionPageContext) {
+        setConnectionError("该会话绑定页面上下文，请在对应页面使用页面助手");
         return { restoreDraft: true };
       }
 
@@ -851,7 +853,11 @@ export function useDataAgentConversation({
 
       try {
         if (!resolvedSessionId) {
-          const created = await createAgentSession(requestIdentity, controller.signal);
+          const created = await createAgentSession(
+            requestIdentity,
+            pageScoped ? (pageContextRef.current ?? undefined) : undefined,
+            controller.signal,
+          );
           resolvedSessionId = created.sessionId;
           streamSessionIdRef.current = resolvedSessionId;
           setContextTokensBySession((current) => ({ ...current, [resolvedSessionId!]: 0 }));
@@ -877,19 +883,13 @@ export function useDataAgentConversation({
         });
 
         if (!controller.signal.aborted && activeSendCountRef.current === 1) {
-          await restoreSessionSnapshot(
-            targetSessionId,
-            controller.signal,
-            assistantMessage.id,
-          );
+          await restoreSessionSnapshot(targetSessionId, controller.signal, assistantMessage.id);
         }
         return { restoreDraft: false };
       } catch (error) {
         if (!controller.signal.aborted) {
           if (error instanceof DataAgentApiError && error.status === 401) {
-            handleAuthenticationFailure(
-              "Data Agent 无法验证当前 Yak-OPS 登录状态，请重新登录。",
-            );
+            handleAuthenticationFailure("Data Agent 无法验证当前 Yak-OPS 登录状态，请重新登录。");
           }
 
           const message = agentErrorMessage(error);
@@ -921,8 +921,10 @@ export function useDataAgentConversation({
       }
     },
     [
+      pageScoped,
       requestIdentity,
       sessionId,
+      sessionPageContext,
       createStreamOptions,
       restoreSessionSnapshot,
     ],
@@ -934,12 +936,7 @@ export function useDataAgentConversation({
       if (!pending || !requestIdentity) return;
 
       const controller = new AbortController();
-      void confirmAgentSession(
-        pending.sessionId,
-        approved,
-        requestIdentity,
-        controller.signal,
-      )
+      void confirmAgentSession(pending.sessionId, approved, requestIdentity, controller.signal)
         .then(() => {
           dispatch({
             type: "CONFIRMATION_RESOLVED",
@@ -970,14 +967,71 @@ export function useDataAgentConversation({
     [requestIdentity],
   );
 
+  const ensurePageSession = useCallback(
+    async (context: AgentPageContext, signal?: AbortSignal) => {
+      if (!requestIdentity) throw new Error("请先登录并选择工作空间，再使用 Data Agent。");
+      return createAgentSession(requestIdentity, context, signal);
+    },
+    [requestIdentity],
+  );
+
+  const syncPageContext = useCallback(
+    async (context: AgentPageContext, signal?: AbortSignal) => {
+      if (!requestIdentity) throw new Error("请先登录并选择工作空间，再使用 Data Agent。");
+      return createAgentSession(requestIdentity, context, signal);
+    },
+    [requestIdentity],
+  );
+
+  const refreshSessionProposals = useCallback(
+    async (targetSessionId?: string) => {
+      if (!requestIdentity) return;
+      const resolvedSessionId =
+        targetSessionId ?? sessionId ?? stateRef.current.activeConversationId;
+      if (!resolvedSessionId) {
+        setFormProposals([]);
+        return;
+      }
+      const status = await getAgentSessionStatus(resolvedSessionId, requestIdentity);
+      setFormProposals(pendingFormProposals(status.proposals));
+      setSessionPageContext(status.pageContext ?? null);
+    },
+    [requestIdentity, sessionId],
+  );
+
+  const resolveFormProposal = useCallback(
+    async (
+      proposalId: string,
+      status: Extract<AgentFormProposalStatus, "applied" | "dismissed">,
+    ) => {
+      if (!requestIdentity) throw new Error("请先登录并选择工作空间");
+      const targetSessionId = sessionId ?? stateRef.current.activeConversationId;
+      if (!targetSessionId) throw new Error("当前会话尚未就绪，无法处理修改建议");
+      try {
+        const result = await resolveAgentFormProposal(
+          targetSessionId,
+          proposalId,
+          status,
+          requestIdentity,
+        );
+        setFormProposals((current) =>
+          current.filter((proposal) => proposal.proposalId !== proposalId),
+        );
+        return result;
+      } catch (error) {
+        if (error instanceof DataAgentApiError && (error.status === 404 || error.status === 409)) {
+          void refreshSessionProposals(targetSessionId).catch(() => undefined);
+        }
+        throw error;
+      }
+    },
+    [refreshSessionProposals, requestIdentity, sessionId],
+  );
+
   const stopCurrentTurn = useCallback(async () => {
     if (!sessionId || !requestIdentity || !sendingRef.current) return;
     try {
-      const result = await interruptAgentSession(
-        sessionId,
-        turnIdRef.current,
-        requestIdentity,
-      );
+      const result = await interruptAgentSession(sessionId, turnIdRef.current, requestIdentity);
       if (result.turnId) turnIdRef.current = result.turnId;
       if (result.accepted) {
         setSessionNotice("正在停止当前任务…");
@@ -991,11 +1045,7 @@ export function useDataAgentConversation({
   const renameConversation = useCallback(
     async (targetSessionId: string, title: string) => {
       if (!requestIdentity) throw new Error("请先登录并选择工作空间");
-      const result = await renameAgentSession(
-        targetSessionId,
-        title,
-        requestIdentity,
-      );
+      const result = await renameAgentSession(targetSessionId, title, requestIdentity);
       dispatch({
         type: "RENAME_CONVERSATION",
         sessionId: targetSessionId,
@@ -1027,8 +1077,7 @@ export function useDataAgentConversation({
     () =>
       state.conversations.map((conversation) => ({
         ...conversation,
-        contextTokens:
-          contextTokensBySession[conversation.id] ?? conversation.contextTokens ?? 0,
+        contextTokens: contextTokensBySession[conversation.id] ?? conversation.contextTokens ?? 0,
       })),
     [state.conversations, contextTokensBySession],
   );
@@ -1051,6 +1100,8 @@ export function useDataAgentConversation({
     sessionNotice,
     sessionUsage,
     pendingConfirmation,
+    formProposals,
+    sessionPageContext,
     createConversation,
     selectConversation,
     sendMessage,
@@ -1059,5 +1110,9 @@ export function useDataAgentConversation({
     renameConversation,
     deleteConversation,
     loadSessionContext,
+    ensurePageSession,
+    syncPageContext,
+    resolveFormProposal,
+    refreshSessionProposals,
   };
 }

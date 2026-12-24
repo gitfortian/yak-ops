@@ -4,6 +4,10 @@ import {
   DATA_AGENT_API_PREFIX,
   DataAgentApiError,
   DataAgentStreamError,
+  type AgentFormPatch,
+  type AgentFormProposal,
+  type AgentFormProposalStatus,
+  type AgentPage,
   type AgentRequestIdentity,
   type AgentStreamEvent,
   type AgentToolCallRequest,
@@ -14,9 +18,7 @@ type StreamOptions = {
   signal: AbortSignal;
   queue?: boolean;
   onEvent: (event: AgentStreamEvent) => void | Promise<void>;
-  onConfirmRequired: (
-    event: Extract<AgentStreamEvent, { type: "confirm_required" }>,
-  ) => void;
+  onConfirmRequired: (event: Extract<AgentStreamEvent, { type: "confirm_required" }>) => void;
   onReconnect?: () => void;
 };
 
@@ -40,16 +42,67 @@ function parseToolCalls(value: unknown): AgentToolCallRequest[] {
     if (!item || typeof item !== "object") return [];
     const toolCall = item as Record<string, unknown>;
     if (typeof toolCall.id !== "string" || typeof toolCall.name !== "string") return [];
-    return [{
-      id: toolCall.id,
-      name: toolCall.name,
-      input: typeof toolCall.input === "string" ? toolCall.input : "",
-    }];
+    return [
+      {
+        id: toolCall.id,
+        name: toolCall.name,
+        input: typeof toolCall.input === "string" ? toolCall.input : "",
+      },
+    ];
   });
 }
 
 function numericValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function parseProposalStatus(value: unknown): AgentFormProposalStatus {
+  return value === "applied" || value === "dismissed" || value === "expired" ? value : "pending";
+}
+
+function parseProposalPatch(value: unknown): AgentFormPatch[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const patch = item as Record<string, unknown>;
+    if (typeof patch.path !== "string") return [];
+    return [{ path: patch.path, value: patch.value }];
+  });
+}
+
+function parseFormProposal(value: unknown): AgentFormProposal | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const proposal = value as Record<string, unknown>;
+  if (
+    typeof proposal.proposalId !== "string" ||
+    typeof proposal.page !== "string" ||
+    typeof proposal.formId !== "string" ||
+    !Array.isArray(proposal.patch)
+  ) {
+    return null;
+  }
+  const patch = parseProposalPatch(proposal.patch);
+  if (patch.length === 0) return null;
+  return {
+    proposalId: proposal.proposalId,
+    page: proposal.page as AgentPage,
+    formId: proposal.formId,
+    mode: proposal.mode === "create" ? "create" : "update",
+    version: numericValue(proposal.version),
+    summary:
+      typeof proposal.summary === "string" && proposal.summary.trim()
+        ? proposal.summary
+        : "AI 表单修改建议",
+    patch,
+    warnings: Array.isArray(proposal.warnings)
+      ? proposal.warnings.filter((item): item is string => typeof item === "string")
+      : [],
+    status: parseProposalStatus(proposal.status),
+    resolvedAt: typeof proposal.resolvedAt === "string" ? proposal.resolvedAt : null,
+    createdAt:
+      typeof proposal.createdAt === "string" ? proposal.createdAt : new Date().toISOString(),
+    expiresAt: typeof proposal.expiresAt === "string" ? proposal.expiresAt : "",
+  };
 }
 
 export function parseAgentSseFrame(frame: string): AgentStreamEvent | null {
@@ -161,15 +214,24 @@ export function parseAgentSseFrame(frame: string): AgentStreamEvent | null {
         ...identity,
         ...metadata,
       };
+    case "form_proposal": {
+      const proposal = parseFormProposal(payload.proposal);
+      if (!proposal) return null;
+      return {
+        type,
+        proposal,
+        ...(typeof payload.toolCallId === "string" ? { toolCallId: payload.toolCallId } : {}),
+        ...identity,
+        ...metadata,
+      };
+    }
     case "progress":
       return {
         type,
         phase: typeof payload.phase === "string" ? payload.phase : "general",
         title: typeof payload.title === "string" ? payload.title : "正在处理",
         status:
-          payload.status === "completed" || payload.status === "error"
-            ? payload.status
-            : "running",
+          payload.status === "completed" || payload.status === "error" ? payload.status : "running",
         ...identity,
         ...metadata,
       };
@@ -217,8 +279,7 @@ export function parseAgentSseFrame(frame: string): AgentStreamEvent | null {
         type,
         queueId: typeof payload.queueId === "string" ? payload.queueId : "",
         position: numericValue(payload.position),
-        messagePreview:
-          typeof payload.messagePreview === "string" ? payload.messagePreview : "",
+        messagePreview: typeof payload.messagePreview === "string" ? payload.messagePreview : "",
         ...metadata,
       };
     case "queue_started":
@@ -297,11 +358,7 @@ async function consumeAgentStream(
     }
     await options.onEvent(event);
 
-    if (
-      event.type === "done" ||
-      event.type === "error" ||
-      event.type === "queue_cancelled"
-    ) {
+    if (event.type === "done" || event.type === "error" || event.type === "queue_cancelled") {
       completed = true;
     }
     if (event.type === "stream_idle") idle = true;
@@ -369,10 +426,7 @@ export async function resumeAgentStream(
   while (!options.signal.aborted && failures < 8) {
     try {
       const response = await fetch(
-        DATA_AGENT_API_PREFIX +
-          sessionPath(sessionId) +
-          "/stream?after=" +
-          String(cursor),
+        DATA_AGENT_API_PREFIX + sessionPath(sessionId) + "/stream?after=" + String(cursor),
         {
           method: "GET",
           headers: createAgentRequestHeaders(options.identity, {
@@ -388,11 +442,7 @@ export async function resumeAgentStream(
       cursor = result.cursor;
       if (result.completed) return;
 
-      const status = await getAgentSessionStatus(
-        sessionId,
-        options.identity,
-        options.signal,
-      );
+      const status = await getAgentSessionStatus(sessionId, options.identity, options.signal);
       if (!status.busy && status.state !== "queued") return;
 
       failures = result.idle || !result.received ? failures + 1 : 0;
@@ -413,7 +463,9 @@ export async function resumeAgentStream(
   }
 
   if (!options.signal.aborted) {
-    throw new DataAgentStreamError("Agent 连接暂时中断，自动恢复次数已达上限；重新打开会话可继续恢复");
+    throw new DataAgentStreamError(
+      "Agent 连接暂时中断，自动恢复次数已达上限；重新打开会话可继续恢复",
+    );
   }
 }
 

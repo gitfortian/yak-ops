@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  agentPageContextKey,
+  agentPageContextSignature,
+  agentPageTabLabel,
+  agentPageTitle,
+  defaultPagePrompts,
+} from "../apps/web/app/data-agent/page-assistant/page-context-labels.ts";
+import {
+  createAgentSession,
+  resolveAgentFormProposal,
+} from "../apps/web/service/data-agent/sessions.ts";
+
+test("page context key ignores tab and object name while signature tracks them", () => {
+  const detail = {
+    page: "data-sync.task.detail",
+    objectType: "data-sync-task",
+    objectId: "42",
+    objectName: "orders_sync",
+    tab: "instances",
+  };
+  const tabChanged = { ...detail, tab: "logs" };
+  const renamed = { ...detail, objectName: "orders_sync_v2" };
+  const otherTask = { ...detail, objectId: "43" };
+  const otherPage = { ...detail, page: "data-sync.task.editor" };
+
+  assert.equal(agentPageContextKey(detail), "data-sync.task.detail|data-sync-task|42");
+  assert.equal(agentPageContextKey(detail), agentPageContextKey(tabChanged));
+  assert.equal(agentPageContextKey(detail), agentPageContextKey(renamed));
+  assert.notEqual(agentPageContextKey(detail), agentPageContextKey(otherTask));
+  assert.notEqual(agentPageContextKey(detail), agentPageContextKey(otherPage));
+
+  assert.notEqual(agentPageContextSignature(detail), agentPageContextSignature(tabChanged));
+  assert.notEqual(agentPageContextSignature(detail), agentPageContextSignature(renamed));
+});
+
+test("list page context omits objectId and produces a stable signature", () => {
+  const listContext = {
+    page: "data-sync.task.list",
+    objectType: "data-sync-task",
+    tab: "list",
+  };
+  assert.equal(agentPageContextKey(listContext), "data-sync.task.list|data-sync-task|");
+  assert.equal(
+    agentPageContextSignature(listContext),
+    '{"page":"data-sync.task.list","objectType":"data-sync-task","tab":"list"}',
+  );
+});
+
+test("labels and default prompts cover registered pages", () => {
+  assert.equal(agentPageTitle("data-sync.task.editor"), "同步任务编辑");
+  assert.equal(agentPageTabLabel("instances"), "执行实例");
+  assert.equal(
+    agentPageContextKey({ page: "data-sync.task.list", objectType: "data-sync-task" }),
+    "data-sync.task.list|data-sync-task|",
+  );
+  assert.ok(defaultPagePrompts("data-sync.task.list").length > 0);
+});
+
+test("page session and proposal requests follow the agent HTTP contract", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), init });
+    const body =
+      calls.length === 1
+        ? {
+            sessionId: "sid-1",
+            created: false,
+            pageContext: { page: "data-sync.task.list", objectType: "data-sync-task", tab: "list" },
+          }
+        : { proposal: { proposalId: "prop_1", status: "applied" } };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const identity = { userId: "u-1", workspaceId: "1" };
+    const session = await createAgentSession(identity, {
+      page: "data-sync.task.list",
+      objectType: "data-sync-task",
+      tab: "list",
+    });
+    assert.equal(session.sessionId, "sid-1");
+    assert.equal(calls[0].url, "/yak-ops/agent-api/agent/sessions");
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      page: "data-sync.task.list",
+      objectType: "data-sync-task",
+      tab: "list",
+    });
+
+    await resolveAgentFormProposal("sid-1", "prop_1", "applied", identity);
+    assert.equal(calls[1].url, "/yak-ops/agent-api/agent/sessions/sid-1/proposals/prop_1");
+    assert.deepEqual(JSON.parse(calls[1].init.body), { status: "applied" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

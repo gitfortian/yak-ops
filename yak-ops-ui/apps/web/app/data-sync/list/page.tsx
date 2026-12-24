@@ -3,11 +3,17 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { Button, PageHeader, toast } from "@yak-ops/yak-ui";
+import { PageAssistant } from "@/app/data-agent/page-assistant";
 import { CreateSyncTaskDialog } from "../create/dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
+import type { AgentPageContext } from "@/service/data-agent";
 import { runtimeActions, taskPolicy } from "./task-policy";
-import { updateDataSyncTaskAlert, type DataSyncInstanceAction, type DataSyncTaskRecord } from "@/service/data-sync";
+import {
+  updateDataSyncTaskAlert,
+  type DataSyncInstanceAction,
+  type DataSyncTaskRecord,
+} from "@/service/data-sync";
 import { InstanceActionConfirmDialog } from "../components/instance-action-dialog";
 import { TaskFilters } from "./task-filters";
 import { DataSyncAlertConfigDialog } from "./alert-config-dialog";
@@ -21,6 +27,12 @@ import {
   useListInstances,
 } from "./use-list-queries";
 import { useTaskListActions, type TaskCommand } from "./use-task-actions";
+
+const DATA_SYNC_LIST_AGENT_CONTEXT: AgentPageContext = {
+  page: "data-sync.task.list",
+  objectType: "data-sync-task",
+  tab: "list",
+};
 
 export function DataSyncListPage() {
   const navigate = useNavigate();
@@ -337,6 +349,7 @@ export function DataSyncListPage() {
           onConfirm={() => command({ kind: "delete", task: pendingDelete })}
         />
       )}
+      <PageAssistant context={DATA_SYNC_LIST_AGENT_CONTEXT} />
     </>
   );
 }

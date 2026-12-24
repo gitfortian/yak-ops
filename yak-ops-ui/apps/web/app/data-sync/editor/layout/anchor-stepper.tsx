@@ -1,9 +1,4 @@
-
-import {
-  useEffect,
-  useState,
-  type RefObject,
-} from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 export interface EditorAnchorItem {
   id: string;
@@ -13,101 +8,80 @@ export interface EditorAnchorItem {
 interface EditorAnchorStepperProps {
   items: EditorAnchorItem[];
   scrollRootRef?: RefObject<HTMLElement | null>;
+  onActiveIdChange?: (id: string) => void;
 }
 
 const STEP_HEIGHT = 64;
 const ACTIVATION_OFFSET = 24;
 
-function isScrollRootAtBottom(
-  root?: HTMLElement | null,
-) {
+function isScrollRootAtBottom(root?: HTMLElement | null) {
   if (root) {
-    return (
-      root.scrollTop + root.clientHeight >=
-      root.scrollHeight - 2
-    );
+    return root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
   }
 
-  return (
-    window.scrollY + window.innerHeight >=
-    document.documentElement.scrollHeight - 2
-  );
+  return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
 }
 
 export function EditorAnchorStepper({
   items,
   scrollRootRef,
+  onActiveIdChange,
 }: EditorAnchorStepperProps) {
-  const [activeId, setActiveId] = useState(
-    items[0]?.id ?? "",
-  );
+  const [activeId, setActiveId] = useState(items[0]?.id ?? "");
 
   useEffect(() => {
     const scrollRoot = scrollRootRef?.current;
     const scrollTarget = scrollRoot ?? window;
+    const applyActive = (nextId: string) => {
+      setActiveId(nextId);
+      onActiveIdChange?.(nextId);
+    };
 
     const updateActive = () => {
       if (!items.length) {
-        setActiveId("");
+        applyActive("");
         return;
       }
 
       if (isScrollRootAtBottom(scrollRoot)) {
-        setActiveId(items[items.length - 1].id);
+        applyActive(items[items.length - 1].id);
         return;
       }
 
-      const rootTop =
-        scrollRoot?.getBoundingClientRect().top ?? 0;
+      const rootTop = scrollRoot?.getBoundingClientRect().top ?? 0;
 
-      const activationLine =
-        rootTop + ACTIVATION_OFFSET;
+      const activationLine = rootTop + ACTIVATION_OFFSET;
 
       let nextActiveId = items[0].id;
 
       for (const item of items) {
-        const section = document.getElementById(
-          item.id,
-        );
+        const section = document.getElementById(item.id);
 
         if (!section) {
           continue;
         }
 
-        if (
-          section.getBoundingClientRect().top <=
-          activationLine
-        ) {
+        if (section.getBoundingClientRect().top <= activationLine) {
           nextActiveId = item.id;
         } else {
           break;
         }
       }
 
-      setActiveId(nextActiveId);
+      applyActive(nextActiveId);
     };
 
     updateActive();
 
-    scrollTarget.addEventListener(
-      "scroll",
-      updateActive,
-      { passive: true },
-    );
+    scrollTarget.addEventListener("scroll", updateActive, { passive: true });
 
     window.addEventListener("resize", updateActive);
 
     return () => {
-      scrollTarget.removeEventListener(
-        "scroll",
-        updateActive,
-      );
-      window.removeEventListener(
-        "resize",
-        updateActive,
-      );
+      scrollTarget.removeEventListener("scroll", updateActive);
+      window.removeEventListener("resize", updateActive);
     };
-  }, [items, scrollRootRef]);
+  }, [items, onActiveIdChange, scrollRootRef]);
 
   const scrollToSection = (id: string) => {
     const section = document.getElementById(id);
@@ -117,6 +91,7 @@ export function EditorAnchorStepper({
     }
 
     setActiveId(id);
+    onActiveIdChange?.(id);
 
     section.scrollIntoView({
       behavior: "smooth",
@@ -125,10 +100,7 @@ export function EditorAnchorStepper({
   };
 
   return (
-    <nav
-      aria-label="任务配置导航"
-      className="w-[150px]"
-    >
+    <nav aria-label="任务配置导航" className="w-[150px]">
       <ol className="m-0 list-none p-0">
         {items.map((item, index) => {
           const active = item.id === activeId;
@@ -139,9 +111,7 @@ export function EditorAnchorStepper({
               key={item.id}
               className="relative"
               style={{
-                minHeight: last
-                  ? 24
-                  : STEP_HEIGHT,
+                minHeight: last ? 24 : STEP_HEIGHT,
               }}
             >
               {!last && (
@@ -160,12 +130,8 @@ export function EditorAnchorStepper({
 
               <button
                 type="button"
-                aria-current={
-                  active ? "step" : undefined
-                }
-                onClick={() =>
-                  scrollToSection(item.id)
-                }
+                aria-current={active ? "step" : undefined}
+                onClick={() => scrollToSection(item.id)}
                 className="
                   group
                   relative
@@ -189,9 +155,7 @@ export function EditorAnchorStepper({
                     "size-2",
                     "shrink-0",
                     "rounded-full",
-                    active
-                      ? "bg-[#155EEF]"
-                      : "bg-[#8B9098]",
+                    active ? "bg-[#155EEF]" : "bg-[#8B9098]",
                   ].join(" ")}
                 />
 
@@ -204,9 +168,7 @@ export function EditorAnchorStepper({
                     "leading-6",
                     "break-words",
                     "transition-colors",
-                    active
-                      ? "text-[#155EEF]"
-                      : "text-[#8B9098] group-hover:text-[#4E5969]",
+                    active ? "text-[#155EEF]" : "text-[#8B9098] group-hover:text-[#4E5969]",
                   ].join(" ")}
                 >
                   {item.label}

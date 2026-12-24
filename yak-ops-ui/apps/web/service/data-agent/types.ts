@@ -3,6 +3,50 @@ export interface AgentRequestIdentity {
   workspaceId: string;
 }
 
+export type AgentPage =
+  | "datasource.detail"
+  | "data-sync.task.list"
+  | "data-sync.task.detail"
+  | "data-sync.task.editor";
+
+export type AgentPageObjectType = "datasource" | "data-sync-task";
+
+export interface AgentPageContext {
+  page: AgentPage;
+  objectType: AgentPageObjectType;
+  objectId?: string;
+  objectName?: string;
+  tab?: string;
+}
+
+export interface AgentSessionCreateResult {
+  sessionId: string;
+  created?: boolean;
+  pageContext?: AgentPageContext | null;
+}
+
+export type AgentFormProposalStatus = "pending" | "applied" | "dismissed" | "expired";
+
+export interface AgentFormPatch {
+  path: string;
+  value: unknown;
+}
+
+export interface AgentFormProposal {
+  proposalId: string;
+  page: AgentPage;
+  formId: string;
+  mode: "create" | "update";
+  version: number;
+  summary: string;
+  patch: AgentFormPatch[];
+  warnings: string[];
+  status: AgentFormProposalStatus;
+  resolvedAt?: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface AgentSessionUsage {
   inputTokens: number;
   outputTokens: number;
@@ -34,6 +78,10 @@ export interface AgentSessionSummary {
   updatedAt: number;
   usage?: AgentSessionUsage;
   contextTokens?: number;
+  page?: AgentPage | null;
+  pageTitle?: string | null;
+  objectType?: AgentPageObjectType | null;
+  objectId?: string | null;
 }
 
 export type AgentSessionState =
@@ -63,6 +111,8 @@ export interface AgentSessionStatus {
   updatedAt?: number | null;
   usage?: AgentSessionUsage;
   context?: AgentSessionContext;
+  pageContext?: AgentPageContext | null;
+  proposals?: AgentFormProposal[];
 }
 
 export interface AgentSessionQueueItem {
@@ -167,6 +217,11 @@ type AgentStreamPayload =
       type: "tool_result";
       toolCallId: string;
       state?: string;
+    })
+  | (AgentEventIdentity & {
+      type: "form_proposal";
+      proposal: AgentFormProposal;
+      toolCallId?: string;
     })
   | (AgentEventIdentity & {
       type: "progress";

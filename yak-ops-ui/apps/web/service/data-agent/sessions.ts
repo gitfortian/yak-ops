@@ -1,20 +1,56 @@
 import { requestJson, sessionPath } from "./http.ts";
 import type {
+  AgentFormProposal,
+  AgentFormProposalStatus,
+  AgentPageContext,
   AgentRequestIdentity,
+  AgentSessionCreateResult,
   AgentSessionHistory,
   AgentSessionQueue,
   AgentSessionStatus,
   AgentSessionSummary,
 } from "./types.ts";
 
+function pageContextBody(context: AgentPageContext) {
+  const body: Record<string, string> = {
+    page: context.page,
+    objectType: context.objectType,
+  };
+  if (context.objectId) body.objectId = context.objectId;
+  if (context.objectName) body.objectName = context.objectName;
+  if (context.tab) body.tab = context.tab;
+  return body;
+}
+
 export async function createAgentSession(
   identity: AgentRequestIdentity,
+  pageContext?: AgentPageContext,
   signal?: AbortSignal,
-): Promise<{ sessionId: string }> {
-  return requestJson<{ sessionId: string }>(
+): Promise<AgentSessionCreateResult> {
+  return requestJson<AgentSessionCreateResult>(
     "/agent/sessions",
     identity,
-    { method: "POST" },
+    pageContext
+      ? { method: "POST", body: JSON.stringify(pageContextBody(pageContext)) }
+      : { method: "POST" },
+    signal,
+  );
+}
+
+export async function resolveAgentFormProposal(
+  sessionId: string,
+  proposalId: string,
+  status: Extract<AgentFormProposalStatus, "applied" | "dismissed">,
+  identity: AgentRequestIdentity,
+  signal?: AbortSignal,
+): Promise<{ proposal: AgentFormProposal }> {
+  return requestJson<{ proposal: AgentFormProposal }>(
+    sessionPath(sessionId) + "/proposals/" + encodeURIComponent(proposalId),
+    identity,
+    {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    },
     signal,
   );
 }
@@ -23,12 +59,7 @@ export async function listAgentSessions(
   identity: AgentRequestIdentity,
   signal?: AbortSignal,
 ): Promise<AgentSessionSummary[]> {
-  return requestJson<AgentSessionSummary[]>(
-    "/agent/sessions",
-    identity,
-    { method: "GET" },
-    signal,
-  );
+  return requestJson<AgentSessionSummary[]>("/agent/sessions", identity, { method: "GET" }, signal);
 }
 
 export async function getAgentSessionStatus(

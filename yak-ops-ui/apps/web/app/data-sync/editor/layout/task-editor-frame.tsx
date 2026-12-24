@@ -1,15 +1,37 @@
 import { scopePaths } from "../../routes";
 import { DataSourceSection } from "../connectors/data-source-section";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Modal } from "@yak-ops/yak-ui";
 import { useNavigate } from "react-router-dom";
 
+import { PageAssistant, type PageAssistantProposalTarget } from "@/app/data-agent/page-assistant";
+import type { AgentPageContext } from "@/service/data-agent";
+
 import { EditorAnchorStepper, type EditorAnchorItem } from "./anchor-stepper";
 import { AdvancedConfigDrawer } from "../advanced/drawer";
+import {
+  applyFormProposal,
+  DATA_SYNC_EDITOR_PROPOSAL_CONTRACT,
+  describeFormPath,
+  readFormValue,
+} from "../agent/form-proposal";
 import { EditorFooter, EditorHeader } from "./editor-footer";
 import { PropertiesDrawer } from "../components/properties-drawer";
 import { YamlPreview } from "../components/yaml-preview";
 import type { EditorSession } from "../core/use-editor-session";
+
+function agentTabForAnchor(anchorId: string) {
+  switch (anchorId) {
+    case "source":
+      return "source";
+    case "target":
+      return "sink";
+    case "field-mapping":
+      return "transform";
+    default:
+      return "basic";
+  }
+}
 
 export function TaskEditorFrame({
   editor,
@@ -25,6 +47,43 @@ export function TaskEditorFrame({
   onSourceChange: (id: string) => void;
 }) {
   const navigate = useNavigate();
+  const scrollRootRef = useRef<HTMLElement | null>(null);
+  const [activeAnchorId, setActiveAnchorId] = useState(anchorItems[0]?.id ?? "datasource");
+  const taskId = editor.task?.id ? String(editor.task.id) : "";
+  const agentContext: AgentPageContext | null = taskId
+    ? {
+        page: "data-sync.task.editor",
+        objectType: "data-sync-task",
+        objectId: taskId,
+        objectName: editor.authored.name.trim() || editor.task?.name || "",
+        tab: agentTabForAnchor(activeAnchorId),
+      }
+    : null;
+  const proposalDisabledReason =
+    editor.task?.status === "ONLINE"
+      ? "任务已上线，请先下线后再应用修改"
+      : editor.executionLocked
+        ? editor.executionLockMessage || "任务正在执行，暂不可编辑"
+        : editor.locked
+          ? "当前配置尚未就绪或正在保存，暂不可应用修改"
+          : undefined;
+  const proposalTarget: PageAssistantProposalTarget | undefined =
+    taskId && agentContext
+      ? {
+          page: DATA_SYNC_EDITOR_PROPOSAL_CONTRACT.page,
+          formId: DATA_SYNC_EDITOR_PROPOSAL_CONTRACT.formId,
+          version: DATA_SYNC_EDITOR_PROPOSAL_CONTRACT.version,
+          objectId: taskId,
+          editable: !proposalDisabledReason,
+          disabledReason: proposalDisabledReason,
+          getCurrentValue: (path) => readFormValue(editor.definition, path).value,
+          describePath: (path) => describeFormPath(path, editor.definition),
+          applyProposal: (proposal) => {
+            const next = applyFormProposal(editor.definition, proposal);
+            editor.edit(next);
+          },
+        }
+      : undefined;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--yak-components-panel-bg)] text-[var(--yak-components-panel-text)]">
@@ -36,7 +95,10 @@ export function TaskEditorFrame({
         onProperties={editor.openProperties}
       />
       <div className="flex min-h-0 flex-1 gap-4 px-4">
-        <main className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto pb-6 pt-4">
+        <main
+          ref={scrollRootRef}
+          className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto pb-6 pt-4"
+        >
           {editor.executionLocked ? (
             <Alert>{editor.executionLockMessage || "任务正在执行，暂不可编辑"}</Alert>
           ) : null}
@@ -76,7 +138,11 @@ export function TaskEditorFrame({
           </fieldset>
         </main>
         <aside className="hidden w-[176px] shrink-0 pt-4 lg:block">
-          <EditorAnchorStepper items={anchorItems} />
+          <EditorAnchorStepper
+            items={anchorItems}
+            scrollRootRef={scrollRootRef}
+            onActiveIdChange={setActiveAnchorId}
+          />
         </aside>
       </div>
 
@@ -152,6 +218,8 @@ export function TaskEditorFrame({
           onDirtyChange={editor.setDrawerDirty}
         />
       ) : null}
+
+      <PageAssistant context={agentContext} proposalTarget={proposalTarget} />
     </div>
   );
 }
