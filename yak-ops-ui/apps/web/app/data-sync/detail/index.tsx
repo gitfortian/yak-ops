@@ -347,7 +347,20 @@ export function DataSyncTaskDetailPage() {
           });
         }}
       />
-      <PageAssistant context={detailAgentContext} />
+      <PageAssistant
+        context={detailAgentContext}
+        handoff={{
+          label: "带着诊断去编辑页",
+          onHandoff: (summary) => {
+            const prompt =
+              "我刚刚在当前任务详情页做了失败排查，请结合下面的诊断继续检查当前编辑页配置，必要时生成可应用的表单修改建议：\n\n" +
+              summary.slice(0, 6000);
+            navigate(`/data-sync/${encodeURIComponent(task.id)}/edit`, {
+              state: { pageAssistantPrompt: prompt },
+            });
+          },
+        }}
+      />
     </div>
   );
 }

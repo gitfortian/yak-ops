@@ -16,9 +16,11 @@ const ACTIVATION_OFFSET = 24;
 
 function isScrollRootAtBottom(root?: HTMLElement | null) {
   if (root) {
+    if (root.scrollHeight <= root.clientHeight + 2) return false;
     return root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
   }
 
+  if (document.documentElement.scrollHeight <= window.innerHeight + 2) return false;
   return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
 }
 
@@ -77,9 +79,22 @@ export function EditorAnchorStepper({
 
     window.addEventListener("resize", updateActive);
 
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateActive) : null;
+    if (resizeObserver) {
+      const observed = scrollRoot ?? document.documentElement;
+      resizeObserver.observe(observed);
+      if (scrollRoot) {
+        for (const child of Array.from(scrollRoot.children)) {
+          resizeObserver.observe(child);
+        }
+      }
+    }
+
     return () => {
       scrollTarget.removeEventListener("scroll", updateActive);
       window.removeEventListener("resize", updateActive);
+      resizeObserver?.disconnect();
     };
   }, [items, onActiveIdChange, scrollRootRef]);
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, LoaderCircle, RefreshCw, Sparkles, X } from "lucide-react";
+import { Bot, LoaderCircle, Maximize2, Minimize2, RefreshCw, Sparkles, X } from "lucide-react";
 
 import { Alert, Button, toast } from "@yak-ops/yak-ui";
 import { useDataAgentConversation } from "@/hooks/useDataAgentConversation";
@@ -21,25 +21,40 @@ import {
   defaultPagePrompts,
 } from "./page-context-labels";
 import { FormProposalCard, type PageAssistantProposalTarget } from "./proposal-card";
+import "./page-assistant.css";
 
 export type PageAssistantProps = {
   context: AgentPageContext | null;
   suggestedPrompts?: string[];
   proposalTarget?: PageAssistantProposalTarget;
+  initialPrompt?: string;
+  handoff?: {
+    label: string;
+    onHandoff: (summary: string) => void;
+  };
 };
 
 function PageAssistantPanel({
   context,
   suggestedPrompts,
   proposalTarget,
+  initialPrompt,
+  handoff,
+  expanded,
+  onToggleExpanded,
   onClose,
-}: PageAssistantProps & { context: AgentPageContext; onClose: () => void }) {
+}: PageAssistantProps & {
+  context: AgentPageContext;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  onClose: () => void;
+}) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [initLoading, setInitLoading] = useState(true);
   const [initError, setInitError] = useState("");
   const [contextNotice, setContextNotice] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialPrompt ?? "");
   const [composerKey, setComposerKey] = useState(0);
   const contextRef = useRef(context);
   contextRef.current = context;
@@ -152,6 +167,11 @@ function PageAssistantPanel({
             disabledReason: "当前任务与修改建议对象不匹配",
           }
         : undefined;
+  const lastAssistantSummary =
+    [...agent.messages]
+      .reverse()
+      .find((message) => message.role === "assistant" && message.content.trim())
+      ?.content.trim() ?? "";
 
   const handleSuggestion = (prompt: string) => {
     setDraft(prompt);
@@ -187,7 +207,11 @@ function PageAssistantPanel({
   return (
     <section
       aria-label="Data Agent 页面助手"
-      className="fixed bottom-4 right-4 z-[90] flex h-[min(720px,calc(100dvh-32px))] w-[min(440px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)] text-[var(--yak-components-panel-text)] shadow-[0_18px_60px_rgba(18,31,28,0.2)] max-sm:inset-x-2 max-sm:bottom-2 max-sm:top-2 max-sm:h-auto max-sm:w-auto"
+      className={[
+        "fixed bottom-4 right-4 top-16 z-[90] flex flex-col overflow-hidden rounded-2xl border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)] text-[var(--yak-components-panel-text)] shadow-[0_18px_60px_rgba(18,31,28,0.2)]",
+        expanded ? "w-[min(640px,calc(100vw-32px))]" : "w-[min(440px,calc(100vw-32px))]",
+        "max-lg:inset-x-2 max-lg:top-16 max-lg:bottom-2 max-lg:w-auto max-sm:top-14",
+      ].join(" ")}
     >
       <header className="flex min-h-12 shrink-0 items-center gap-2.5 border-b border-[var(--yak-components-panel-border)] px-3.5 py-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--yak-color-hover)] text-[var(--yak-color-primary)]">
@@ -199,6 +223,15 @@ function PageAssistantPanel({
             {agentPageTitle(context.page)}
           </div>
         </div>
+        <button
+          type="button"
+          aria-label={expanded ? "缩小页面助手" : "放大页面助手"}
+          title={expanded ? "缩小" : "放大"}
+          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--yak-components-muted-text)] hover:bg-[var(--yak-color-hover)] hover:text-[var(--yak-components-panel-text)] max-lg:hidden"
+          onClick={onToggleExpanded}
+        >
+          {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        </button>
         <button
           type="button"
           aria-label="关闭 Data Agent 页面助手"
@@ -288,7 +321,7 @@ function PageAssistantPanel({
             </div>
 
             {agent.formProposals.length > 0 ? (
-              <div className="max-h-72 shrink-0 space-y-2 overflow-y-auto border-t border-[var(--yak-components-panel-border)] bg-[var(--yak-color-hover)] p-2.5">
+              <div className="max-h-[min(45vh,380px)] shrink-0 space-y-2 overflow-y-auto border-t border-[var(--yak-components-panel-border)] bg-[var(--yak-color-hover)] p-2.5">
                 {agent.formProposals.map((proposal) => (
                   <FormProposalCard
                     key={proposal.proposalId}
@@ -315,6 +348,17 @@ function PageAssistantPanel({
                   {contextNotice || agent.sessionNotice}
                 </div>
               ) : null}
+              {handoff && lastAssistantSummary ? (
+                <div className="mb-2 flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => handoff.onHandoff(lastAssistantSummary)}
+                  >
+                    {handoff.label}
+                  </Button>
+                </div>
+              ) : null}
               <DataAgentPromptComposer
                 key={composerKey}
                 initialValue={draft}
@@ -334,8 +378,29 @@ function PageAssistantPanel({
   );
 }
 
-export function PageAssistant({ context, suggestedPrompts, proposalTarget }: PageAssistantProps) {
-  const [open, setOpen] = useState(false);
+export function PageAssistant({
+  context,
+  suggestedPrompts,
+  proposalTarget,
+  initialPrompt,
+  handoff,
+}: PageAssistantProps) {
+  const [open, setOpen] = useState(Boolean(initialPrompt));
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    document.body.dataset.yakPageAssistant = "open";
+    document.documentElement.style.setProperty(
+      "--yak-page-assistant-offset",
+      expanded ? "664px" : "464px",
+    );
+    return () => {
+      delete document.body.dataset.yakPageAssistant;
+      document.documentElement.style.removeProperty("--yak-page-assistant-offset");
+    };
+  }, [expanded, open]);
+
   if (!context) return null;
 
   return (
@@ -356,6 +421,10 @@ export function PageAssistant({ context, suggestedPrompts, proposalTarget }: Pag
           context={context}
           suggestedPrompts={suggestedPrompts}
           proposalTarget={proposalTarget}
+          initialPrompt={initialPrompt}
+          handoff={handoff}
+          expanded={expanded}
+          onToggleExpanded={() => setExpanded((value) => !value)}
           onClose={() => setOpen(false)}
         />
       ) : null}

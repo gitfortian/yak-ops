@@ -1,8 +1,8 @@
 import { scopePaths } from "../../routes";
 import { DataSourceSection } from "../connectors/data-source-section";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Modal } from "@yak-ops/yak-ui";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { PageAssistant, type PageAssistantProposalTarget } from "@/app/data-agent/page-assistant";
 import type { AgentPageContext } from "@/service/data-agent";
@@ -47,8 +47,19 @@ export function TaskEditorFrame({
   onSourceChange: (id: string) => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const scrollRootRef = useRef<HTMLElement | null>(null);
   const [activeAnchorId, setActiveAnchorId] = useState(anchorItems[0]?.id ?? "datasource");
+  const [handoffPrompt] = useState(() => {
+    const state = location.state as { pageAssistantPrompt?: string } | null;
+    return typeof state?.pageAssistantPrompt === "string" ? state.pageAssistantPrompt : "";
+  });
+
+  useEffect(() => {
+    const state = location.state as { pageAssistantPrompt?: string } | null;
+    if (!state?.pageAssistantPrompt) return;
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location.pathname, location.search, location.state, navigate]);
   const taskId = editor.task?.id ? String(editor.task.id) : "";
   const agentContext: AgentPageContext | null = taskId
     ? {
@@ -219,7 +230,11 @@ export function TaskEditorFrame({
         />
       ) : null}
 
-      <PageAssistant context={agentContext} proposalTarget={proposalTarget} />
+      <PageAssistant
+        context={agentContext}
+        proposalTarget={proposalTarget}
+        initialPrompt={handoffPrompt || undefined}
+      />
     </div>
   );
 }

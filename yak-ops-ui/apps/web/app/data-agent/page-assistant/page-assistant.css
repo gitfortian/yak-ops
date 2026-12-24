@@ -1,0 +1,12 @@
+@media (min-width: 1280px) {
+  body[data-yak-page-assistant="open"] main.flex-1.overflow-y-auto.bg-white {
+    margin-right: var(--yak-page-assistant-offset, 0px);
+    transition: margin-right 200ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-yak-page-assistant="open"] main.flex-1.overflow-y-auto.bg-white {
+    transition: none;
+  }
+}

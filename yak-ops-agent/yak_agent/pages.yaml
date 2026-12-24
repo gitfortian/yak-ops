@@ -52,6 +52,9 @@ pages:
     tools:
       - get_sync_task
       - preview_sync_task
+      - list_sync_instances
+      - get_sync_instance_detail
+      - query_task_log
       - get_data_source
       - list_data_source_tables
       - list_data_source_columns

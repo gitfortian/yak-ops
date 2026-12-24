@@ -93,9 +93,14 @@ export function FormProposalCard({
   onDismiss: (proposalId: string) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const [warningsExpanded, setWarningsExpanded] = useState(false);
   const [busy, setBusy] = useState<"apply" | "dismiss" | null>(null);
   const [error, setError] = useState("");
   const disabledReason = proposalDisabledReason(proposal, target);
+  const visibleWarnings =
+    !warningsExpanded && proposal.warnings.length > 2
+      ? proposal.warnings.slice(0, 2)
+      : proposal.warnings;
 
   const run = async (action: "apply" | "dismiss", task: () => Promise<void>) => {
     if (busy) return;
@@ -147,7 +152,7 @@ export function FormProposalCard({
   });
 
   return (
-    <section className="overflow-hidden rounded-lg border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)]">
+    <section className="rounded-lg border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)]">
       <div className="flex items-start gap-2 px-3 py-2.5">
         <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--yak-components-badge-success-bg)] text-[var(--yak-components-badge-success-text)]">
           <Sparkles size={13} />
@@ -162,6 +167,11 @@ export function FormProposalCard({
           <p className="mb-0 mt-1 text-xs leading-5 text-[var(--yak-components-panel-text)]">
             {proposal.summary}
           </p>
+          {disabledReason ? (
+            <div className="mt-1 text-[11px] leading-5 text-[var(--yak-components-muted-text)]">
+              {disabledReason}
+            </div>
+          ) : null}
         </div>
         <button
           type="button"
@@ -175,32 +185,40 @@ export function FormProposalCard({
       </div>
 
       {expanded ? (
-        <div className="space-y-2.5 border-t border-[var(--yak-components-panel-border)] px-3 py-2.5">
-          <div className="space-y-1.5">{patchItems}</div>
-          {proposal.warnings.length > 0 ? (
-            <div className="rounded-md border border-[var(--yak-components-alert-warning-border)] bg-[var(--yak-components-alert-warning-bg)] px-2.5 py-2 text-[11px] leading-5 text-[var(--yak-components-alert-warning-text)]">
-              <div className="mb-0.5 font-medium">注意事项</div>
-              {proposal.warnings.map((warning, index) => (
-                <p key={String(index)} className="m-0">
-                  {warning}
-                </p>
-              ))}
-            </div>
-          ) : null}
-          {disabledReason ? (
-            <div className="text-[11px] text-[var(--yak-components-muted-text)]">
-              {disabledReason}
-            </div>
-          ) : null}
-          {error ? (
-            <div
-              role="alert"
-              className="text-[11px] leading-5 text-[var(--yak-components-danger-text)]"
-            >
-              {error}
-            </div>
-          ) : null}
-          <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="border-t border-[var(--yak-components-panel-border)]">
+          <div className="space-y-2.5 px-3 py-2.5">
+            <div className="space-y-1.5">{patchItems}</div>
+            {proposal.warnings.length > 0 ? (
+              <div className="rounded-md border border-[var(--yak-components-alert-warning-border)] bg-[var(--yak-components-alert-warning-bg)] px-2.5 py-2 text-[11px] leading-5 text-[var(--yak-components-alert-warning-text)]">
+                <div className="mb-0.5 font-medium">注意事项</div>
+                {visibleWarnings.map((warning, index) => (
+                  <p key={String(index)} className="m-0">
+                    {warning}
+                  </p>
+                ))}
+                {proposal.warnings.length > 2 ? (
+                  <button
+                    type="button"
+                    className="mt-1 cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--yak-components-alert-warning-text)] underline-offset-2 hover:underline"
+                    onClick={() => setWarningsExpanded((value) => !value)}
+                  >
+                    {warningsExpanded
+                      ? "收起注意事项"
+                      : `展开全部注意事项（${proposal.warnings.length} 条）`}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {error ? (
+              <div
+                role="alert"
+                className="text-[11px] leading-5 text-[var(--yak-components-danger-text)]"
+              >
+                {error}
+              </div>
+            ) : null}
+          </div>
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)] px-3 py-2">
             <Button
               size="sm"
               variant="ghost"
