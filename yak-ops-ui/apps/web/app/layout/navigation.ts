@@ -14,6 +14,7 @@ import {
   MonitorCheck,
   GitBranch,
   FolderOpen,
+  FileText,
   LayoutDashboard,
   LayoutGrid,
   Layers,
@@ -43,6 +44,7 @@ export type ProductNavigationItem = {
   standardIcon?: StandardIconName;
   groupLabel?: string;
   end?: boolean;
+  alternatePaths?: string[];
   children?: ProductNavigationItem[];
 };
 
@@ -52,6 +54,7 @@ export type ProductModuleNavigationItem = {
   path: string;
   matchPath: string;
   exact?: boolean;
+  sameWindow?: boolean;
   navigation: ProductNavigationItem[];
 };
 
@@ -72,6 +75,7 @@ type AllProductGroup = {
 export const DATA_INTEGRATION_PRODUCT_LABEL = "数据集成";
 export const DATA_DEVELOPMENT_PRODUCT_LABEL = "数据开发";
 export const DATA_MODELING_PRODUCT_LABEL = "数据建模";
+export const DATA_SERVICE_PRODUCT_LABEL = "数据服务";
 export const DATA_QUALITY_PRODUCT_LABEL = "数据质量";
 export const OPERATIONS_PRODUCT_LABEL = "运维中心";
 export const MANAGEMENT_PRODUCT_LABEL = "管理中心";
@@ -92,6 +96,56 @@ export const DATA_INTEGRATION_NAVIGATION: ProductNavigationItem[] = [
     label: "数据同步",
     path: "/data-sync",
     icon: ArrowRightLeft,
+  },
+];
+
+export const DATA_SERVICE_NAVIGATION = [
+  {
+    id: "data-service-api",
+    label: "API 管理",
+    path: "/data-service",
+    icon: LayoutDashboard,
+    end: true,
+  },
+  {
+    id: "data-service-overview",
+    label: "API 计量",
+    path: "/data-service/overview",
+    icon: Activity,
+  },
+  {
+    id: "data-service-debug",
+    label: "API 测试",
+    path: "/data-service/debug",
+    alternatePaths: ["/data-service/logs"],
+    icon: Wrench,
+  },
+  { id: "data-service-access", label: "API 调用方", path: "/data-service/access", icon: KeyRound },
+  {
+    id: "data-service-mask-policies",
+    label: "API 脱敏策略",
+    path: "/data-service/mask-policies",
+    icon: ShieldCheck,
+  },
+  { id: "data-service-alerts", label: "API 告警", path: "/data-service/alerts", icon: Bell },
+] satisfies ProductNavigationItem[];
+
+export const DATA_SERVICE_MODULE_NAVIGATION: ProductModuleNavigationItem[] = [
+  {
+    id: "development",
+    label: "服务开发",
+    path: "/data-service/development",
+    matchPath: "/data-service/development",
+    sameWindow: true,
+    navigation: [{ label: "服务开发", path: "/data-service/development", icon: FileText }],
+  },
+  {
+    id: "management",
+    label: "服务管理",
+    path: "/data-service",
+    matchPath: "/data-service",
+    sameWindow: true,
+    navigation: DATA_SERVICE_NAVIGATION,
   },
 ];
 
@@ -467,6 +521,24 @@ const DATA_AGENT_PRODUCT: GlobalProductMenuItem = {
   path: "/data-agent",
 };
 
+const DATA_SERVICE_PRODUCT: GlobalProductMenuItem = {
+  id: "data-service",
+  label: DATA_SERVICE_PRODUCT_LABEL,
+  icon: Wrench,
+  path: "/data-service/development",
+};
+
+const DATA_SERVICE_SHORTCUTS: GlobalProductMenuItem[] = [
+  {
+    id: "data-service-development",
+    label: "服务开发",
+    icon: FileText,
+    path: DATA_SERVICE_PRODUCT.path,
+  },
+  ...DATA_SERVICE_NAVIGATION.map(({ id, label, icon, path }) => ({ id, label, icon, path })),
+  { id: "data-service-logs", label: "API 运行历史", icon: FileText, path: "/data-service/logs" },
+];
+
 const DATA_MODELING_PRODUCT: GlobalProductMenuItem = {
   id: "data-modeling",
   label: DATA_MODELING_PRODUCT_LABEL,
@@ -624,6 +696,7 @@ export const GLOBAL_PRODUCT_MENU: GlobalProductMenuItem[] = [
   DATA_INTEGRATION_PRODUCT,
   DATA_DEVELOPMENT_PRODUCT,
   DATA_MODELING_PRODUCT,
+  DATA_SERVICE_PRODUCT,
   DATA_QUALITY_PRODUCT,
   RESOURCE_MANAGEMENT_PRODUCT,
   OPERATIONS_PRODUCT,
@@ -636,6 +709,7 @@ export const GLOBAL_PRODUCT_MENU: GlobalProductMenuItem[] = [
   DATA_STANDARD_SHORTCUT,
   DATA_INDICATORS_SHORTCUT,
   DIMENSION_MODELING_SHORTCUT,
+  ...DATA_SERVICE_SHORTCUTS,
   ...DATA_QUALITY_SHORTCUTS,
   RESOURCE_FILES_SHORTCUT,
   OPERATIONS_OVERVIEW_SHORTCUT,
@@ -682,6 +756,12 @@ export const ALL_PRODUCT_GROUPS: AllProductGroup[] = [
     label: DATA_QUALITY_PRODUCT_LABEL,
     path: DATA_QUALITY_PRODUCT.path,
     products: DATA_QUALITY_SHORTCUTS,
+  },
+  {
+    id: "data-service",
+    label: DATA_SERVICE_PRODUCT_LABEL,
+    path: DATA_SERVICE_PRODUCT.path,
+    products: DATA_SERVICE_SHORTCUTS,
   },
   {
     id: "resource-management",

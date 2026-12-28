@@ -9,8 +9,6 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_business_type`
     `project_code` bigint NOT NULL COMMENT 'Yak Ops workspace project code',
     `en_short_name` varchar(100) default null comment '英文缩写',
     `business_name` varchar(255) default null comment '业务名称',
-    `reviewer`      varchar(500) default null comment '模型评审人，逗号隔开的字符串',
-    `director`      varchar(100) default null comment '负责人',
     `remark`        text comment '备注',
     `parent_id`     varchar(50)  default null comment '父id',
     `create_time`   datetime     default null comment '创建时间',
@@ -31,7 +29,6 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_dw_layer`
     `cn_name`       varchar(255) default null comment '中文名',
     `dw_type`       varchar(20)  default null comment '数仓分层归属：SOURCE_LAYER、PUBLIC_LAYER、APPLICATION_LAYER、NONE_LAYER',
     `dw_model_type` varchar(20)  default null comment '数仓模型类型：SOURCE、DIMENSION、DIM、DIMENSION_DIM、DETAIL、SUMMARY、APPLICATION',
-    `director`      varchar(100) default null comment '负责人',
     `remark`        text         default null comment '备注',
     `create_time`   datetime     default null comment '创建时间',
     `create_by`     varchar(100) default null comment '创建人',
@@ -49,8 +46,6 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_data_domain`
     `en_short_name` varchar(100) default null comment '英文缩写',
     `en_name`       varchar(255) default null comment '英文名',
     `cn_name`       varchar(255) default null comment '中文名',
-    `reviewer`      varchar(500) default null comment '模型评审人，逗号隔开的字符串',
-    `director`      varchar(100) default null comment '负责人',
     `remark`        text         default null comment '备注',
     `flag`          int          default 0 comment '是否默认',
     `create_time`   datetime     default null comment '创建时间',
@@ -70,7 +65,6 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_business_process`
     `en_name`        varchar(255) default null comment '英文名',
     `cn_name`        varchar(255) default null comment '中文名',
     `data_domain_id` varchar(32)  default null comment '数据域ID',
-    `director`       varchar(100) default null comment '负责人',
     `remark`         text         default null comment '备注',
     `flag`           int          default 0 comment '是否默认',
     `create_time`    datetime     default null comment '创建时间',
@@ -90,7 +84,6 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_data_mart`
     `mart_name`        varchar(255) default null comment '集市名称',
     `mart_type`        varchar(50)  default null comment '集市类型',
     `business_type_id` varchar(32)  default null comment '业务分类ID',
-    `director`         varchar(100) default null comment '负责人',
     `remark`           text comment '备注',
     `parent_id`        varchar(50)  default null comment '父id',
     `create_time`      datetime     default null comment '创建时间',
@@ -109,7 +102,6 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_subject_domain`
     `en_short_name` varchar(100) default null comment '英文缩写',
     `domain_name`   varchar(255) default null comment '主题域名称',
     `data_mart_id`  varchar(32)  default null comment '所属数据集市ID',
-    `director`      varchar(100) default null comment '负责人',
     `remark`        text comment '备注',
     `parent_id`     varchar(50)  default null comment '父id',
     `create_time`   datetime     default null comment '创建时间',
@@ -256,7 +248,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_indicator_atom (
   en_short_name varchar(500) NULL,
   en_name varchar(128) NULL,
   cn_name varchar(2048) NULL,
-  director varchar(32) NULL,
   remark varchar(2048) NULL,
   business_caliber varchar(500) NULL,
   bus_type_id varchar(32) NULL,
@@ -296,7 +287,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_indicator_derivative (
   en_short_name varchar(128) NULL,
   en_name varchar(2048) NULL,
   cn_name varchar(2048) NULL,
-  director varchar(32) NULL,
   remark varchar(2048) NULL,
   submit boolean NULL,
   create_time timestamp NULL,
@@ -326,7 +316,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_indicator_compose (
   en_short_name varchar(128) NULL,
   en_name varchar(1024) NULL,
   cn_name varchar(1024) NULL,
-  director varchar(32) NULL,
   remark varchar(2048) NULL,
   compute_mode varchar(32) NULL,
   compute_expr varchar(2048) NULL,
@@ -351,7 +340,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_indicator_modifier (
   en_short_name varchar(128) NULL,
   en_name varchar(2048) NULL,
   cn_name varchar(2048) NULL,
-  director varchar(32) NULL,
   business_caliber varchar(500) NULL,
   remark varchar(2048) NULL,
   submit boolean NULL,
@@ -402,7 +390,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_time_period (
   en_short_name varchar(255) NULL,
   cn_name varchar(255) NULL,
   en_name varchar(255) NULL,
-  director varchar(100) NULL,
   remark text NULL,
   submit boolean NULL,
   create_time timestamp NULL,
@@ -413,44 +400,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_time_period (
   KEY idx_yak_time_period_1 (project_code),
   KEY idx_yak_time_period_2 (category_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='指标管理-时间周期';
-
--- Ownership and the current review. Immutable approved snapshots remain in version_management.
-CREATE TABLE IF NOT EXISTS t_yak_ops_model_review (
-    id varchar(32) NOT NULL PRIMARY KEY,
-    project_code bigint NOT NULL,
-    asset_type varchar(32) NOT NULL,
-    asset_id varchar(32) NOT NULL,
-    owner_id integer NOT NULL,
-    review_state varchar(16) NOT NULL,
-    revision varchar(32) NOT NULL,
-    requester_id integer,
-    reviewer_id integer,
-    review_note varchar(1000),
-    target_source integer,
-    target_database varchar(255),
-    target_model varchar(32),
-    target_replicas integer,
-    approved_version integer,
-    asset_name varchar(512),
-    create_time timestamp NULL,
-    create_by varchar(100),
-    update_time timestamp NULL,
-    update_by varchar(100),
-    CONSTRAINT uk_yak_review_asset UNIQUE (project_code, asset_type, asset_id)
-);
-
-CREATE TABLE IF NOT EXISTS t_yak_ops_model_editor (
-    id varchar(32) NOT NULL PRIMARY KEY,
-    project_code bigint NOT NULL,
-    review_id varchar(32) NOT NULL,
-    user_id integer NOT NULL,
-    membership_id integer NOT NULL,
-    create_time timestamp NULL,
-    create_by varchar(100),
-    update_time timestamp NULL,
-    update_by varchar(100),
-    CONSTRAINT uk_yak_review_editor UNIQUE (project_code, review_id, user_id)
-);
 
 CREATE TABLE IF NOT EXISTS t_yak_ops_version_management (
   id varchar(32) NOT NULL,
@@ -491,7 +440,6 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_dimension_table (
   table_type varchar(50) NULL,
   storage_policy varchar(50) NULL,
   life_cycle integer NULL,
-  director varchar(32) NULL,
   remark varchar(2048) NULL,
   submit boolean NULL,
   create_by varchar(100) NULL,
@@ -597,10 +545,10 @@ WHERE `dw_type` IS NULL;
 -- ODS is inserted last and acts as the initialization marker for subsequent startup runs.
 INSERT INTO t_yak_ops_dw_layer (
     id, project_code, en_short_name, en_name, cn_name, dw_type, dw_model_type,
-    director, remark, create_time, create_by, update_time, update_by
+    remark, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('DW', p.code, 'DIM'), p.code, 'DIM', 'Dimension', '维度层',
-       'PUBLIC_LAYER', 'DIMENSION_DIM', 'admin',
+       'PUBLIC_LAYER', 'DIMENSION_DIM',
        '统一维护企业级公共维度，建立一致性维度，供各业务过程复用。',
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
@@ -615,10 +563,10 @@ AND NOT EXISTS (
 
 INSERT INTO t_yak_ops_dw_layer (
     id, project_code, en_short_name, en_name, cn_name, dw_type, dw_model_type,
-    director, remark, create_time, create_by, update_time, update_by
+    remark, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('DW', p.code, 'DWS'), p.code, 'DWS', 'Data Warehouse Summary', '汇总数据层',
-       'PUBLIC_LAYER', 'SUMMARY', 'admin',
+       'PUBLIC_LAYER', 'SUMMARY',
        '面向分析主题对明细数据进行汇总加工，形成可复用的公共汇总数据。',
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
@@ -633,10 +581,10 @@ AND NOT EXISTS (
 
 INSERT INTO t_yak_ops_dw_layer (
     id, project_code, en_short_name, en_name, cn_name, dw_type, dw_model_type,
-    director, remark, create_time, create_by, update_time, update_by
+    remark, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('DW', p.code, 'DWD'), p.code, 'DWD', 'Data Warehouse Detail', '明细数据层',
-       'PUBLIC_LAYER', 'DETAIL', 'admin',
+       'PUBLIC_LAYER', 'DETAIL',
        '基于业务过程构建明细数据，遵循一致性维度规范，保留可追溯的明细粒度。',
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
@@ -651,10 +599,10 @@ AND NOT EXISTS (
 
 INSERT INTO t_yak_ops_dw_layer (
     id, project_code, en_short_name, en_name, cn_name, dw_type, dw_model_type,
-    director, remark, create_time, create_by, update_time, update_by
+    remark, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('DW', p.code, 'ADS'), p.code, 'ADS', 'Application Data Service', '应用数据层',
-       'APPLICATION_LAYER', 'APPLICATION', 'admin',
+       'APPLICATION_LAYER', 'APPLICATION',
        '面向具体业务场景和应用产品组织数据，提供应用统计指标和数据服务。',
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
@@ -669,10 +617,10 @@ AND NOT EXISTS (
 
 INSERT INTO t_yak_ops_dw_layer (
     id, project_code, en_short_name, en_name, cn_name, dw_type, dw_model_type,
-    director, remark, create_time, create_by, update_time, update_by
+    remark, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('DW', p.code, 'ODS'), p.code, 'ODS', 'Operational Data Store', '数据引入层',
-       'SOURCE_LAYER', 'SOURCE', 'admin',
+       'SOURCE_LAYER', 'SOURCE',
        '存放来自业务系统的原始数据，尽量保持与源系统的数据结构一致，供后续清洗和加工使用。',
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
@@ -685,11 +633,11 @@ WHERE NOT EXISTS (
 -- Matching the service's system-default flag and naming convention keeps CRUD behavior consistent.
 -- Existing domains (including user-defined 'default' records) are never overwritten.
 INSERT INTO t_yak_ops_data_domain (
-    id, project_code, en_short_name, en_name, cn_name, reviewer, director,
+    id, project_code, en_short_name, en_name, cn_name,
     remark, flag, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('DD', p.code, 'DEFAULT'), p.code, 'default', 'default data domain', '默认',
-       NULL, 'admin', '系统默认数据域，可用于管理尚未明确归属的数据资产。', 1,
+       '系统默认数据域，可用于管理尚未明确归属的数据资产。', 1,
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
 WHERE NOT EXISTS (
@@ -700,11 +648,11 @@ WHERE NOT EXISTS (
 
 INSERT INTO t_yak_ops_business_process (
     id, project_code, en_short_name, en_name, cn_name, data_domain_id,
-    director, remark, flag, create_time, create_by, update_time, update_by
+    remark, flag, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('BP', p.code, 'DEFAULT'), p.code, 'default_default',
        'default data domain_default', '默认_默认', domain.id,
-       'admin', '默认数据域下的默认业务过程', 1,
+       '默认数据域下的默认业务过程', 1,
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
 JOIN t_yak_ops_data_domain domain
@@ -791,11 +739,11 @@ WHERE NOT EXISTS (
 -- Seed the seven standard time-period assets.
 INSERT INTO t_yak_ops_time_period (
     id, project_code, category_id, en_short_name, cn_name, en_name,
-    director, remark, submit, create_time, create_by, update_time, update_by
+    remark, submit, create_time, create_by, update_time, update_by
 )
 SELECT CONCAT('TPR', p.code, period_seed.id_suffix), p.code, category.id,
        period_seed.en_short_name, period_seed.cn_name, period_seed.en_name,
-       NULL, period_seed.remark, FALSE,
+       period_seed.remark, FALSE,
        CURRENT_TIMESTAMP, 'sys', CURRENT_TIMESTAMP, 'sys'
 FROM t_yak_ops_project p
 CROSS JOIN (
