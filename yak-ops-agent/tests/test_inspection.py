@@ -81,7 +81,16 @@ def _paginate(rows, kwargs):
     return rows[start : start + page_size]
 
 
-def _stub(sync=(), workflows=(), definitions=(), sync_tasks=()):
+def _stub(
+    sync=(),
+    workflows=(),
+    definitions=(),
+    sync_tasks=(),
+    quality=None,
+    service=None,
+    unread_alerts=0,
+    alert_events=(),
+):
     sync_rows = list(sync)
     workflow_rows = list(workflows)
     definition_rows = list(definitions)
@@ -113,11 +122,51 @@ def _stub(sync=(), workflows=(), definitions=(), sync_tasks=()):
     module.list_sync_tasks = list_sync_tasks
     module.list_workflow_instances = list_workflow_instances
     module.list_workflows = list_workflows
+    if quality is not None:
+
+        def get_data_quality_overview(**kwargs):
+            return quality
+
+        module.get_data_quality_overview = get_data_quality_overview
+    if service is not None:
+
+        def get_data_service_overview(**kwargs):
+            return service
+
+        def get_data_service_alert_unread_count(**kwargs):
+            return unread_alerts
+
+        def list_data_service_alert_events(**kwargs):
+            rows = list(alert_events)
+            return {"totalList": _paginate(rows, kwargs), "total": len(rows)}
+
+        module.get_data_service_overview = get_data_service_overview
+        module.get_data_service_alert_unread_count = get_data_service_alert_unread_count
+        module.list_data_service_alert_events = list_data_service_alert_events
     return module
 
 
-def _run(args, sync=(), workflows=(), definitions=(), sync_tasks=()):
-    module = _stub(sync, workflows, definitions, sync_tasks)
+def _run(
+    args,
+    sync=(),
+    workflows=(),
+    definitions=(),
+    sync_tasks=(),
+    quality=None,
+    service=None,
+    unread_alerts=0,
+    alert_events=(),
+):
+    module = _stub(
+        sync,
+        workflows,
+        definitions,
+        sync_tasks,
+        quality=quality,
+        service=service,
+        unread_alerts=unread_alerts,
+        alert_events=alert_events,
+    )
     previous = sys.modules.get("yak_agent_sdk")
     sys.modules["yak_agent_sdk"] = module
     buffer = io.StringIO()
@@ -314,6 +363,138 @@ class PaginationAndBudgetTests(unittest.TestCase):
         self.assertEqual(len(payload["items"]), 5)
         self.assertLessEqual(len(json.dumps(payload, ensure_ascii=False)), _MAX_OUTPUT_CHARS)
         self.assertEqual(payload["summary"]["total"]["risk"], 40)
+
+
+class DataQualitySignalTests(unittest.TestCase):
+    def test_quality_problems_and_config_gaps_are_ranked(self) -> None:
+        quality = {
+            "executionCount": 2,
+            "passedExecutionCount": 0,
+            "redExecutionCount": 1,
+            "checkFailedExecutionCount": 1,
+            "orangeExecutionCount": 0,
+            "activeExecutionCount": 0,
+            "detectedRuleCount": 2,
+            "ruleCount": 2,
+            "enabledRuleCount": 2,
+            "monitorCount": 1,
+            "publishedTableCount": 1,
+            "configuredTableCount": 1,
+            "problemTableCount": 1,
+            "unconfiguredTableCount": 1,
+            "unenabledRuleTableCount": 0,
+            "monitorMissingTableCount": 0,
+            "alertMissingMonitorCount": 1,
+            "passRate": 0.0,
+            "recentProblems": [
+                {
+                    "executionNo": "dq-1",
+                    "monitorName": "m1",
+                    "tableName": "t1",
+                    "checkResult": "RED",
+                    "executionStatus": "FAILED",
+                    "finishedAt": "2026-12-29 10:00:00",
+                    "errorMessage": "x" * 300,
+                }
+            ],
+        }
+
+        payload = _run({"days": 7}, quality=quality)
+
+        item = _item(payload, "data-quality", "quality-overview")
+        self.assertEqual(item["score"], 65)
+        self.assertEqual(item["grade"], "risk")
+        self.assertEqual(
+            set(item["findings"]),
+            {
+                "QUALITY_CHECK_FAILED",
+                "QUALITY_RED",
+                "QUALITY_CONFIG_GAP",
+                "QUALITY_ALERT_MISSING",
+            },
+        )
+        self.assertEqual(payload["summary"]["dataQuality"], {"healthy": 0, "watch": 0, "risk": 1})
+        self.assertEqual(payload["summary"]["total"]["risk"], 1)
+        self.assertEqual(payload["coverage"]["dataQuality"], {"scanned": 1, "complete": True})
+        signal = payload["signals"]["dataQuality"]
+        self.assertEqual(signal["executionCount"], 2)
+        self.assertEqual(signal["alertMissingMonitorCount"], 1)
+        self.assertEqual(signal["recentProblems"][0]["executionNo"], "dq-1")
+        self.assertLessEqual(len(signal["recentProblems"][0]["errorMessage"]), 160)
+        self.assertLessEqual(len(json.dumps(payload, ensure_ascii=False)), _MAX_OUTPUT_CHARS)
+
+    def test_quality_never_run_is_flagged(self) -> None:
+        quality = {
+            "executionCount": 0,
+            "detectedRuleCount": 0,
+            "publishedTableCount": 1,
+        }
+
+        payload = _run({"days": 7}, quality=quality)
+
+        item = _item(payload, "data-quality", "quality-overview")
+        self.assertEqual(item["score"], 80)
+        self.assertEqual(item["grade"], "watch")
+        self.assertIn("QUALITY_NEVER_RUN", item["findings"])
+        self.assertTrue(item["sample"])
+
+
+class DataServiceSignalTests(unittest.TestCase):
+    def test_service_failures_and_unread_alerts_are_ranked(self) -> None:
+        service = {
+            "apiTotal": 2,
+            "runningApis": 2,
+            "stoppedApis": 0,
+            "totalCalls": 10,
+            "successCalls": 8,
+            "failureCalls": 2,
+            "successRate": 80.0,
+            "averageDurationMs": 120,
+        }
+        events = [
+            {
+                "id": 9,
+                "apiId": 6,
+                "apiName": "测试",
+                "ruleName": "失败率",
+                "metric": "FAILURE_RATE",
+                "observedValue": 0.2,
+                "thresholdValue": 0.05,
+                "message": "失败率过高",
+                "createTime": "2026-12-29 10:00:00",
+            }
+        ]
+
+        payload = _run({"days": 7}, service=service, unread_alerts=3, alert_events=events)
+
+        item = _item(payload, "data-service", "data-service-overview")
+        self.assertEqual(item["score"], 77)
+        self.assertEqual(item["grade"], "watch")
+        self.assertEqual(set(item["findings"]), {"API_FAILURE_RATE", "API_UNREAD_ALERTS"})
+        self.assertEqual(payload["summary"]["dataService"], {"healthy": 0, "watch": 1, "risk": 0})
+        self.assertEqual(payload["coverage"]["dataService"], {"scanned": 1, "complete": True})
+        signal = payload["signals"]["dataService"]
+        self.assertEqual(signal["range"], "7d")
+        self.assertEqual(signal["unreadAlerts"], 3)
+        self.assertEqual(signal["recentAlerts"][0]["apiId"], 6)
+
+    def test_service_range_maps_from_days_and_flags_no_traffic(self) -> None:
+        service = {
+            "apiTotal": 1,
+            "runningApis": 1,
+            "stoppedApis": 0,
+            "totalCalls": 0,
+            "successCalls": 0,
+            "failureCalls": 0,
+        }
+
+        payload = _run({"days": 30}, service=service, unread_alerts=0)
+
+        item = _item(payload, "data-service", "data-service-overview")
+        self.assertEqual(item["score"], 90)
+        self.assertIn("API_NO_TRAFFIC", item["findings"])
+        self.assertTrue(item["sample"])
+        self.assertEqual(payload["signals"]["dataService"]["range"], "30d")
 
 
 class ScriptInventoryTests(unittest.TestCase):

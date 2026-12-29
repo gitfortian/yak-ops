@@ -140,3 +140,54 @@ pages:
       - get_data_quality_monitor
       - get_data_quality_rule
       - list_data_quality_issue_handling
+
+  # Data service overview: project-level read-only data service diagnosis.
+  - id: data-service.overview
+    title: 数据服务概览
+    object_types: [data-service]
+    object_id_required: false
+    tabs: [overview]
+    prompt: data-service-overview
+    tools:
+      - get_data_service_overview
+      - list_data_services
+      - get_data_service
+      - get_data_service_metrics
+      - get_data_service_runtime
+      - list_data_service_logs
+      - list_data_service_alert_events
+      - get_data_service_alert_unread_count
+      - list_data_service_alert_rules
+
+  # Data service alerts: project-level read-only alert triage.
+  - id: data-service.alerts
+    title: 数据服务告警
+    object_types: [data-service]
+    object_id_required: false
+    tabs: [alerts]
+    prompt: data-service-alerts
+    tools:
+      - get_data_service_overview
+      - list_data_services
+      - get_data_service
+      - get_data_service_metrics
+      - get_data_service_runtime
+      - list_data_service_logs
+      - list_data_service_alert_events
+      - get_data_service_alert_unread_count
+      - list_data_service_alert_rules
+
+  # Data service API detail: read-only diagnosis bound to one API.
+  - id: data-service.detail
+    title: 数据服务详情
+    object_types: [data-service-api]
+    object_id_required: true
+    prompt: data-service-detail
+    tools:
+      - get_data_service
+      - get_data_service_metrics
+      - get_data_service_runtime
+      - list_data_service_logs
+      - list_data_service_alert_events
+      - get_data_service_alert_unread_count
+      - list_data_service_alert_rules

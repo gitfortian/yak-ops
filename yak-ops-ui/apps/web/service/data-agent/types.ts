@@ -11,7 +11,10 @@ export type AgentPage =
   | "modeling.dimension.workbench"
   | "modeling.indicator.workbench"
   | "data-quality.overview"
-  | "data-quality.execution.detail";
+  | "data-quality.execution.detail"
+  | "data-service.overview"
+  | "data-service.alerts"
+  | "data-service.detail";
 
 export type AgentPageObjectType =
   | "datasource"
@@ -19,7 +22,9 @@ export type AgentPageObjectType =
   | "dimension-model"
   | "indicator-model"
   | "data-quality"
-  | "data-quality-execution";
+  | "data-quality-execution"
+  | "data-service"
+  | "data-service-api";
 
 export interface AgentPageContext {
   page: AgentPage;

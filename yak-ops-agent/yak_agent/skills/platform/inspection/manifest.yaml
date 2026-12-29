@@ -11,6 +11,9 @@ triggers:
   - 变慢
   - 卡住
   - 调度失败
+  - 数据质量异常
+  - 数据服务告警
+  - 跨域异常
 required_tools:
   - get_current_time
   - list_sync_instances

@@ -38,9 +38,10 @@ list_data_services(keyword?, enabled?, auth_mode?, directory?, page_no?, page_si
 - ❌ 不说明时间范围/过滤条件就下“运行正常/异常很多”的结论；
 - ❌ 把无调用记录说成“运行正常”；
 - ❌ 把 `total` 很大的列表逐页拉全量；
-- ❌ 承诺创建/发布/下线 API 或确认告警（当前未接入）。
+- ❌ 承诺创建/发布/下线 API（当前未接入）。
 
 ## 边界
 
 - 调用失败排查、告警事件/未读数量 → `data-service-troubleshooting`；
-- 创建/修改/发布/下线/删除 API、管理 Key/鉴权/consumer/告警确认 → 当前未接入，引导人工在数据服务页面操作。
+- 确认告警、启用/停用 API → `data-service-action`（HITL 写操作）；
+- 创建/修改/发布/下线/回滚/删除 API、管理 Key/鉴权/IP/脱敏/consumer/告警规则 → 当前未接入，引导人工在数据服务页面操作。

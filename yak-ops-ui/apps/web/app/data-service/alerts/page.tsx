@@ -18,8 +18,10 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import { PageAssistant } from "@/app/data-agent/page-assistant";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
+import type { AgentPageContext } from "@/service/data-agent";
 import {
   acknowledgeAllDataServiceAlertEvents,
   acknowledgeDataServiceAlertEvent,
@@ -43,6 +45,11 @@ const WEBHOOK_TONES: Record<string, "success" | "warning" | "danger" | "neutral"
   PENDING: "warning",
   FAILED: "danger",
   SKIPPED: "neutral",
+};
+const DATA_SERVICE_ALERTS_AGENT_CONTEXT: AgentPageContext = {
+  page: "data-service.alerts",
+  objectType: "data-service",
+  tab: "alerts",
 };
 
 export function DataServiceAlertsPage() {
@@ -323,6 +330,7 @@ export function DataServiceAlertsPage() {
           }
         />
       </div>
+      <PageAssistant context={DATA_SERVICE_ALERTS_AGENT_CONTEXT} />
     </div>
   );
 }

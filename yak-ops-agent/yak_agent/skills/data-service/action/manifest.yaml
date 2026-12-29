@@ -1,0 +1,27 @@
+name: data-service-action
+display_name: 数据服务处置
+version: 1.0.0
+group: basic
+triggers:
+  - 确认数据服务告警
+  - 告警标记已读
+  - 停用数据服务
+  - 启用数据服务
+  - API 启停
+required_tools:
+  - get_current_time
+  - list_data_services
+  - get_data_service
+  - list_data_service_logs
+  - list_data_service_alert_events
+  - get_data_service_alert_unread_count
+  - list_data_service_alert_rules
+  - acknowledge_data_service_alert_event
+  - acknowledge_data_service_alert_events
+  - set_data_service_enabled
+outputs:
+  - action
+  - target
+  - impact
+  - confirmation
+  - result

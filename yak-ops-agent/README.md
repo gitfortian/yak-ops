@@ -34,7 +34,7 @@ prompts/
 
 | 能力 | 说明 |
 | --- | --- |
-| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`、`schedule-action`、`schedule-impact`（工作流依赖与删除影响）；数据质量场景 `data-quality-overview`、`data-quality-troubleshooting`、`data-quality-action`；数据服务场景 `data-service-overview`、`data-service-troubleshooting`；建模技能 `intelligent-modeling`（需求 → 完整模型设计 → 模型/原子指标草稿提案，planning profile）、`modeling-standard-check`（字段标准落标只读检查）；平台技能 `current-time`、`project-inspection`（跨域巡检）、`requirement-planning`（跨域实施计划与验收）。模型按需加载正文，脚本在 analysis 组执行 |
+| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`、`schedule-action`、`schedule-impact`（工作流依赖与删除影响）；数据质量场景 `data-quality-overview`、`data-quality-troubleshooting`、`data-quality-action`；数据服务场景 `data-service-overview`、`data-service-troubleshooting`、`data-service-action`（告警确认/API 启停 HITL）；建模技能 `intelligent-modeling`（需求 → 完整模型设计 → 模型/原子指标草稿提案，planning profile）、`modeling-standard-check`（字段标准落标只读检查）；平台技能 `current-time`、`project-inspection`（跨域巡检）、`requirement-planning`（跨域实施计划与验收）。模型按需加载正文，脚本在 analysis 组执行 |
 | **审计留痕** | 每次工具调用落 JSONL（`logs/audit/YYYY-MM-DD.jsonl`，`YAK_AGENT_AUDIT_DIR` 可改）：时间、工具、脱敏参数、成功与否、耗时——`parameters_json` 类参数只记占位符，不落盘数据源凭据 |
 | **短期记忆** | Agent 内部 context：同一会话内后续问题复用已取数据（省 token） |
 | **长期记忆** | ReMe 跨会话记忆（`daily/` + `digest/`）加一条常驻 profile：用户显式设定的称呼/偏好随 system prompt 注入，默认 300 token，「你是谁」类问题首轮即可用，无需先检索。详见下节 |
@@ -169,15 +169,15 @@ uv run python smoke/golden_eval.py --static
 上游 `e90a07f3c9 chore(ci): keep frontend workflow only` 已移除 agent 的 GitHub Actions
 workflow，本分支以本地检查为门禁，提交前必须全部通过：
 
-1. `python -m unittest discover -s tests -q`（673 用例）；
+1. `python -m unittest discover -s tests -q`（688 用例）；
 2. `ruff check` / `ruff format --check`（`yak_agent tests smoke`）；
 3. `python ../yak-ops-openapi/scripts/check_agent_operations.py`（allowlist/registry/OpenAPI 一致）；
-4. `python smoke/golden_eval.py --static`（48 条黄金用例的工具面可见性）；
+4. `python smoke/golden_eval.py --static`（53 条黄金用例的工具面可见性）；
 5. 开发完成后先做深度 review，再本地提交；不推送。
 
 ## 评估（黄金问题）
 
-- 用例定义在 `skills/<domain>[/<scenario>]/evals/golden.yaml`：E1–E11（data-sync）、S1–S9 + W1–W2（调度/跨域/依赖影响）、Q1–Q7（数据质量）、D1–D5（数据服务）、I1–I3（巡检）、M1–M8（智能建模/发布前检查/标准落标/指标检查）、P1–P3（跨域实施计划），共 48 条；
+- 用例定义在 `skills/<domain>[/<scenario>]/evals/golden.yaml`：E1–E11（data-sync）、S1–S9 + W1–W2（调度/跨域/依赖影响）、Q1–Q7（数据质量）、D1–D9（数据服务）、I1–I4（巡检）、M1–M8（智能建模/发布前检查/标准落标/指标检查）、P1–P3（跨域实施计划），共 53 条；
 - 每条断言工具轨迹：必须/任选工具、禁止工具、是否激活 analysis、单次结果是否超过 8KB（非 analysis 工具；analysis 工具单独计数），可选回答关键词；
 - 静态检查（CI 可跑，不需要模型/后端）：
 
@@ -221,7 +221,7 @@ workflow，本分支以本地检查为门禁，提交前必须全部通过：
 
 巡检报告：
 
-- `--inspect` 直接运行 `project-inspection/project_health.py`，写 `reports/inspection/inspection-<project>-<UTC>.json` 和 `.md`；只要求 Yak Ops 地址/令牌与 cocoon 沙箱，不要求 LLM 配置；
+- `--inspect` 直接运行 `project-inspection/project_health.py`，写 `reports/inspection/inspection-<project>-<UTC>.json` 和 `.md`；只要求 Yak Ops 地址/令牌与 cocoon 沙箱，不要求 LLM 配置；巡检覆盖数据同步、调度工作流、数据质量概览与数据服务概览/告警（质量/服务为项目级健康项与 `signals` 明细）；
 - `state-<project>.json` 记录每个 finding 的 firstSeen/lastSeen/lastAlertedAt，报告区分「新增 / 持续 / 已恢复 / 待确认」；
 - 同步或调度扫描不完整时，不把缺失项判为已恢复；
 - 报告默认保留最近 90 份；`--report-dir` 可改目录；`--fail-on-high` 在存在新增/持续 high 时以退出码 1 结束；
@@ -256,9 +256,18 @@ YAK_AGENT_PROFILE=planning .venv/Scripts/python -m yak_agent.cli --project-code 
 - 数据质量页面助手（Phase 4 M13）：`data-quality.overview`（质量大盘）与 `data-quality.execution.detail`
   （运行详情）接入只读 `PageAssistant`；概览页复用数据质量只读工具，运行详情页绑定 `executionNo` 及关联监控/
   规则/规则执行处理记录；不运行监控、不提交处理意见。
-- 数据服务域只读（Phase 4 M14）：`data-service` profile 提供调用概览、API 列表/详情/指标、调用日志、
-  告警事件/未读数量/告警规则 8 个只读工具；`planning` 可见概览与服务列表盘点。不提供创建/发布/下线/删除 API、
-  确认告警、管理 Key/鉴权等写操作，需要时引导人工在数据服务页面操作。
+- 数据服务域只读（Phase 4 M14）：`data-service` profile 提供调用概览、API 列表/详情/指标/运行时状态、
+  调用日志、告警事件/未读数量/告警规则 9 个只读工具；`planning` 可见概览与服务列表盘点。
+- 数据服务受控动作（Phase 5 M15）：`data-service` profile 增加 3 个 HITL 写工具——单条/批量确认告警
+  （`write`）、启用/停用 API（`destructive`）；技能 `data-service-action`。写前读取状态并说明影响、拒绝不重试、
+  写后只读复查；创建/发布/下线/回滚/删除 API、Key/鉴权/consumer/告警规则 CRUD 仍未接入，引导人工在页面操作。
+- 数据服务页面助手（Phase 5 M16）：`data-service.overview`（API 计量）、`data-service.alerts`（告警）与
+  `data-service.detail`（API 详情）接入只读 `PageAssistant`；详情页守卫强制 `api_id == objectId`，页面会话
+  不支持确认告警/启停写操作，写操作需走 data-service 会话 HITL 或原生页面。
+- 跨域巡检与告警联动（Phase 5 M17）：`project-inspection` 健康脚本新增 data-quality / data-service 项目级
+  健康项与 `signals` 明细（质量执行/缺口、服务失败率/未读告警），`general` 视图补充跨域只读告警路由
+  （数据服务告警 → API → 指标/日志/告警规则；质量异常 → 执行/规则 → 表/模型）；只读发现，写操作切对应领域
+  走 HITL；同时修复 PTC SDK 路径参数别名替换。
 
 ## 跨域实施计划（M4）
 

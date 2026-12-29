@@ -136,7 +136,9 @@ def _function_source(op: dict[str, Any]) -> str:
         elif p.get("location") == "body":
             body.append(f'"{wire}": {name}')
         elif p.get("location") == "path":
-            body_lines.append(f'    path = path.replace("{{{wire}}}", str({name}))')
+            # Path placeholders are named after the registry param (same rule as
+            # runtime.render_path); `as` only renames query/body wire fields.
+            body_lines.append(f'    path = path.replace("{{{name}}}", str({name}))')
     if op["method"].upper() == "GET":
         if (op.get("response") or {}).get("raw"):
             body_lines.append(

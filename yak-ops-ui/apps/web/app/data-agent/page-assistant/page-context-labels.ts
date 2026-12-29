@@ -9,6 +9,9 @@ const PAGE_TITLES: Record<AgentPage, string> = {
   "modeling.indicator.workbench": "指标工作台",
   "data-quality.overview": "数据质量概览",
   "data-quality.execution.detail": "数据质量运行详情",
+  "data-service.overview": "数据服务概览",
+  "data-service.alerts": "数据服务告警",
+  "data-service.detail": "数据服务详情",
 };
 
 const TAB_LABELS: Record<string, string> = {
@@ -33,6 +36,7 @@ const TAB_LABELS: Record<string, string> = {
   history: "历史运行记录",
   handling: "问题处理",
   log: "原始日志",
+  alerts: "告警",
 };
 
 const DEFAULT_PROMPTS: Record<AgentPage, string[]> = {
@@ -57,6 +61,21 @@ const DEFAULT_PROMPTS: Record<AgentPage, string[]> = {
     "解释当前运行的结果和失败原因",
     "哪些规则存在问题或尚未处理？",
     "针对当前运行给出排查和修复建议",
+  ],
+  "data-service.overview": [
+    "总结当前项目数据服务的运行情况和主要风险",
+    "哪些 API 调用失败或耗时偏高？",
+    "有哪些 API 存在未读告警或缺少告警规则？",
+  ],
+  "data-service.alerts": [
+    "总结当前未读的数据服务告警",
+    "这些告警分别对应哪些 API，应该先处理哪个？",
+    "检查出现告警的 API 是否配置了告警规则",
+  ],
+  "data-service.detail": [
+    "检查当前 API 的配置和运行风险",
+    "当前 API 最近调用有没有异常或失败？",
+    "当前 API 的告警规则和未读告警情况怎么样？",
   ],
 };
 

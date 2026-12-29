@@ -42,6 +42,30 @@ _QUALITY_EXECUTION_DETAIL_OPS = frozenset(
         "list_data_quality_issue_handling",
     }
 )
+_DATA_SERVICE_READ_OPS = frozenset(
+    {
+        "get_data_service_overview",
+        "list_data_services",
+        "get_data_service",
+        "get_data_service_metrics",
+        "get_data_service_runtime",
+        "list_data_service_logs",
+        "list_data_service_alert_events",
+        "get_data_service_alert_unread_count",
+        "list_data_service_alert_rules",
+    }
+)
+_DATA_SERVICE_DETAIL_OPS = frozenset(
+    {
+        "get_data_service",
+        "get_data_service_metrics",
+        "get_data_service_runtime",
+        "list_data_service_logs",
+        "list_data_service_alert_events",
+        "get_data_service_alert_unread_count",
+        "list_data_service_alert_rules",
+    }
+)
 
 
 class PageToolGuard:
@@ -65,6 +89,9 @@ class PageToolGuard:
             "modeling.indicator.workbench": self._indicator_workbench,
             "data-quality.overview": self._quality_overview,
             "data-quality.execution.detail": self._quality_execution_detail,
+            "data-service.overview": self._data_service_project_page,
+            "data-service.alerts": self._data_service_project_page,
+            "data-service.detail": self._data_service_detail,
         }
         validator = validators.get(self._context.page)
         if validator is None:
@@ -182,6 +209,26 @@ class PageToolGuard:
                 "get_data_quality_execution", {"execution_no": execution_no}
             )
         return self._quality_execution
+
+    @staticmethod
+    def _data_service_project_page(op_id: str, _values: dict[str, Any]) -> None:
+        if op_id not in _DATA_SERVICE_READ_OPS:
+            raise PageScopeViolation(f"operation {op_id!r} is not scoped for this page")
+
+    def _data_service_detail(self, op_id: str, values: dict[str, Any]) -> None:
+        if op_id not in _DATA_SERVICE_DETAIL_OPS:
+            raise PageScopeViolation(f"operation {op_id!r} is not scoped for this page")
+        expected = self._data_service_api_id()
+        self._bind(values, "api_id", expected)
+
+    def _data_service_api_id(self) -> int:
+        try:
+            value = int(str(self._context.object_id or ""))
+        except (TypeError, ValueError) as ex:
+            raise PageScopeViolation("page objectId must be a numeric apiId") from ex
+        if value <= 0:
+            raise PageScopeViolation("page objectId must be a positive apiId")
+        return value
 
     async def _task_detail(self, op_id: str, values: dict[str, Any]) -> None:
         task_code = self._task_code()

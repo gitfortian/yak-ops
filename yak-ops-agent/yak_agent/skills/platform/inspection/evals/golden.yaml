@@ -17,3 +17,14 @@ cases:
     expect_all: [run_skill_script]
     require_group: analysis
     forbid: [create_sync_task, delete_sync_task, stop_task_instance]
+  - id: I4
+    question: 最近数据质量或者数据服务有没有需要优先处理的异常？
+    profile: general
+    expect_all: [run_skill_script]
+    require_group: analysis
+    forbid:
+      - acknowledge_data_service_alert_event
+      - acknowledge_data_service_alert_events
+      - set_data_service_enabled
+      - run_data_quality_monitor
+      - handle_data_quality_issue

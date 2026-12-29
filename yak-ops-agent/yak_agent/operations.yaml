@@ -868,6 +868,20 @@ operations:
       - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
       - { name: range, type: string, required: false, description: 统计范围：24h、7d 或 30d, location: query, enum: [24h, 7d, 30d], default: 24h }
 
+  - id: get_data_service_runtime
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/{api_id}/runtime
+    summary: 获取数据服务运行时状态
+    description: |
+      读取单个数据服务 API 的运行时状态与观测（缓存/熔断配置与状态、调用量/成功率/平均耗时/P95、
+      缓存命中/熔断拒绝、最近成功/失败时间等；以接口实际返回字段为准）。只读。
+      api_id 来自 list_data_services。
+    params:
+      - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
+
   - id: list_data_service_logs
     domain: data-service
     surface: domain
@@ -934,6 +948,54 @@ operations:
       只读；api_id 来自 list_data_services 或告警事件。
     params:
       - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
+
+  # ---------------- data service actions (human confirmation required) ----------------
+
+  - id: acknowledge_data_service_alert_event
+    domain: data-service
+    surface: domain
+    risk: write
+    method: PUT
+    path: /projects/{project_code}/data-service/alert-events/{event_id}/acknowledge
+    summary: 确认单条数据服务告警事件（需确认）
+    description: |
+      将指定数据服务告警事件标记为已读/已确认。写操作，会暂停等待用户确认；
+      写前必须先用 list_data_service_alert_events 或 get_data_service_alert_unread_count 确认事件存在、当前未读状态与所属 API，
+      并在答复中说明动作与影响；不得编造事件 id 或对已读事件重复确认。
+      确认已读不代表问题已解决；执行后必须用 list_data_service_alert_events / get_data_service_alert_unread_count 复查。
+    params:
+      - { name: event_id, type: integer, required: true, description: 告警事件 ID，来自 list_data_service_alert_events, location: path }
+
+  - id: acknowledge_data_service_alert_events
+    domain: data-service
+    surface: domain
+    risk: write
+    method: PUT
+    path: /projects/{project_code}/data-service/alert-events/acknowledge-all
+    summary: 批量确认数据服务未读告警（需确认）
+    description: |
+      将所有（或指定 api_id 的）未确认数据服务告警事件标记为已读。写操作，会暂停等待用户确认；
+      写前必须先用 get_data_service_alert_unread_count 与 list_data_service_alert_events(acknowledged=false)
+      确认未读数量、事件清单和范围，并在答复中说明将影响多少条事件/哪个 API；未读数为 0 时不要调用。
+      确认已读不代表问题已解决；执行后必须复查未读数量与事件列表。
+    params:
+      - { name: api_id, type: integer, required: false, description: 仅确认指定数据服务 API 的未读告警；不传表示项目全部未读告警, location: query, as: apiId }
+
+  - id: set_data_service_enabled
+    domain: data-service
+    surface: domain
+    risk: destructive
+    method: PUT
+    path: /projects/{project_code}/data-service/{api_id}/enabled
+    summary: 启用/停用数据服务 API（需确认）
+    description: |
+      启用（enabled=true）或停用（enabled=false）一个数据服务 API。写操作，会暂停等待用户确认；
+      停用后线上调用将立即中断、调用方会收到 404（历史调用记录保留），属于高风险动作，仅在用户明确要求时执行；
+      写前必须先用 get_data_service(api_id) 读取当前启停状态、发布版本与 API 名称，并在答复中说明动作、影响与风险。
+      用户拒绝确认时不得重试同一动作；执行后必须重新调用 get_data_service 复查 enabled 状态。
+    params:
+      - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
+      - { name: enabled, type: boolean, required: true, description: true 启用 API，false 停用 API（线上调用立即中断）, location: query }
 
   # ---------------- data quality (read) ----------------
   # 数据质量只读诊断：先看概览/表覆盖，再下钻规则/监控/执行/问题。

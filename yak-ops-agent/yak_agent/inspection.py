@@ -20,7 +20,12 @@ _SCRIPT_NAME = "project_health.py"
 _REPORT_RETENTION = 90
 _STATE_TEMPLATE = "state-{project}.json"
 # Item domains vs. coverage keys in the health payload.
-_COVERAGE_KEYS = {"data-sync": "dataSync", "schedule": "schedule"}
+_COVERAGE_KEYS = {
+    "data-sync": "dataSync",
+    "schedule": "schedule",
+    "data-quality": "dataQuality",
+    "data-service": "dataService",
+}
 
 
 class InspectionError(RuntimeError):
@@ -112,6 +117,16 @@ def _finding_entries(result: dict[str, Any], now: datetime) -> dict[str, dict[st
             "retries": item.get("retries"),
             "lastSuccess": item.get("lastSuccess"),
         }
+        for key in (
+            "problemTables",
+            "activeExecutions",
+            "apiTotal",
+            "runningApis",
+            "stoppedApis",
+            "unreadAlerts",
+        ):
+            if item.get(key) is not None:
+                evidence[key] = item[key]
         for finding in item.get("findings") or []:
             key = f"{domain}:{object_id}:{finding}"
             entries[key] = {
@@ -212,6 +227,17 @@ def _evidence_text(entry: dict[str, Any]) -> str:
         parts.append(f"重试 {evidence['retries']}")
     if evidence.get("lastSuccess"):
         parts.append(f"最近成功 {evidence['lastSuccess']}")
+    if evidence.get("problemTables"):
+        parts.append(f"问题表 {evidence['problemTables']}")
+    if evidence.get("activeExecutions"):
+        parts.append(f"执行中 {evidence['activeExecutions']}")
+    if evidence.get("apiTotal") is not None:
+        parts.append(
+            f"API {evidence['apiTotal']}（运行 {evidence.get('runningApis', '—')} / "
+            f"停用 {evidence.get('stoppedApis', '—')}）"
+        )
+    if evidence.get("unreadAlerts"):
+        parts.append(f"未读告警 {evidence['unreadAlerts']}")
     return " / ".join(parts) or "—"
 
 

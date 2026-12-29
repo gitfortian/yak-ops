@@ -327,6 +327,225 @@ def _items(current, baseline, *, domain, kind, now, names=None, owners=None):
     return items
 
 
+def _grade(score):
+    return "healthy" if score >= 90 else "watch" if score >= 70 else "risk"
+
+
+def _short(value, limit=200):
+    if value is None:
+        return None
+    text = str(value)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _optional_call(name, **kwargs):
+    """Call an optional readonly SDK helper; older SDKs may not ship it."""
+    fn = getattr(sdk, name, None)
+    if not callable(fn):
+        return None, None
+    try:
+        return fn(**kwargs), None
+    except Exception as ex:  # a broken optional source must not break the report
+        return None, f"{type(ex).__name__}: {_short(ex, 160)}"
+
+
+def _quality_signal(overview):
+    total_exec = _bounded(overview.get("executionCount"), 0, 0, 10**9)
+    passed = _bounded(overview.get("passedExecutionCount"), 0, 0, 10**9)
+    red = _bounded(overview.get("redExecutionCount"), 0, 0, 10**9)
+    orange = _bounded(overview.get("orangeExecutionCount"), 0, 0, 10**9)
+    check_failed = _bounded(overview.get("checkFailedExecutionCount"), 0, 0, 10**9)
+    active = _bounded(overview.get("activeExecutionCount"), 0, 0, 10**9)
+    detected = _bounded(overview.get("detectedRuleCount"), 0, 0, 10**9)
+    unconfigured = _bounded(overview.get("unconfiguredTableCount"), 0, 0, 10**9)
+    unenabled = _bounded(overview.get("unenabledRuleTableCount"), 0, 0, 10**9)
+    monitor_missing = _bounded(overview.get("monitorMissingTableCount"), 0, 0, 10**9)
+    alert_missing = _bounded(overview.get("alertMissingMonitorCount"), 0, 0, 10**9)
+    gap_tables = unconfigured + unenabled + monitor_missing
+
+    score = 100
+    findings = []
+    if total_exec == 0:
+        score -= 20
+        findings.append("QUALITY_NEVER_RUN")
+    if check_failed:
+        score -= min(40, check_failed * 10)
+        findings.append("QUALITY_CHECK_FAILED")
+    if red:
+        score -= min(40, red * 15)
+        findings.append("QUALITY_RED")
+    if orange:
+        score -= min(20, orange * 5)
+        findings.append("QUALITY_ORANGE")
+    if gap_tables:
+        score -= min(15, gap_tables * 5)
+        findings.append("QUALITY_CONFIG_GAP")
+    if alert_missing:
+        score -= min(10, alert_missing * 5)
+        findings.append("QUALITY_ALERT_MISSING")
+    score = max(0, min(100, score))
+    failures = red + orange + check_failed
+    failure_rate = round(failures / total_exec, 3) if total_exec else 0.0
+    item = {
+        "domain": "data-quality",
+        "objectId": "quality-overview",
+        "name": "数据质量概览",
+        "owner": None,
+        "score": score,
+        "grade": _grade(score),
+        "runs": total_exec,
+        "successes": passed,
+        "failures": failures,
+        "failureRate": failure_rate,
+        "p50Seconds": None,
+        "p95Seconds": None,
+        "baselineFailureRate": None,
+        "baselineP95Seconds": None,
+        "stuck": 0,
+        "retries": 0,
+        "lastSuccess": None,
+        "findings": sorted(set(findings)),
+        "sample": total_exec == 0 or detected < 3,
+        "problemTables": _bounded(overview.get("problemTableCount"), 0, 0, 10**9),
+        "activeExecutions": active,
+    }
+    recent = []
+    for row in (overview.get("recentProblems") or [])[:3]:
+        if not isinstance(row, dict):
+            continue
+        recent.append(
+            {
+                "executionNo": row.get("executionNo"),
+                "monitorName": row.get("monitorName"),
+                "tableName": row.get("tableName") or row.get("tableCnName"),
+                "checkResult": row.get("checkResult"),
+                "executionStatus": row.get("executionStatus"),
+                "finishedAt": row.get("finishedAt"),
+                "errorMessage": _short(row.get("errorMessage"), 160),
+            }
+        )
+    signal = {
+        "executionCount": total_exec,
+        "passedExecutionCount": passed,
+        "redExecutionCount": red,
+        "orangeExecutionCount": orange,
+        "checkFailedExecutionCount": check_failed,
+        "activeExecutionCount": active,
+        "detectedRuleCount": detected,
+        "ruleCount": _bounded(overview.get("ruleCount"), 0, 0, 10**9),
+        "enabledRuleCount": _bounded(overview.get("enabledRuleCount"), 0, 0, 10**9),
+        "monitorCount": _bounded(overview.get("monitorCount"), 0, 0, 10**9),
+        "publishedTableCount": _bounded(overview.get("publishedTableCount"), 0, 0, 10**9),
+        "configuredTableCount": _bounded(overview.get("configuredTableCount"), 0, 0, 10**9),
+        "problemTableCount": _bounded(overview.get("problemTableCount"), 0, 0, 10**9),
+        "unconfiguredTableCount": unconfigured,
+        "unenabledRuleTableCount": unenabled,
+        "monitorMissingTableCount": monitor_missing,
+        "alertMissingMonitorCount": alert_missing,
+        "passRate": overview.get("passRate"),
+        "findings": item["findings"],
+        "recentProblems": recent,
+    }
+    return item, signal
+
+
+def _service_range(days):
+    if days <= 1:
+        return "24h"
+    if days <= 7:
+        return "7d"
+    return "30d"
+
+
+def _service_signal(overview, range_value, unread, unread_error, events):
+    api_total = _bounded(overview.get("apiTotal"), 0, 0, 10**9)
+    running = _bounded(overview.get("runningApis"), 0, 0, 10**9)
+    stopped = _bounded(overview.get("stoppedApis"), 0, 0, 10**9)
+    total_calls = _bounded(overview.get("totalCalls"), 0, 0, 10**9)
+    success_calls = _bounded(overview.get("successCalls"), 0, 0, 10**9)
+    failure_calls = _bounded(overview.get("failureCalls"), 0, 0, 10**9)
+    unread_count = _bounded(unread, 0, 0, 10**9) if unread is not None else 0
+
+    score = 100
+    findings = []
+    if total_calls:
+        rate = failure_calls / total_calls
+        if failure_calls:
+            score -= min(40, max(1, round(rate * 40)))
+            findings.append("API_FAILURE_RATE")
+    elif api_total:
+        score -= 10
+        findings.append("API_NO_TRAFFIC")
+    if unread_error:
+        score -= 10
+        findings.append("API_ALERT_STATUS_UNAVAILABLE")
+    elif unread_count:
+        score -= min(20, unread_count * 5)
+        findings.append("API_UNREAD_ALERTS")
+    if api_total == 0:
+        findings.append("NO_APIS")
+    score = max(0, min(100, score))
+    failure_rate = round(failure_calls / total_calls, 3) if total_calls else 0.0
+    item = {
+        "domain": "data-service",
+        "objectId": "data-service-overview",
+        "name": "数据服务概览",
+        "owner": None,
+        "score": score,
+        "grade": _grade(score),
+        "runs": total_calls,
+        "successes": success_calls,
+        "failures": failure_calls,
+        "failureRate": failure_rate,
+        "p50Seconds": None,
+        "p95Seconds": None,
+        "baselineFailureRate": None,
+        "baselineP95Seconds": None,
+        "stuck": 0,
+        "retries": 0,
+        "lastSuccess": None,
+        "findings": sorted(set(findings)),
+        "sample": success_calls < 3,
+        "unreadAlerts": unread_count,
+        "apiTotal": api_total,
+        "runningApis": running,
+        "stoppedApis": stopped,
+    }
+    recent_alerts = []
+    for row in ((events or {}).get("totalList") or [])[:3]:
+        if not isinstance(row, dict):
+            continue
+        recent_alerts.append(
+            {
+                "id": row.get("id"),
+                "apiId": row.get("apiId"),
+                "apiName": row.get("apiName"),
+                "ruleName": row.get("ruleName"),
+                "metric": row.get("metric"),
+                "observedValue": row.get("observedValue"),
+                "thresholdValue": row.get("thresholdValue"),
+                "message": _short(row.get("message"), 160),
+                "createTime": row.get("createTime"),
+            }
+        )
+    signal = {
+        "range": range_value,
+        "apiTotal": api_total,
+        "runningApis": running,
+        "stoppedApis": stopped,
+        "totalCalls": total_calls,
+        "successCalls": success_calls,
+        "failureCalls": failure_calls,
+        "successRate": overview.get("successRate"),
+        "averageDurationMs": overview.get("averageDurationMs"),
+        "unreadAlerts": None if unread_error else unread_count,
+        "unreadError": unread_error,
+        "findings": item["findings"],
+        "recentAlerts": recent_alerts,
+    }
+    return item, signal
+
+
 days = _bounded(ARGS.get("days"), 7, 1, 30)
 limit = _bounded(ARGS.get("limit"), 20, 1, 50)
 stuck_minutes = _bounded(ARGS.get("stuckMinutes"), 60, 1, 10080)
@@ -373,14 +592,53 @@ workflow_items = _items(
     names=workflow_meta,
 )
 
+quality_overview, quality_error = _optional_call("get_data_quality_overview")
+quality_items = []
+quality_signals = {}
+if quality_overview is not None:
+    quality_item, quality_signals["dataQuality"] = _quality_signal(quality_overview)
+    quality_items.append(quality_item)
+elif quality_error:
+    quality_signals["dataQuality"] = {"unavailable": quality_error}
+
+service_range = _service_range(days)
+service_overview, service_error = _optional_call("get_data_service_overview", range=service_range)
+service_items = []
+service_signals = {}
+service_events_error = None
+if service_overview is not None:
+    unread, unread_error = _optional_call("get_data_service_alert_unread_count")
+    if unread is None and not unread_error:
+        unread_error = "unavailable"
+    alert_events, service_events_error = _optional_call(
+        "list_data_service_alert_events", acknowledged=False, page_no=1, page_size=5
+    )
+    service_item, service_signals["dataService"] = _service_signal(
+        service_overview, service_range, unread, unread_error, alert_events
+    )
+    if service_events_error:
+        service_signals["dataService"]["eventsError"] = service_events_error
+    service_items.append(service_item)
+elif service_error:
+    service_signals["dataService"] = {"unavailable": service_error}
+
 summary = {}
-for key, items in (("dataSync", sync_items), ("schedule", workflow_items)):
+summary_domains = [
+    ("dataSync", sync_items),
+    ("schedule", workflow_items),
+    ("dataQuality", quality_items),
+    ("dataService", service_items),
+]
+for key, domain_items in summary_domains:
+    if key in ("dataQuality", "dataService") and not domain_items:
+        continue
     counts = {"healthy": 0, "watch": 0, "risk": 0}
-    for item in items:
+    for item in domain_items:
         counts[item["grade"]] += 1
     summary[key] = counts
 summary["total"] = {
-    key: summary["dataSync"][key] + summary["schedule"][key] for key in ("healthy", "watch", "risk")
+    key: sum(summary[name][key] for name, _items_ in summary_domains if name in summary)
+    for key in ("healthy", "watch", "risk")
 }
 
 sync_complete = not (
@@ -389,30 +647,50 @@ sync_complete = not (
 schedule_complete = not workflow_capped
 truncated = not sync_complete or not schedule_complete
 
-items = sorted(sync_items + workflow_items, key=lambda item: (item["score"], item["name"] or ""))
+scanned = {"dataSync": sync_scanned, "schedule": workflow_scanned}
+coverage = {
+    "dataSync": {"scanned": sync_scanned, "complete": sync_complete},
+    "schedule": {"scanned": workflow_scanned, "complete": schedule_complete},
+}
+if quality_items:
+    scanned["dataQuality"] = 1
+    coverage["dataQuality"] = {"scanned": 1, "complete": True}
+elif quality_error:
+    coverage["dataQuality"] = {"scanned": 0, "complete": False}
+if service_items:
+    scanned["dataService"] = 1
+    coverage["dataService"] = {"scanned": 1, "complete": True}
+elif service_error:
+    coverage["dataService"] = {"scanned": 0, "complete": False}
+
+signals = {}
+if quality_signals:
+    signals["dataQuality"] = quality_signals["dataQuality"]
+if service_signals:
+    signals["dataService"] = service_signals["dataService"]
+
+items = sorted(
+    sync_items + workflow_items + quality_items + service_items,
+    key=lambda item: (item["score"], item["name"] or ""),
+)
 items_truncated = len(items) > limit
 if items_truncated:
     truncated = True
 
-_emit(
-    {
-        "windowDays": days,
-        "since": _format_cst(current_since),
-        "baselineSince": _format_cst(baseline_since),
-        "stuckMinutes": stuck_minutes,
-        "scanned": {
-            "dataSync": sync_scanned,
-            "schedule": workflow_scanned,
-        },
-        "coverage": {
-            "dataSync": {"scanned": sync_scanned, "complete": sync_complete},
-            "schedule": {"scanned": workflow_scanned, "complete": schedule_complete},
-        },
-        "overlapRisk": not sync_complete,
-        "itemsTruncated": items_truncated,
-        "truncated": truncated,
-        "summary": summary,
-        "items": items[:limit],
-    },
-    ["items"],
-)
+payload = {
+    "windowDays": days,
+    "since": _format_cst(current_since),
+    "baselineSince": _format_cst(baseline_since),
+    "stuckMinutes": stuck_minutes,
+    "scanned": scanned,
+    "coverage": coverage,
+    "overlapRisk": not sync_complete,
+    "itemsTruncated": items_truncated,
+    "truncated": truncated,
+    "summary": summary,
+    "items": items[:limit],
+}
+if signals:
+    payload["signals"] = signals
+
+_emit(payload, ["items"])

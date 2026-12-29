@@ -15,10 +15,16 @@ _DATA_SERVICE_READ = {
     "list_data_services",
     "get_data_service",
     "get_data_service_metrics",
+    "get_data_service_runtime",
     "list_data_service_logs",
     "list_data_service_alert_events",
     "get_data_service_alert_unread_count",
     "list_data_service_alert_rules",
+}
+_DATA_SERVICE_WRITE = {
+    "acknowledge_data_service_alert_event",
+    "acknowledge_data_service_alert_events",
+    "set_data_service_enabled",
 }
 _DATA_SERVICE_INVENTORY = {"get_data_service_overview", "list_data_services"}
 _DATA_SERVICE_DOMAIN = _DATA_SERVICE_READ - _DATA_SERVICE_INVENTORY
@@ -47,25 +53,49 @@ class DataServiceSurfaceTests(unittest.TestCase):
     def test_data_service_profile_exposes_read_tools(self) -> None:
         tools = _tools("data-service")
 
-        self.assertTrue(set(tools) >= _DATA_SERVICE_READ)
+        self.assertTrue(set(tools) >= (_DATA_SERVICE_READ | _DATA_SERVICE_WRITE))
         for name in _DATA_SERVICE_READ:
             self.assertTrue(tools[name].is_read_only, name)
         self.assertNotIn("create_sync_task", tools)
         self.assertNotIn("control_workflow_instance", tools)
+
+    def test_data_service_profile_exposes_hitl_write_tools(self) -> None:
+        tools = _tools("data-service")
+
+        for name in _DATA_SERVICE_WRITE:
+            with self.subTest(tool=name):
+                self.assertIn(name, tools)
+                self.assertFalse(tools[name].is_read_only, name)
 
     def test_inventory_projection_is_visible_to_planning_and_general(self) -> None:
         planning = set(_tools("planning"))
         general = set(_tools("general"))
 
         self.assertTrue(planning >= _DATA_SERVICE_INVENTORY)
-        self.assertTrue(_DATA_SERVICE_DOMAIN.isdisjoint(planning))
+        self.assertTrue((_DATA_SERVICE_DOMAIN | _DATA_SERVICE_WRITE).isdisjoint(planning))
         self.assertTrue(general >= _DATA_SERVICE_READ)
+        self.assertTrue(_DATA_SERVICE_WRITE.isdisjoint(general))
 
     def test_other_domain_profiles_do_not_see_data_service_tools(self) -> None:
         for profile in ("data-sync", "schedule", "data-quality"):
             tools = set(_tools(profile))
             with self.subTest(profile=profile):
-                self.assertTrue(_DATA_SERVICE_READ.isdisjoint(tools))
+                self.assertTrue((_DATA_SERVICE_READ | _DATA_SERVICE_WRITE).isdisjoint(tools))
+
+    def test_data_service_write_paths_and_risks(self) -> None:
+        operations = {op["id"]: op for op in load_operations()}
+
+        self.assertEqual(operations["acknowledge_data_service_alert_event"]["risk"], "write")
+        self.assertEqual(operations["acknowledge_data_service_alert_events"]["risk"], "write")
+        self.assertEqual(operations["set_data_service_enabled"]["risk"], "destructive")
+        self.assertEqual(
+            render_path(operations["acknowledge_data_service_alert_event"], 7, {"event_id": 55}),
+            "/projects/7/data-service/alert-events/55/acknowledge",
+        )
+        self.assertEqual(
+            render_path(operations["set_data_service_enabled"], 7, {"api_id": 12}),
+            "/projects/7/data-service/12/enabled",
+        )
 
     def test_data_service_paths_render_api_id(self) -> None:
         operations = {op["id"]: op for op in load_operations()}

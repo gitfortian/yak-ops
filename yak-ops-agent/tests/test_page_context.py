@@ -113,6 +113,29 @@ class PageContextTests(unittest.TestCase):
                 )
             )
 
+    def test_accepts_data_service_pages(self) -> None:
+        for page, tab in (("data-service.overview", "overview"), ("data-service.alerts", "alerts")):
+            context = PageContext(page=page, objectType="data-service", tab=tab)
+            with self.subTest(page=page):
+                self.assertEqual(get_page_registry().validate_context(context).id, page)
+                self.assertEqual(context_key(context), f"{page}|data-service|")
+
+        detail = PageContext(
+            page="data-service.detail",
+            objectType="data-service-api",
+            objectId="6",
+            objectName="测试",
+        )
+        self.assertEqual(
+            get_page_registry().validate_context(detail).id,
+            "data-service.detail",
+        )
+        self.assertEqual(context_key(detail), "data-service.detail|data-service-api|6")
+        with self.assertRaises(InvalidPageContext):
+            get_page_registry().validate_context(
+                PageContext(page="data-service.detail", objectType="data-service-api")
+            )
+
     def test_rejects_unknown_page_and_extra_fields(self) -> None:
         with self.assertRaises(InvalidPageContext):
             get_page_registry().validate_context(PageContext(page="missing.page"))

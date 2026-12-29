@@ -439,6 +439,13 @@ entries:
     risk: readonly
     note: 单个数据服务调用指标
 
+  - operationId: runtimeStatus
+    tool: get_data_service_runtime
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 数据服务运行时状态
+
   - operationId: pageLogs
     tool: list_data_service_logs
     domain: data-service
@@ -466,6 +473,28 @@ entries:
     surface: domain
     risk: readonly
     note: 数据服务告警规则列表
+
+  # ---------------- data service actions (human confirmation required) ----------------
+  - operationId: acknowledgeEvent
+    tool: acknowledge_data_service_alert_event
+    domain: data-service
+    surface: domain
+    risk: write
+    note: 确认单条数据服务告警事件（HITL 确认）
+
+  - operationId: acknowledgeAllEvents
+    tool: acknowledge_data_service_alert_events
+    domain: data-service
+    surface: domain
+    risk: write
+    note: 批量确认数据服务未读告警（HITL 确认）
+
+  - operationId: setEnabled
+    tool: set_data_service_enabled
+    domain: data-service
+    surface: domain
+    risk: destructive
+    note: 启用/停用数据服务 API（HITL 确认）
 
   # ---------------- data quality (read) ----------------
   - operationId: overview_2

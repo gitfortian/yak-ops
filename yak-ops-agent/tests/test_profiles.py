@@ -106,6 +106,7 @@ _GENERAL_BASIC = _PLANNING_BASIC | {
     "list_data_quality_issue_handling",
     "get_data_service",
     "get_data_service_metrics",
+    "get_data_service_runtime",
     "list_data_service_logs",
     "list_data_service_alert_events",
     "get_data_service_alert_unread_count",
@@ -300,17 +301,21 @@ class DataServiceProfileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.surface = _surface(_settings("data-service"))
 
-    def test_data_service_profile_sees_read_only_service_tools(self) -> None:
+    def test_data_service_profile_sees_read_and_write_service_tools(self) -> None:
         names = {tool.name for tool in self.surface.basic}
         for expected in (
             "get_data_service_overview",
             "list_data_services",
             "get_data_service",
             "get_data_service_metrics",
+            "get_data_service_runtime",
             "list_data_service_logs",
             "list_data_service_alert_events",
             "get_data_service_alert_unread_count",
             "list_data_service_alert_rules",
+            "acknowledge_data_service_alert_event",
+            "acknowledge_data_service_alert_events",
+            "set_data_service_enabled",
         ):
             with self.subTest(tool=expected):
                 self.assertIn(expected, names)
@@ -318,10 +323,22 @@ class DataServiceProfileTests(unittest.TestCase):
             with self.subTest(tool=hidden):
                 self.assertNotIn(hidden, names)
 
+    def test_data_service_writes_are_hidden_from_broad_profiles(self) -> None:
+        for profile in ("planning", "general"):
+            names = {tool.name for tool in _surface(_settings(profile)).basic}
+            for hidden in (
+                "acknowledge_data_service_alert_event",
+                "acknowledge_data_service_alert_events",
+                "set_data_service_enabled",
+            ):
+                with self.subTest(profile=profile, tool=hidden):
+                    self.assertNotIn(hidden, names)
+
     def test_data_service_loads_its_own_skills(self) -> None:
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
             [
+                "data-service-action",
                 "data-service-overview",
                 "data-service-troubleshooting",
                 "current-time",

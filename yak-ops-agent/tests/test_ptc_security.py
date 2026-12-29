@@ -64,6 +64,13 @@ class SdkCredentialTests(unittest.TestCase):
         self.assertIn("X-Yak-Ptc-Token", source)
         compile(source, "yak_agent_sdk.py", "exec")
 
+    def test_generated_sdk_renders_path_params_by_registry_name(self) -> None:
+        source = generate_sdk(project_code=1, base_url="http://yak.example/yak-ops")
+
+        self.assertIn('path.replace("{execution_no}", str(execution_no))', source)
+        self.assertNotIn('path.replace("{executionNo}"', source)
+        self.assertIn('path.replace("{api_id}", str(api_id))', source)
+
     def test_write_sdk_lands_in_the_given_directory_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

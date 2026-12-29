@@ -20,9 +20,11 @@ import { RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { PageAssistant } from "@/app/data-agent/page-assistant";
 import { EChart } from "@/app/operations/dashboard/echart";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
+import type { AgentPageContext } from "@/service/data-agent";
 import {
   getDataServiceOverview,
   type DataServiceOverviewFailure,
@@ -42,6 +44,11 @@ const TREND_VIEWS = [
   { value: "chart", label: "图表" },
   { value: "table", label: "表格" },
 ];
+const DATA_SERVICE_OVERVIEW_AGENT_CONTEXT: AgentPageContext = {
+  page: "data-service.overview",
+  objectType: "data-service",
+  tab: "overview",
+};
 
 export function DataServiceOverviewPage() {
   const [search, setSearch] = useSearchParams();
@@ -426,6 +433,7 @@ export function DataServiceOverviewPage() {
           />
         </SectionCard>
       </div>
+      <PageAssistant context={DATA_SERVICE_OVERVIEW_AGENT_CONTEXT} />
     </div>
   );
 }

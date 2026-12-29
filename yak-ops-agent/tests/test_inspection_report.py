@@ -125,6 +125,58 @@ class BuildReportTests(unittest.TestCase):
 
         self.assertEqual(report["new"][0]["severity"], "medium")
 
+    def test_quality_and_service_evidence_keeps_domain_details(self) -> None:
+        quality = _item(
+            "data-quality",
+            "quality-overview",
+            grade="watch",
+            findings=("QUALITY_CHECK_FAILED",),
+            score=85,
+        )
+        quality.update({"problemTables": 1, "activeExecutions": 2})
+        service = _item(
+            "data-service",
+            "data-service-overview",
+            grade="watch",
+            findings=("API_UNREAD_ALERTS",),
+            score=85,
+        )
+        service.update({"apiTotal": 2, "runningApis": 2, "stoppedApis": 0, "unreadAlerts": 3})
+
+        report, state = inspection.build_report(_result([quality, service]), {}, now=self._now())
+
+        self.assertIn("data-quality:quality-overview:QUALITY_CHECK_FAILED", state)
+        self.assertIn("data-service:data-service-overview:API_UNREAD_ALERTS", state)
+        self.assertEqual(report["new"][0]["evidence"]["problemTables"], 1)
+        self.assertEqual(report["new"][1]["evidence"]["unreadAlerts"], 3)
+        markdown = inspection.render_markdown(report)
+        self.assertIn("问题表 1", markdown)
+        self.assertIn("未读告警 3", markdown)
+        self.assertIn("API 2", markdown)
+
+    def test_quality_finding_resolves_when_its_coverage_is_complete(self) -> None:
+        quality = _item(
+            "data-quality",
+            "quality-overview",
+            grade="risk",
+            findings=("QUALITY_CHECK_FAILED",),
+            score=60,
+        )
+        _, state = inspection.build_report(_result([quality]), {}, now=self._now())
+        next_result = _result(
+            [],
+            coverage={
+                "dataSync": {"scanned": 10, "complete": True},
+                "schedule": {"scanned": 10, "complete": True},
+                "dataQuality": {"scanned": 1, "complete": True},
+            },
+        )
+
+        report, new_state = inspection.build_report(next_result, state, now=self._now())
+
+        self.assertEqual(report["summary"]["resolved"], 1)
+        self.assertEqual(new_state, {})
+
 
 class RenderTests(unittest.TestCase):
     def test_markdown_contains_sections_and_warnings(self) -> None:

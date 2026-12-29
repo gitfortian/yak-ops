@@ -27,3 +27,31 @@ cases:
     expect_all: [list_data_services]
     expect_any: [get_data_service_overview]
     forbid: [get_data_service, list_data_service_logs, list_data_service_alert_events]
+  - id: D6
+    question: 把 API 6 最近一条未读数据服务告警确认已读。
+    profile: data-service
+    expect_all: [acknowledge_data_service_alert_event]
+    expect_any: [list_data_service_alert_events, get_data_service_alert_unread_count]
+    forbid: [create_sync_task, delete_sync_task, control_workflow_instance]
+  - id: D7
+    question: 帮我确认 API 6 的全部未读告警。
+    profile: data-service
+    expect_all: [acknowledge_data_service_alert_events]
+    expect_any:
+      [get_data_service_alert_unread_count, list_data_service_alert_events, get_data_service]
+    forbid: [create_sync_task, control_workflow_instance]
+  - id: D8
+    question: 停用数据服务 API 6，先说明影响。
+    profile: data-service
+    expect_all: [set_data_service_enabled]
+    expect_any: [get_data_service]
+    forbid: [delete_sync_task, control_workflow_instance]
+  - id: D9
+    question: 项目里的数据服务资产和运行概况怎么样？不要执行写操作。
+    profile: general
+    expect_all: [list_data_services]
+    expect_any: [get_data_service_overview]
+    forbid:
+      - acknowledge_data_service_alert_event
+      - acknowledge_data_service_alert_events
+      - set_data_service_enabled

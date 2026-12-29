@@ -12,6 +12,7 @@ Last updated: 2026-12-29
 
 ## 文档列表
 
+- [Agent 第五阶段实施方案：数据服务闭环与跨域告警诊断](agent-next-phase5-implementation-plan.md)（M15/M16/M17 已实施）
 - [Agent 第四阶段实施方案：治理落标与指标闭环](agent-next-phase4-implementation-plan.md)（M11–M14 已实施）
 - [Agent 第三阶段实施方案：数据质量域接入与建模落地闭环](agent-next-phase3-implementation-plan.md)（M7/M9/M8/M10 已实施）
 - [Agent 第二阶段实施方案：跨域计划闭环、调度处置与智能建模深化](agent-next-phase2-implementation-plan.md)（M4/M5/M6 已完成）

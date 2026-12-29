@@ -5,6 +5,7 @@ prompt: data-service
 scenarios:
   - overview
   - troubleshooting
+  - action
 tool_domains:
   - data-service
 inventory_tools:

@@ -18,7 +18,8 @@ description: 数据服务排障手册——从调用日志、单 API 指标、�
    - 最近失败调用：`list_data_service_logs(success=false, page_no=1, page_size≤10)`；
    - 慢调用：`list_data_service_logs(min_duration_ms=..., page_no=1, page_size≤10)`（阈值由用户或概览证据给出，不臆造）；
    - 某 API 调用：`get_data_service_metrics(api_id, range)` 或 `list_data_service_logs(api_id=..., page_no=1, page_size≤10)`；
-   - API 配置：`get_data_service(api_id)` 查看 SQL/参数/超时/启停/发布版本/认证方式。
+   - API 配置：`get_data_service(api_id)` 查看 SQL/参数/超时/启停/发布版本/认证方式；
+   - 运行时状态：`get_data_service_runtime(api_id)` 查看缓存/熔断状态、调用量/成功率/耗时与最近成功/失败时间。
 3. **告警排查**：
    - 未读数量：`get_data_service_alert_unread_count(api_id?)`；
    - 告警事件：`list_data_service_alert_events(api_id?, acknowledged?, page_no=1, page_size≤10)`；
@@ -37,6 +38,7 @@ description: 数据服务排障手册——从调用日志、单 API 指标、�
 get_current_time()
 get_data_service(api_id)
 get_data_service_metrics(api_id, range?)
+get_data_service_runtime(api_id)
 list_data_service_logs(api_id?, consumer_id?, caller_type?, success?, keyword?, min_duration_ms?, start_date?, end_date?, page_no?, page_size?)
 list_data_service_alert_events(api_id?, acknowledged?, page_no?, page_size?)
 get_data_service_alert_unread_count(api_id?)
@@ -58,4 +60,4 @@ list_data_service_alert_rules(api_id)
 - ❌ 不调用工具、只凭用户描述判定某个 API 失败；
 - ❌ 编造 `api_id`、`requestId`、告警事件 id 或规则 id；
 - ❌ 把无调用日志解释为“服务正常”；
-- ❌ 承诺修改 API 配置、重新发布、确认告警或测试调用（未接入）。
+- ❌ 承诺修改 API 配置、重新发布或测试调用（未接入）；确认告警/启停 API 属于 `data-service-action` 的 HITL 写操作，本排障技能只做只读诊断。

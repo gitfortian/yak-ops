@@ -12,6 +12,7 @@ required_tools:
   - get_current_time
   - get_data_service
   - get_data_service_metrics
+  - get_data_service_runtime
   - list_data_service_logs
   - list_data_service_alert_events
   - get_data_service_alert_unread_count

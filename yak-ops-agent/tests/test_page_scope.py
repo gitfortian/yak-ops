@@ -314,6 +314,88 @@ class PageScopeTests(unittest.TestCase):
             with self.assertRaises(PageScopeViolation):
                 self._validate(guard, op_id, {})
 
+    def test_data_service_project_pages_allow_read_tools_only(self) -> None:
+        read_ops = (
+            "get_data_service_overview",
+            "list_data_services",
+            "get_data_service",
+            "get_data_service_metrics",
+            "get_data_service_runtime",
+            "list_data_service_logs",
+            "list_data_service_alert_events",
+            "get_data_service_alert_unread_count",
+            "list_data_service_alert_rules",
+        )
+        for page, tab in (("data-service.overview", "overview"), ("data-service.alerts", "alerts")):
+            guard = PageToolGuard(
+                PageContext(page=page, objectType="data-service", tab=tab),
+                _AUTH,
+                1,
+            )
+            with self.subTest(page=page):
+                for op_id in read_ops:
+                    self._validate(guard, op_id, {})
+                for op_id in (
+                    "acknowledge_data_service_alert_event",
+                    "acknowledge_data_service_alert_events",
+                    "set_data_service_enabled",
+                    "get_data_quality_overview",
+                    "list_sync_tasks",
+                ):
+                    with self.assertRaises(PageScopeViolation):
+                        self._validate(guard, op_id, {})
+
+    def test_data_service_detail_binds_current_api(self) -> None:
+        guard = PageToolGuard(
+            PageContext(
+                page="data-service.detail",
+                objectType="data-service-api",
+                objectId="6",
+            ),
+            _AUTH,
+            1,
+        )
+        detail_ops = (
+            "get_data_service",
+            "get_data_service_metrics",
+            "get_data_service_runtime",
+            "list_data_service_logs",
+            "list_data_service_alert_events",
+            "get_data_service_alert_unread_count",
+            "list_data_service_alert_rules",
+        )
+
+        for op_id in detail_ops:
+            with self.subTest(op=op_id):
+                values = self._validate(guard, op_id, {})
+                self.assertEqual(values["api_id"], 6)
+                self._validate(guard, op_id, {"api_id": "6"})
+                with self.assertRaises(PageScopeViolation):
+                    self._validate(guard, op_id, {"api_id": 7})
+
+        for op_id in (
+            "list_data_services",
+            "get_data_service_overview",
+            "acknowledge_data_service_alert_event",
+            "acknowledge_data_service_alert_events",
+            "set_data_service_enabled",
+            "get_sync_task",
+        ):
+            with self.subTest(op=op_id), self.assertRaises(PageScopeViolation):
+                self._validate(guard, op_id, {})
+
+        invalid = PageToolGuard(
+            PageContext(
+                page="data-service.detail",
+                objectType="data-service-api",
+                objectId="not-a-number",
+            ),
+            _AUTH,
+            1,
+        )
+        with self.assertRaises(PageScopeViolation):
+            self._validate(invalid, "get_data_service", {})
+
     def test_operation_tool_is_wrapped_by_the_guard(self) -> None:
         page = get_page_registry().require("data-sync.task.detail")
         settings = Settings(

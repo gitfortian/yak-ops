@@ -12,8 +12,10 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
+import { PageAssistant } from "@/app/data-agent/page-assistant";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
+import type { AgentPageContext } from "@/service/data-agent";
 import {
   getDataService,
   listDataServiceLogs,
@@ -159,6 +161,12 @@ export function DataServiceDetailPage() {
   const dataSourceLabel = dataSourceName
     ? `${dataSourceName}（#${api.dataSourceId}）`
     : `数据源 #${api.dataSourceId}`;
+  const agentContext: AgentPageContext = {
+    page: "data-service.detail",
+    objectType: "data-service-api",
+    objectId: String(api.id),
+    ...(api.name ? { objectName: api.name } : {}),
+  };
 
   return (
     <div className="flex min-h-full flex-col bg-white">
@@ -380,6 +388,7 @@ export function DataServiceDetailPage() {
           下线「{api.name}」后线上调用将立即中断，调用方会收到 404，历史调用记录不受影响。
         </p>
       </Modal>
+      <PageAssistant context={agentContext} />
     </div>
   );
 }

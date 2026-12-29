@@ -215,6 +215,68 @@ class PageAgentTests(unittest.TestCase):
         self.assertIn("数据质量运行详情页助手", prompt)
         self.assertIn('"objectId":"QE-1"', prompt)
 
+    def test_data_service_project_pages_are_read_only(self) -> None:
+        for page, tab, heading in (
+            ("data-service.overview", "overview", "数据服务概览页助手"),
+            ("data-service.alerts", "alerts", "数据服务告警页助手"),
+        ):
+            agent = self._build(PageContext(page=page, objectType="data-service", tab=tab))
+            schemas = asyncio.run(agent._prepare_model_input())["tools"]
+            names = {schema["function"]["name"] for schema in schemas}
+            prompt = asyncio.run(agent._get_system_prompt())
+            with self.subTest(page=page):
+                self.assertTrue(
+                    {
+                        "get_data_service_overview",
+                        "list_data_services",
+                        "get_data_service_metrics",
+                        "get_data_service_runtime",
+                        "list_data_service_alert_events",
+                        "get_data_service_alert_unread_count",
+                    }
+                    <= names
+                )
+                for hidden in (
+                    "acknowledge_data_service_alert_event",
+                    "acknowledge_data_service_alert_events",
+                    "set_data_service_enabled",
+                ):
+                    self.assertNotIn(hidden, names)
+                self.assertNotIn("Skill", names)
+                self.assertIn(heading, prompt)
+
+    def test_data_service_detail_page_is_read_only(self) -> None:
+        agent = self._build(
+            PageContext(
+                page="data-service.detail",
+                objectType="data-service-api",
+                objectId="6",
+                objectName="测试",
+            )
+        )
+        schemas = asyncio.run(agent._prepare_model_input())["tools"]
+        names = {schema["function"]["name"] for schema in schemas}
+        prompt = asyncio.run(agent._get_system_prompt())
+
+        self.assertTrue(
+            {
+                "get_data_service",
+                "get_data_service_metrics",
+                "get_data_service_runtime",
+                "list_data_service_logs",
+                "list_data_service_alert_events",
+                "get_data_service_alert_unread_count",
+                "list_data_service_alert_rules",
+            }
+            <= names
+        )
+        self.assertNotIn("list_data_services", names)
+        self.assertNotIn("acknowledge_data_service_alert_event", names)
+        self.assertNotIn("acknowledge_data_service_alert_events", names)
+        self.assertNotIn("set_data_service_enabled", names)
+        self.assertIn("数据服务详情页助手", prompt)
+        self.assertIn('"objectId":"6"', prompt)
+
     def test_page_agent_disables_workspace_memory(self) -> None:
         class FakeMemory:
             def profile(self) -> str:

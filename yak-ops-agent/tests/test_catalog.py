@@ -76,6 +76,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(service["category"], "exploring")
         self.assertEqual(service["domain"], "data-service")
 
+        toggle = tools["set_data_service_enabled"]
+        self.assertEqual(toggle["label"], "启用/停用数据服务 API")
+        self.assertEqual(toggle["category"], "changed")
+        self.assertFalse(toggle["readOnly"])
+
     def test_host_tools_are_catalogued_but_sdk_only_tools_are_not(self) -> None:
         tools = build_catalog(_settings())["tools"]
 
