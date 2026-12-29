@@ -1,9 +1,12 @@
 name: schedule
 display_name: 调度与工作流
+description: 工作流定义、执行实例查询与停止/失败重试/重跑处置
 prompt: schedule
 scenarios:
   - overview
   - troubleshooting
+  - action
+  - impact
 tool_domains:
   - schedule
 inventory_tools:

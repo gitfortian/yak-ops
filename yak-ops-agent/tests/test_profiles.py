@@ -29,6 +29,7 @@ _DOMAIN_BASIC = _TASK_TOOLS | {
     "get_sync_task",
     "get_sync_connector_options",
     "preview_sync_task",
+    "preflight_sync_task",
     "get_sync_overview",
     "list_sync_instances",
     "get_sync_instance_detail",
@@ -61,25 +62,55 @@ _PLANNING_BASIC = _TASK_TOOLS | {
     "get_sync_task",
     "list_sync_instances",
     "list_workflows",
+    "list_workflow_lineages",
     "list_workflow_instances",
     "get_workflow_instance",
     "list_workflow_instance_tasks",
     "list_task_instances",
+    "list_data_domains",
+    "list_field_standards",
+    "list_code_standards",
+    "list_naming_dictionaries",
     "list_business_processes",
     "list_dw_layers",
     "list_dimensions",
+    "get_dimension",
     "get_dimension_fields",
     "list_atom_indicators",
+    "get_atom_indicator",
     "list_derived_indicators",
+    "get_derived_indicator",
     "list_composite_indicators",
+    "get_composite_indicator",
+    "get_data_quality_overview",
+    "list_data_quality_tables",
+    "audit_dimension_standards",
 }
 
 # The ops view adds read-only domain tools so it can drill into any domain.
 _GENERAL_BASIC = _PLANNING_BASIC | {
     "get_sync_connector_options",
     "preview_sync_task",
+    "preflight_sync_task",
     "get_sync_overview",
     "get_sync_instance_detail",
+    "list_data_quality_rules",
+    "get_data_quality_rule",
+    "list_data_quality_monitors",
+    "get_data_quality_monitor",
+    "list_data_quality_executions",
+    "get_data_quality_execution",
+    "list_data_quality_rule_executions",
+    "list_data_quality_issue_handling",
+    "get_dimension_versions",
+    "get_dimension_publish_history",
+    "get_atom_indicator_versions",
+    "get_derived_indicator_versions",
+    "get_composite_indicator_versions",
+    "get_workflow_lineage",
+    "get_workflow_lineage_by_name",
+    "list_dependent_tasks",
+    "verify_workflow_task_delete",
 }
 
 
@@ -137,7 +168,12 @@ class PlanningProfileTests(unittest.TestCase):
     def test_planning_profile_only_loads_read_only_skills(self) -> None:
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
-            ["current-time", "schedule-overview"],
+            [
+                "data-quality-overview",
+                "modeling-standard-check",
+                "current-time",
+                "schedule-overview",
+            ],
         )
 
     def test_planning_profile_loads_modeling_skill_with_workspace(self) -> None:
@@ -150,7 +186,12 @@ class PlanningProfileTests(unittest.TestCase):
             )
 
         self.assertIn("intelligent-modeling", [skill.name for skill in surface.skills])
-        self.assertIn("save_model_design", {tool.name for tool in surface.basic})
+        names = {tool.name for tool in surface.basic}
+        self.assertIn("save_model_design", names)
+        self.assertIn("propose_model_draft", names)
+        self.assertIn("propose_metric_draft", names)
+        self.assertIn("list_data_domains", names)
+        self.assertIn("list_field_standards", names)
 
     def test_unknown_profile_fails_fast(self) -> None:
         with self.assertRaises(ToolConfigurationError) as ctx:
@@ -182,6 +223,7 @@ class GeneralProfileTests(unittest.TestCase):
             "delete_sync_task",
             "stop_task_instance",
             "force_success_task_instance",
+            "control_workflow_instance",
         ):
             with self.subTest(tool=hidden):
                 self.assertNotIn(hidden, names)
@@ -190,13 +232,55 @@ class GeneralProfileTests(unittest.TestCase):
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
             [
+                "data-quality-overview",
+                "data-quality-troubleshooting",
                 "data-sync-overview",
                 "data-sync-troubleshooting",
                 "data-sync-verify-change",
+                "modeling-standard-check",
                 "current-time",
                 "project-inspection",
+                "schedule-impact",
                 "schedule-overview",
                 "schedule-troubleshooting",
+            ],
+        )
+
+
+class DataQualityProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.surface = _surface(_settings("data-quality"))
+
+    def test_data_quality_profile_sees_quality_tools(self) -> None:
+        names = {tool.name for tool in self.surface.basic}
+        for expected in (
+            "get_data_quality_overview",
+            "list_data_quality_tables",
+            "list_data_quality_rules",
+            "get_data_quality_rule",
+            "list_data_quality_monitors",
+            "get_data_quality_monitor",
+            "list_data_quality_executions",
+            "get_data_quality_execution",
+            "list_data_quality_rule_executions",
+            "list_data_quality_issue_handling",
+            "run_data_quality_monitor",
+            "handle_data_quality_issue",
+        ):
+            with self.subTest(tool=expected):
+                self.assertIn(expected, names)
+        for hidden in ("create_sync_task", "control_workflow_instance"):
+            with self.subTest(tool=hidden):
+                self.assertNotIn(hidden, names)
+
+    def test_data_quality_loads_its_own_skills(self) -> None:
+        self.assertEqual(
+            [skill.name for skill in self.surface.skills],
+            [
+                "data-quality-action",
+                "data-quality-overview",
+                "data-quality-troubleshooting",
+                "current-time",
             ],
         )
 
@@ -209,10 +293,16 @@ class ScheduleProfileTests(unittest.TestCase):
         names = {tool.name for tool in self.surface.basic}
         for expected in (
             "list_workflows",
+            "list_workflow_lineages",
+            "get_workflow_lineage",
+            "get_workflow_lineage_by_name",
+            "list_dependent_tasks",
+            "verify_workflow_task_delete",
             "list_workflow_instances",
             "get_workflow_instance",
             "list_workflow_instance_tasks",
             "list_task_instances",
+            "control_workflow_instance",
             "get_current_time",
         ):
             with self.subTest(tool=expected):
@@ -220,10 +310,31 @@ class ScheduleProfileTests(unittest.TestCase):
         self.assertNotIn("create_sync_task", names)
         self.assertNotIn("get_sync_instance_detail", names)
 
+    def test_schedule_action_is_destructive_and_schedule_only(self) -> None:
+        action = next(
+            tool for tool in self.surface.basic if tool.name == "control_workflow_instance"
+        )
+
+        self.assertFalse(action.is_read_only)
+        self.assertNotIn(
+            "control_workflow_instance",
+            {tool.name for tool in _surface(_settings("planning")).basic},
+        )
+        self.assertNotIn(
+            "control_workflow_instance",
+            {tool.name for tool in _surface(_settings("general")).basic},
+        )
+
     def test_schedule_loads_its_own_skills(self) -> None:
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
-            ["current-time", "schedule-overview", "schedule-troubleshooting"],
+            [
+                "current-time",
+                "schedule-action",
+                "schedule-impact",
+                "schedule-overview",
+                "schedule-troubleshooting",
+            ],
         )
 
 

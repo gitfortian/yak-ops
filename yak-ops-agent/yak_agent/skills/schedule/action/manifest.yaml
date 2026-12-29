@@ -1,0 +1,22 @@
+name: schedule-action
+display_name: 调度与工作流实例处置
+version: 1.0.0
+group: basic
+triggers:
+  - 停止工作流
+  - 重试工作流
+  - 重跑工作流
+  - 恢复失败任务
+  - 工作流处置
+required_tools:
+  - get_current_time
+  - list_workflow_instances
+  - get_workflow_instance
+  - list_workflow_instance_tasks
+  - control_workflow_instance
+outputs:
+  - action
+  - target
+  - impact
+  - confirmation
+  - result

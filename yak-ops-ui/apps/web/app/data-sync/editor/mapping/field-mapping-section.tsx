@@ -4,6 +4,7 @@ import { Alert, Button, Input } from "@yak-ops/yak-ui";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
+import { useConnectors } from "../connectors/use-connectors";
 import { listColumns, pageTables } from "../connectors/catalog/catalog";
 import {
   type DirectFieldMapping,
@@ -40,6 +41,8 @@ export function FieldMappingSection({
 }: Props) {
   const { currentUser } = useAuth();
   const { currentWorkspace } = useWorkspace();
+  const { query: capabilitiesQuery } = useConnectors();
+  const transformSupported = capabilitiesQuery.data?.transformSupported === true;
   const [mappingError, setMappingError] = useState("");
 
   const sourceDataSourceId = definition.source.datasourceId;
@@ -67,7 +70,7 @@ export function FieldMappingSection({
       source.table,
     ],
     queryFn: ({ signal }) => listColumns(sourceDataSourceId, source, signal),
-    enabled: ready,
+    enabled: ready && transformSupported,
     retry: false,
   });
 
@@ -93,7 +96,7 @@ export function FieldMappingSection({
         },
         signal,
       ),
-    enabled: ready,
+    enabled: ready && transformSupported,
     retry: false,
   });
 
@@ -175,7 +178,13 @@ export function FieldMappingSection({
 
   return (
     <ContentSection id="field-mapping" title="去向字段映射">
-      {!ready ? (
+      {capabilitiesQuery.isPending ? (
+        <div className="flex min-h-40 items-center justify-center text-xs text-[var(--yak-components-muted-text)]">
+          正在加载运行环境能力...
+        </div>
+      ) : !transformSupported ? (
+        <Alert>当前运行环境不支持字段映射与转换配置（projection / filter / primary-keys），暂不可编辑。</Alert>
+      ) : !ready ? (
         <Alert>请先选择来源表并配置去向表</Alert>
       ) : metadataError ? (
         <Alert>

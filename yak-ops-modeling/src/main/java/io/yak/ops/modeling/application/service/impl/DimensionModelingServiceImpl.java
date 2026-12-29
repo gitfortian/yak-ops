@@ -39,6 +39,7 @@ import io.yak.ops.dao.repository.modeling.SubjectDomainDao;
 import io.yak.ops.dao.repository.modeling.UnitStandardDao;
 import io.yak.ops.dao.repository.modeling.VersionManagementDao;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableDTO;
+import io.yak.ops.modeling.api.dto.dimension.DimensionTableDraftCreateRequest;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableFieldDTO;
 import io.yak.ops.modeling.api.dto.dwlayer.DwLayerDTO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionTableFieldVO;
@@ -111,6 +112,47 @@ public class DimensionModelingServiceImpl extends BaseServiceImpl implements Dim
             throw new IllegalArgumentException("维度建模创建失败");
         }
         return toVO(po);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DimensionTableVO createDraft(DimensionTableDraftCreateRequest request, String operator) {
+        if (request == null || request.getTable() == null) {
+            throw new IllegalArgumentException("维度建模参数不能为空");
+        }
+        validateDraftFields(request.getFields());
+        request.getTable().setId(null);
+        request.getTable().setSubmit(Boolean.FALSE);
+        String designId = org.apache.commons.lang3.StringUtils.trimToNull(request.getDesignId());
+        if (designId != null && !notBlank(request.getTable().getRemark())) {
+            request.getTable().setRemark("智能建模设计 " + designId);
+        }
+        DimensionTableVO created = create(request.getTable(), operator);
+        replaceFields(created.getId(), request.getFields(), operator);
+        return selectById(created.getId());
+    }
+
+    private void validateDraftFields(List<DimensionTableFieldDTO> fields) {
+        if (fields == null || fields.isEmpty()) {
+            throw new IllegalArgumentException("模型草稿至少需要一个字段");
+        }
+        Set<String> fieldNames = new HashSet<>();
+        for (DimensionTableFieldDTO field : fields) {
+            if (field == null) throw new IllegalArgumentException("字段参数不能为空");
+            if (!notBlank(field.getFieldName())) {
+                throw new IllegalArgumentException("字段英文名称不能为空");
+            }
+            if (field.getDataType() == null) {
+                throw new IllegalArgumentException("字段类型不能为空: " + field.getFieldName());
+            }
+            if (notBlank(field.getId())) {
+                throw new IllegalArgumentException("模型草稿字段不支持指定ID: " + field.getId());
+            }
+            String normalized = field.getFieldName().trim().toLowerCase(Locale.ROOT);
+            if (!fieldNames.add(normalized)) {
+                throw new IllegalArgumentException("字段英文名称重复: " + field.getFieldName());
+            }
+        }
     }
 
     @Override

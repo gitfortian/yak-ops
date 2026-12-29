@@ -255,7 +255,8 @@ public class ExecutorServiceImpl extends BaseServiceImpl implements ExecutorServ
     }
 
     @Override
-    public void controlWorkflowInstance(User loginUser, Integer workflowInstanceId, ExecuteType executeType) {
+    public void controlWorkflowInstance(User loginUser, long projectCode, Integer workflowInstanceId,
+                                        ExecuteType executeType) {
         checkNotNull(workflowInstanceId, "workflowInstanceId cannot be null");
         checkNotNull(executeType, "executeType cannot be null");
 
@@ -263,7 +264,11 @@ public class ExecutorServiceImpl extends BaseServiceImpl implements ExecutorServ
                 .queryOptionalById(workflowInstanceId)
                 .orElseThrow(() -> new ServiceException(Status.WORKFLOW_INSTANCE_NOT_EXIST, workflowInstanceId));
 
-        projectService.checkHasProjectWritePermissionThrowException(loginUser, workflowInstance.getProjectCode());
+        if (!Long.valueOf(projectCode).equals(workflowInstance.getProjectCode())) {
+            throw new ServiceException(Status.WORKFLOW_INSTANCE_NOT_EXIST, workflowInstanceId);
+        }
+
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
 
         switch (executeType) {
             case REPEAT_RUNNING:

@@ -2,7 +2,7 @@
 
 Status: 商业版预研/设计
 
-Last updated: 2026-11-24
+Last updated: 2026-12-29
 
 本目录只存放**商业化版本**的预研、设计和演进方案，与开源版文档物理隔离：
 
@@ -12,13 +12,19 @@ Last updated: 2026-11-24
 
 ## 文档列表
 
+- [Agent 第四阶段实施方案：治理落标与指标闭环](agent-next-phase4-implementation-plan.md)（M11 已实施，M12+ 待启动）
+- [Agent 第三阶段实施方案：数据质量域接入与建模落地闭环](agent-next-phase3-implementation-plan.md)（M7/M9/M8/M10 已实施）
+- [Agent 第二阶段实施方案：跨域计划闭环、调度处置与智能建模深化](agent-next-phase2-implementation-plan.md)（M4/M5/M6 已完成）
+- [Agent 第一阶段实施方案：页面助手加固、统一提案框架与智能建模落地](agent-next-phase-implementation-plan.md)（M1–M3 已完成）
 - [Agent 数据分析能力（Skill + 沙箱）方案](analysis-capability-plan.md)
 - [数据同步领域包（Domain Pack）范本](data-sync-domain-pack-plan.md)
 - [数据治理平台 Agent 业务融合方案](agent-business-integration-plan.md)
 - [需求规划与交付闭环（S0）方案](requirement-planning-plan.md)
 - [智能建模外部调研：需求 → 完整模型设计](intelligent-modeling-research.md)
 - [Agent 结构化交互（Generative UI / 交互式卡片）方案](structured-interaction-plan.md)（v1 背景）
-- [Agent 结构化交互 v2：协议与数据同步创建流程（详细设计）](structured-interaction-v2-plan.md)
+- [Agent 结构化交互 v2：协议与数据同步创建流程（详细设计）](structured-interaction-v2-plan.md)（未合入设计稿）
+
+当前分支只使用 [Proposal Envelope](agent-next-phase-implementation-plan.md#22-通用-proposal-envelope) 作为 Agent 提案协议（`form_proposal` 兼容旧结构，新类型统一 `proposal` 事件），不并行实现 `ui_request` 协议。
 - [ToolGroup 与领域 profile 方案](tool-group-plan.md)
 - [Agent 文件与图片输入方案](file-image-input-plan.md)
 

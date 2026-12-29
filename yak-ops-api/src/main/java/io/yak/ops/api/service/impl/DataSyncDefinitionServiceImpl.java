@@ -6,12 +6,15 @@ import io.yak.ops.api.enums.DataSyncType;
 import io.yak.ops.api.enums.Status;
 import io.yak.ops.api.exceptions.ServiceException;
 import io.yak.ops.api.service.DataSyncDefinitionService;
+import io.yak.ops.api.service.DataSyncPreflightService;
 import io.yak.ops.api.service.ProjectService;
 import io.yak.ops.api.service.WorkflowDefinitionService;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.DataSyncCapabilitiesVO;
 import io.yak.ops.api.vo.DataSyncConnectorOptionsVO;
 import io.yak.ops.api.vo.DataSyncOverviewVO;
+import io.yak.ops.api.vo.DataSyncPreflightVO;
+import io.yak.ops.api.vo.DataSyncPreflightVO.Issue;
 import io.yak.ops.api.vo.DataSyncTaskVO;
 import io.yak.ops.api.vo.DataSyncTaskVersionVO;
 import io.yak.ops.common.constants.Constants;
@@ -63,6 +66,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -93,6 +97,7 @@ public class DataSyncDefinitionServiceImpl implements DataSyncDefinitionService 
     private final WorkflowInstanceDao workflowInstanceDao;
     private final WorkflowTaskRelationDao workflowTaskRelationDao;
     private final WorkflowDefinitionService workflowDefinitionService;
+    private final DataSyncPreflightService preflightService;
     private final ConnectorRegistry connectorRegistry = ConnectorRegistry.installed();
     private final SyncCompiler compiler = new SyncCompiler(connectorRegistry);
 
@@ -173,6 +178,8 @@ public class DataSyncDefinitionServiceImpl implements DataSyncDefinitionService 
                 .realtimeSourceTypes(sourceDatabases(sources, Mode.REALTIME))
                 .offlineSourceTypes(sourceDatabases(sources, Mode.OFFLINE))
                 .sinkTypes(connectorRegistry.supportedSinkTypes())
+                .transformSupported(SyncDefaults.transformSupported())
+                .supportedTransformKeys(SyncDefaults.supportedTransformKeys())
                 .build();
     }
 
@@ -426,6 +433,42 @@ public class DataSyncDefinitionServiceImpl implements DataSyncDefinitionService 
     }
 
     @Override
+    public DataSyncPreflightVO preflight(User user, long projectCode, DataSyncTaskRequest request) {
+        authorizeWrite(user, projectCode);
+        SyncCompiler.Compiled compiled = compile(request, projectCode);
+        return preflightService.check(user, projectCode, compiled.parameters());
+    }
+
+    private void validatePreflight(User user, long projectCode, JsonNode parameters,
+                                   List<String> acknowledgedWarningCodes) {
+        DataSyncPreflightVO preflight = preflightService.check(user, projectCode, parameters);
+        List<String> errors = preflight.getErrors().stream()
+                .map(Issue::getMessage)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        if (!errors.isEmpty()) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(),
+                    "目标表预检失败：" + String.join("；", errors));
+        }
+        Set<String> required = new LinkedHashSet<>();
+        for (Issue warning : preflight.getWarnings()) {
+            if (warning.getCode() != null) {
+                required.add(warning.getCode());
+            }
+        }
+        Set<String> acknowledged = acknowledgedWarningCodes == null
+                ? Collections.emptySet()
+                : new LinkedHashSet<>(acknowledgedWarningCodes);
+        List<String> missing = required.stream()
+                .filter(code -> !acknowledged.contains(code))
+                .collect(Collectors.toList());
+        if (!missing.isEmpty()) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(),
+                    "请先确认目标表预检警告：" + String.join(",", missing));
+        }
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public DataSyncTaskVO createTask(User user, long projectCode, DataSyncTaskRequest request) {
         authorizeWrite(user, projectCode);
@@ -511,7 +554,9 @@ public class DataSyncDefinitionServiceImpl implements DataSyncDefinitionService 
                 || request.getExpectedRevision() != definition.getVersion()) {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "version");
         }
-        restore(definition.getName(), JSONUtils.parseObject(definition.getTaskParams()), projectCode);
+        SyncCompiler.Compiled compiled = restore(definition.getName(),
+                JSONUtils.parseObject(definition.getTaskParams()), projectCode);
+        validatePreflight(user, projectCode, compiled.parameters(), request.getAcknowledgedWarningCodes());
         WorkflowDefinition workflow = requireWorkflow(projectCode, taskCode);
         workflowDefinitionService.onlineWorkflowDefinition(user, projectCode, workflow.getCode());
         return getTask(user, projectCode, taskCode);

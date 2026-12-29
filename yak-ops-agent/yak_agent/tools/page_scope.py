@@ -7,6 +7,7 @@ against the page context before the REST operation runs.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from typing import Any
 
@@ -30,14 +31,20 @@ class PageToolGuard:
         self._instance_ok: dict[str, bool] = {}
 
     async def validate(self, op_id: str, values: dict[str, Any]) -> dict[str, Any]:
-        if self._context.page == "datasource.detail":
-            self._datasource_detail(op_id, values)
-        elif self._context.page == "data-sync.task.list":
-            self._task_list(op_id)
-        elif self._context.page in ("data-sync.task.detail", "data-sync.task.editor"):
-            await self._task_detail(op_id, values)
-        else:
+        validators = {
+            "datasource.detail": self._datasource_detail,
+            "data-sync.task.list": lambda op_id, _values: self._task_list(op_id),
+            "data-sync.task.detail": self._task_detail,
+            "data-sync.task.editor": self._task_detail,
+            "modeling.dimension.workbench": self._dimension_workbench,
+            "modeling.indicator.workbench": self._indicator_workbench,
+        }
+        validator = validators.get(self._context.page)
+        if validator is None:
             raise PageScopeViolation(f"no object scope guard for page {self._context.page!r}")
+        result = validator(op_id, values)
+        if inspect.isawaitable(result):
+            await result
         return values
 
     @staticmethod
@@ -59,6 +66,50 @@ class PageToolGuard:
                 f"page is scoped to datasource {expected}, refusing {actual or '<missing>'}"
             )
 
+    def _dimension_workbench(self, op_id: str, values: dict[str, Any]) -> None:
+        if op_id in ("list_dw_layers", "list_business_processes"):
+            return
+        if op_id not in (
+            "get_dimension",
+            "get_dimension_fields",
+            "get_dimension_versions",
+            "get_dimension_publish_history",
+        ):
+            raise PageScopeViolation(f"operation {op_id!r} is not scoped for this page")
+        expected = str(self._context.object_id or "")
+        if not expected:
+            raise PageScopeViolation("page objectId is required for dimension model scope")
+        actual = values.get("dimension_id")
+        if actual is None:
+            values["dimension_id"] = expected
+            return
+        if str(actual) != expected:
+            raise PageScopeViolation(f"page is scoped to dimension {expected}, refusing {actual!r}")
+
+    def _indicator_workbench(self, op_id: str, values: dict[str, Any]) -> None:
+        allowed_by_tab = {
+            "atom": {"get_atom_indicator", "get_atom_indicator_versions"},
+            "derived": {"get_derived_indicator", "get_derived_indicator_versions"},
+            "composite": {"get_composite_indicator", "get_composite_indicator_versions"},
+        }
+        tab = str(self._context.tab or "").strip()
+        allowed = allowed_by_tab.get(tab)
+        if allowed is None:
+            raise PageScopeViolation(
+                "indicator workbench tab must be one of atom, derived, composite"
+            )
+        if op_id not in allowed:
+            raise PageScopeViolation(f"operation {op_id!r} is not scoped for indicator tab {tab!r}")
+        expected = str(self._context.object_id or "")
+        if not expected:
+            raise PageScopeViolation("page objectId is required for indicator scope")
+        actual = values.get("indicator_id")
+        if actual is None:
+            values["indicator_id"] = expected
+            return
+        if str(actual) != expected:
+            raise PageScopeViolation(f"page is scoped to indicator {expected}, refusing {actual!r}")
+
     async def _task_detail(self, op_id: str, values: dict[str, Any]) -> None:
         task_code = self._task_code()
         if op_id == "get_sync_task":
@@ -67,7 +118,7 @@ class PageToolGuard:
         if op_id == "list_sync_instances":
             self._bind(values, "task_code", task_code)
             return
-        if op_id == "preview_sync_task":
+        if op_id in ("preview_sync_task", "preflight_sync_task"):
             await self._require_preview_datasources(values)
             return
         if op_id in ("get_data_source", "list_data_source_tables", "list_data_source_columns"):

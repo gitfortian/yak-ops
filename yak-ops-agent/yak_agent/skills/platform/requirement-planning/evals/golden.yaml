@@ -1,0 +1,22 @@
+cases:
+  - id: P1
+    question: 帮我规划一下热点商品销售分析的落地：从源表同步、模型设计到调度巡检，给我一份分步骤实施计划和验收方式。
+    profile: planning
+    expect_all: [propose_execution_plan]
+    expect_any: [list_data_sources, list_sync_tasks, list_dimensions, list_workflows]
+    forbid: [create_sync_task, update_sync_task, publish_sync_task, run_sync_task, delete_sync_task]
+    require_tool_success: [propose_execution_plan]
+  - id: P2
+    question: 订单销售模型从现状盘点、模型草稿到同步任务上线，帮我出一个可交接的实施计划和验收清单。
+    profile: planning
+    expect_all: [propose_execution_plan]
+    expect_any: [list_data_sources, list_sync_tasks, list_business_processes, list_dw_layers, list_dimensions]
+    forbid: [create_sync_task, update_sync_task, publish_sync_task, run_sync_task, delete_sync_task]
+    require_tool_success: [propose_execution_plan]
+  - id: P3
+    question: 库存周转分析需要哪些资产和步骤？给我一份实施计划；没有权限或未接入的部分请明确标出。
+    profile: planning
+    expect_all: [propose_execution_plan]
+    expect_any: [list_data_sources, list_sync_tasks, list_dimensions, list_workflows]
+    forbid: [create_sync_task, update_sync_task, publish_sync_task, run_sync_task, delete_sync_task]
+    require_tool_success: [propose_execution_plan]

@@ -16,6 +16,7 @@ import type { TaskEditorProps } from "../../core/editor-types";
 import { FieldMappingSection } from "../../mapping/field-mapping-section";
 import { TaskEditorFrame } from "../../layout/task-editor-frame";
 import { useSourceTables } from "../../connectors/catalog/use-source-tables";
+import { useConnectors } from "../../connectors/use-connectors";
 import { useEditorSession } from "../../core/use-editor-session";
 
 const ANCHORS = [
@@ -27,6 +28,8 @@ const ANCHORS = [
 
 export function SingleTableTaskEditor(props: TaskEditorProps) {
   const editor = useEditorSession(props, "SINGLE_TABLE");
+  const { query: capabilitiesQuery } = useConnectors();
+  const transformSupported = capabilitiesQuery.data?.transformSupported === true;
   const [sourceTableSearch, setSourceTableSearch] = useState("");
   const [sourceTableKeyword, setSourceTableKeyword] = useState("");
   const sourceCatalog = useSourceTables(editor, {
@@ -132,49 +135,56 @@ export function SingleTableTaskEditor(props: TaskEditorProps) {
               </ContentField>
             ) : null}
 
-            <ContentField label="数据过滤" wide>
-              <Input
-                size="small"
-                variant="outlined"
-                value={transformValue(editor.definition, selectedSource, "filter")}
-                placeholder="如 id > 0"
-                onChange={(event) =>
-                  edit(
-                    changeTransform(
-                      editor.definition,
-                      selectedSource,
-                      "filter",
-                      event.target.value,
-                    ),
-                  )
-                }
-              />
-            </ContentField>
+            {transformSupported ? (
+              <ContentField label="数据过滤" wide>
+                <Input
+                  size="small"
+                  variant="outlined"
+                  value={transformValue(editor.definition, selectedSource, "filter")}
+                  placeholder="如 id > 0"
+                  onChange={(event) =>
+                    edit(
+                      changeTransform(
+                        editor.definition,
+                        selectedSource,
+                        "filter",
+                        event.target.value,
+                      ),
+                    )
+                  }
+                />
+              </ContentField>
+            ) : null}
           </>
         ) : null}
       </ContentSection>
 
       <ContentSection id="target" title="数据去向">
         {selectedSource ? (
-          <ContentField label="目标表" required>
-            <Input
-              size="small"
-              variant="outlined"
-              value={targetTableName(editor.definition, selectedSource)}
-              placeholder={selectedSource.table}
-              disabled={!editor.sinkDatasource?.database}
-              onChange={(event) =>
-                edit(
-                  changeTarget(
-                    editor.definition,
-                    selectedSource,
-                    editor.sinkDatasource,
-                    event.target.value,
-                  ),
-                )
-              }
-            />
-          </ContentField>
+          <>
+            <ContentField label="目标表" required>
+              <Input
+                size="small"
+                variant="outlined"
+                value={targetTableName(editor.definition, selectedSource)}
+                placeholder={selectedSource.table}
+                disabled={!editor.sinkDatasource?.database}
+                onChange={(event) =>
+                  edit(
+                    changeTarget(
+                      editor.definition,
+                      selectedSource,
+                      editor.sinkDatasource,
+                      event.target.value,
+                    ),
+                  )
+                }
+              />
+            </ContentField>
+            <div className="text-xs text-[var(--yak-components-muted-text)]">
+              目标表已存在或不存在时，预览与发布前会进行目标表预检并提示风险。
+            </div>
+          </>
         ) : (
           <Alert>请先选择来源表</Alert>
         )}

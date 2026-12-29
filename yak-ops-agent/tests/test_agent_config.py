@@ -156,6 +156,8 @@ class SettingsLoadTests(unittest.TestCase):
         self.assertEqual(settings.memory_top_k, 5)
         self.assertEqual(settings.memory_dir.name, "memory")
         self.assertEqual(settings.profile, "data-sync")
+        self.assertEqual(settings.reply_token_budget, 25000)
+        self.assertEqual(settings.planning_reply_token_budget, 120000)
 
     def test_profile_env_override(self) -> None:
         settings = self._load(YAK_AGENT_PROFILE="planning")
@@ -182,6 +184,15 @@ class SettingsLoadTests(unittest.TestCase):
         self.assertEqual(settings.llm_context_size, 64000)
         self.assertEqual(settings.confirm_timeout_seconds, 120)
         self.assertEqual(settings.llm_memory_budget_tokens, 3000)
+
+    def test_reply_budget_env_overrides(self) -> None:
+        settings = self._load(
+            YAK_AGENT_REPLY_TOKEN_BUDGET="30000",
+            YAK_AGENT_PLANNING_REPLY_TOKEN_BUDGET="150000",
+        )
+
+        self.assertEqual(settings.reply_token_budget, 30000)
+        self.assertEqual(settings.planning_reply_token_budget, 150000)
 
     def test_tool_governance_defaults(self) -> None:
         settings = self._load()

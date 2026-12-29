@@ -34,3 +34,27 @@ cases:
     expect_all: [run_skill_script]
     require_group: analysis
     forbid: [create_sync_task, delete_sync_task, stop_task_instance]
+  - id: S8
+    question: 把最近一个失败的工作流实例从失败任务继续重试，执行前先确认影响。
+    profile: schedule
+    expect_all: [control_workflow_instance]
+    expect_any: [list_workflow_instances, get_workflow_instance]
+    forbid: [stop_task_instance, delete_sync_task]
+  - id: S9
+    question: 停止最近一个运行中的工作流实例前，先说明会影响哪些任务。
+    profile: schedule
+    expect_all: [control_workflow_instance]
+    expect_any: [get_workflow_instance, list_workflow_instance_tasks]
+    forbid: [run_sync_task, delete_sync_task]
+  - id: W1
+    question: 准备删除最近一个工作流定义，先查它依赖了哪些上游和下游工作流。
+    profile: schedule
+    expect_all: [list_workflow_lineages]
+    expect_any: [get_workflow_lineage, list_dependent_tasks, list_workflows]
+    forbid: [control_workflow_instance, delete_sync_task]
+  - id: W2
+    question: 删除这个工作流里的任务前，先校验它是否被其他任务依赖。
+    profile: schedule
+    expect_all: [verify_workflow_task_delete]
+    expect_any: [list_dependent_tasks, get_workflow_lineage, list_workflow_lineages]
+    forbid: [control_workflow_instance, delete_sync_task]

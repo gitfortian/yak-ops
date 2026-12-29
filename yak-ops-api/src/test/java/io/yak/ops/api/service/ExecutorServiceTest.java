@@ -279,9 +279,29 @@ public class ExecutorServiceTest {
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> executorService.controlWorkflowInstance(
-                        loginUser, workflowInstanceId, ExecuteType.REPEAT_RUNNING));
+                        loginUser, projectCode, workflowInstanceId, ExecuteType.REPEAT_RUNNING));
 
         assertEquals(Status.USER_NO_WRITE_PROJECT_PERM.getCode(), ex.getCode());
+        Mockito.verifyNoInteractions(executorClient);
+    }
+
+    @Test
+    public void testControlWorkflowInstance_rejectsCrossProjectInstance() {
+        long requestedProjectCode = 100L;
+        long instanceProjectCode = 200L;
+        int workflowInstanceId = 1;
+        User loginUser = getLoginUser();
+        WorkflowInstance workflowInstance = new WorkflowInstance();
+        workflowInstance.setProjectCode(instanceProjectCode);
+        when(workflowInstanceDao.queryOptionalById(workflowInstanceId)).thenReturn(Optional.of(workflowInstance));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> executorService.controlWorkflowInstance(
+                        loginUser, requestedProjectCode, workflowInstanceId, ExecuteType.STOP));
+
+        assertEquals(Status.WORKFLOW_INSTANCE_NOT_EXIST.getCode(), ex.getCode());
+        verify(projectService, never())
+                .checkHasProjectWritePermissionThrowException(loginUser, instanceProjectCode);
         Mockito.verifyNoInteractions(executorClient);
     }
 

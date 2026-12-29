@@ -13,6 +13,7 @@ POST   /agent/sessions/{sid}/messages     send a message -> SSE event stream
                                            queue_started / queue_cancelled)
 POST   /agent/sessions/{sid}/confirm      approve or deny pending writes
                                           {approved: bool | [bool, ...]}
+GET    /agent/catalog                     capability catalog (profiles + tool metadata)
 GET    /agent/sessions                    list persisted sessions
 GET    /agent/sessions/{sid}/queue        list queued messages
 DELETE /agent/sessions/{sid}/queue/{qid}  cancel one queued message
@@ -60,10 +61,12 @@ from yak_agent import audit
 from yak_agent.agent.budget import cache_hit_rate, context_payload
 from yak_agent.agent.prompt import validate_prompt_bundle
 from yak_agent.api import messages
-from yak_agent.api.deps import request_identity
+from yak_agent.api.deps import request_identity, service_guard
 from yak_agent.api.errors import session_error_handler
 from yak_agent.api.sse import forward_event
+from yak_agent.catalog import build_catalog
 from yak_agent.config import Settings
+from yak_agent.domain_profiles import load_domain_profiles, validate_domain_profiles
 from yak_agent.memory import MEMORY, memory_overview
 from yak_agent.page_context import PageContext, get_page_registry
 from yak_agent.service import persistence
@@ -107,7 +110,7 @@ from yak_agent.service.session import (
 from yak_agent.service.session import (
     create_session as create_agent_session,
 )
-from yak_agent.tools.registry import load_operations
+from yak_agent.tools.registry import load_allowlist_entries, load_operations
 from yak_agent.tools.validation import validate_registry
 
 _QUEUE_PREVIEW_CHARS = 120
@@ -220,6 +223,13 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/agent/catalog")
+async def catalog(request: Request) -> dict[str, Any]:
+    """Frontend-facing capability catalog (profiles + tool display metadata)."""
+    service_guard(request)
+    return build_catalog(_get_settings())
+
+
 @app.post("/agent/sessions")
 async def create_session(
     request: Request,
@@ -291,6 +301,7 @@ async def list_sessions(request: Request) -> list[dict[str, Any]]:
                     "preview": meta.get("preview", ""),
                     "usage": meta.get("usage", {}),
                     "contextTokens": int(meta.get("contextTokens") or 0),
+                    "profile": meta.get("profile") or getattr(_get_settings(), "profile", ""),
                     "updatedAt": path.stat().st_mtime,
                     **_page_summary(meta),
                 }
@@ -755,7 +766,7 @@ async def resolve_proposal_status(
     body: ProposalStatusBody,
     request: Request,
 ) -> dict[str, Any]:
-    """Mark a form proposal applied or dismissed; never touches the platform."""
+    """Mark a proposal applied or dismissed; never touches the platform."""
     settings = _get_settings()
     identity = await _identify(request, settings)
     session = SESSIONS.get(sid)
@@ -859,6 +870,7 @@ async def session_status(sid: str, request: Request) -> dict[str, Any]:
             ),
             "title": session.title or meta.get("title", ""),
             "preview": session.preview or meta.get("preview", ""),
+            "profile": session.profile or meta.get("profile") or getattr(settings, "profile", ""),
             "pageContext": (
                 session.page_context.model_dump(by_alias=True, exclude_none=True)
                 if session.page_context is not None
@@ -894,6 +906,7 @@ async def session_status(sid: str, request: Request) -> dict[str, Any]:
         "pendingConfirmation": None,
         "title": meta.get("title", ""),
         "preview": meta.get("preview", ""),
+        "profile": meta.get("profile") or getattr(settings, "profile", ""),
         "pageContext": meta.get("pageContext"),
         "proposals": proposals,
         "updatedAt": _updated_at(sid),
@@ -1061,9 +1074,16 @@ def main() -> None:
     # the same checks.
     settings = _get_settings()
     validate_registry()
+    operations = load_operations()
+    validate_domain_profiles(
+        load_domain_profiles(),
+        operations,
+        load_allowlist_entries(),
+        prompt_dir=settings.prompt_dir,
+    )
     validate_prompt_bundle(
         settings.prompt_dir,
-        sorted({op.get("domain") for op in load_operations() if op.get("domain")}),
+        sorted({op.get("domain") for op in operations if op.get("domain")}),
     )
     host = os.environ.get("YAK_AGENT_HOST", "127.0.0.1")
     port = int(os.environ.get("YAK_AGENT_PORT", "8090"))

@@ -28,6 +28,7 @@ import { dataSyncInstanceStatusMeta } from "../execution/execution-detail";
 import { InstanceActionConfirmDialog } from "../components/instance-action-dialog";
 import { RunDataSyncTaskDialog } from "../components/run-task-dialog";
 import type { WorkflowAlertOptions } from "@/service/workflow/execution";
+import { buildRepairHandoffPrompt } from "./handoff";
 
 export function DataSyncTaskDetailPage() {
   const basePath = "/data-sync";
@@ -352,9 +353,12 @@ export function DataSyncTaskDetailPage() {
         handoff={{
           label: "带着诊断去编辑页",
           onHandoff: (summary) => {
-            const prompt =
-              "我刚刚在当前任务详情页做了失败排查，请结合下面的诊断继续检查当前编辑页配置，必要时生成可应用的表单修改建议：\n\n" +
-              summary.slice(0, 6000);
+            const prompt = buildRepairHandoffPrompt({
+              taskId: task.id,
+              instanceId: selectedInstance?.id,
+              instanceStatus: selectedInstance?.status,
+              summary,
+            });
             navigate(`/data-sync/${encodeURIComponent(task.id)}/edit`, {
               state: { pageAssistantPrompt: prompt },
             });

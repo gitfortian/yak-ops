@@ -1,6 +1,6 @@
 ---
 name: intelligent-modeling
-description: 智能建模手册——从业务需求澄清、资产盘点，到完整维度模型设计（业务过程/粒度/维度/事实/指标/物理表/映射/质量），输出结构化 model-design.json 与 Doris DDL 草案；不创建同步任务、调度或任何平台对象。用户提出建模、数仓模型、维度/事实表、指标口径、表设计或 DDL 需求时使用。
+description: 智能建模手册——从业务需求澄清、资产盘点，到完整维度模型设计（业务过程/粒度/维度/事实/指标/物理表/映射/质量），输出结构化 model-design.json 与 Doris DDL 草案，并可生成待用户确认的模型草稿/原子指标草稿提案；不创建同步任务、调度或任何平台对象。用户提出建模、数仓模型、维度/事实表、指标口径、指标草稿、表设计或 DDL 需求时使用。
 ---
 
 # 智能建模
@@ -42,17 +42,18 @@ description: 智能建模手册——从业务需求澄清、资产盘点，到�
 
 ## 2. 资产盘点（只读）
 
-盘点有预算：业务过程/分层/维度/指标各最多 1 次；维度字段只查 1 个候选；
-表/字段只查候选源；总盘点工具调用 ≤8 次。达到预算后立即设计并保存，
+盘点有预算：业务过程/分层/维度/指标/标准各最多 1 次；维度字段只查 1 个候选；
+表/字段只查候选源；总盘点工具调用 ≤10 次。达到预算后立即设计并保存，
 未查到的写 `unknown`，不要为了“查全”耗尽回合。
 
 按需调用，不要一次拉全量：
 
 - 数据源/表/字段：`list_data_sources`、`list_data_source_tables`、`list_data_source_columns`；
 - 同步覆盖：`list_sync_tasks`、`get_sync_task`（只看是否已有源→目标同步，不创建）；
-- 建模资产：`list_business_processes`、`list_dw_layers`、`list_dimensions`、
+- 建模资产：`list_data_domains`、`list_business_processes`、`list_dw_layers`、`list_dimensions`、
   `get_dimension_fields`、`list_atom_indicators`、`list_derived_indicators`、
-  `list_composite_indicators`。
+  `list_composite_indicators`；
+- 标准口径：`list_field_standards`、`list_code_standards`、`list_naming_dictionaries`（只读盘点，不自动绑定）。
 
 状态语义：
 
@@ -91,6 +92,29 @@ description: 智能建模手册——从业务需求澄清、资产盘点，到�
 
 `save_model_design` 校验失败时，按错误信息修正 JSON，并在**同一轮再次调用**；
 仍失败才向用户说明缺什么。不要因为一次校验失败就结束回合。
+
+### 生成平台模型草稿提案（可选，用户确认后落地）
+
+设计保存成功后，如果用户希望把设计落成平台草稿，可调用一次 `propose_model_draft`：
+
+- `design_id` 使用 `save_model_design` 返回的设计 id；
+- `dwh_id` 必须来自 `list_dw_layers` 的分层 id；
+- 物理表不止一张时用 `table_name` 指定目标表；`table_type` 可选 DIMENSION/DETAIL/SUMMARY/SOURCE；
+- DETAIL 表必须传来自 `list_business_processes` 的 `bus_process_id`；
+- 工具只生成 `model_draft_proposal`（待用户确认），不写平台；用户在界面点击“创建模型草稿”后才会创建 `submit=false` 的草稿；
+- 指标不会随模型草稿自动创建；未提供的 ID 不得编造，返回错误时向用户说明缺少的盘点信息。
+
+### 生成平台原子指标草稿提案（可选，用户确认后落地）
+
+设计保存成功后，如果用户希望把某个指标落成平台草稿，可调用一次 `propose_metric_draft`：
+
+- 首版只支持 `metric_type=atomic` 且 `status=new` 的指标；派生/复合指标和复用已有指标不生成草稿，需人工在指标页处理；
+- `design_id` 使用 `save_model_design` 返回的设计 id，`metric_name` 必须存在于设计的 `metrics` 中；
+- `domain_id` 必须来自 `list_data_domains`，`bus_process_id` 必须来自 `list_business_processes`；
+  可选 `bus_type_id`、`unit_id` 也必须使用盘点返回的真实 ID，禁止编造；
+- `calculate_function` 可传 COUNT/SUM/AVG/MAX/MIN/RATE/RANK/OTHER；未传时工具按公式前缀推断（如 `sum(...)` → SUM）；
+- 一次只提交一个指标提案，工具只生成 `metric_draft_proposal`（待用户确认），不写平台；用户在界面点击“创建指标草稿”后才会创建 `submit=false` 的原子指标草稿；
+- 不生成版本、不发布、不创建派生/复合指标，不自动绑定字段标准/编码标准；字段标准/编码标准/命名只做只读盘点并在回复中说明。
 
 JSON 必填 section：
 
@@ -147,6 +171,7 @@ JSON 必填 section：
 - 设计 id、维度/事实/指标数量；
 - 复用了哪些已有资产、新建了哪些、哪些是假设/待确认；
 - DDL 是草案，未发布；
+- 模型草稿/指标草稿若已生成，只列出待确认提案与下一步点击，不声称已创建；
 - **未创建任何任务、调度或平台对象**。
 
 ## 反例

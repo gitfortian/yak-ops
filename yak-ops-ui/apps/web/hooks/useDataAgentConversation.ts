@@ -15,12 +15,14 @@ import {
   interruptAgentSession,
   listAgentSessions,
   renameAgentSession,
-  resolveAgentFormProposal,
+  resolveAgentProposal,
   resumeAgentStream,
   sendAgentMessage,
-  type AgentFormProposal,
+  parseStoredProposals,
+  proposalAfterResolve,
   type AgentFormProposalStatus,
   type AgentPageContext,
+  type AgentProposal,
   type AgentSessionContext,
   type AgentSessionQueueItem,
   type AgentSessionStatus,
@@ -54,11 +56,8 @@ type UseDataAgentConversationOptions = {
   onSessionCreated?: (sessionId: string) => void;
   pageContext?: AgentPageContext | null;
   pageScoped?: boolean;
+  profile?: string;
 };
-
-function pendingFormProposals(proposals?: AgentFormProposal[] | null) {
-  return (proposals ?? []).filter((proposal) => proposal?.status === "pending");
-}
 
 const EMPTY_USAGE: AgentSessionUsage = {
   inputTokens: 0,
@@ -199,6 +198,7 @@ export function useDataAgentConversation({
   onSessionCreated,
   pageContext = null,
   pageScoped = false,
+  profile,
 }: UseDataAgentConversationOptions) {
   const { currentUser } = useAuth();
   const { currentWorkspace, loading: isWorkspaceLoading } = useWorkspace();
@@ -224,7 +224,7 @@ export function useDataAgentConversation({
   const [sessionUsage, setSessionUsage] = useState<AgentSessionUsage>(EMPTY_USAGE);
   const [contextTokensBySession, setContextTokensBySession] = useState<Record<string, number>>({});
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
-  const [formProposals, setFormProposals] = useState<AgentFormProposal[]>([]);
+  const [proposals, setProposals] = useState<AgentProposal[]>([]);
   const [sessionPageContext, setSessionPageContext] = useState<AgentPageContext | null>(null);
 
   const requestIdentityKey = requestIdentity
@@ -234,6 +234,7 @@ export function useDataAgentConversation({
   const sendingRef = useRef(false);
   const activeSendCountRef = useRef(0);
   const streamControllerRef = useRef<AbortController | null>(null);
+  const restoreControllerRef = useRef<AbortController | null>(null);
   const streamControllersRef = useRef(new Set<AbortController>());
   const streamSessionIdRef = useRef<string | null>(null);
   const turnIdRef = useRef<string | null>(null);
@@ -308,7 +309,7 @@ export function useDataAgentConversation({
 
       dispatch({ type: "HYDRATE_CONVERSATION", conversation });
       setSessionUsage(normalizeUsage(status.usage ?? history.usage));
-      setFormProposals(pendingFormProposals(status.proposals));
+      setProposals(parseStoredProposals(status.proposals));
       setSessionPageContext(status.pageContext ?? null);
 
       if (status.stale) {
@@ -490,8 +491,9 @@ export function useDataAgentConversation({
             });
             break;
           case "form_proposal":
+          case "proposal":
             if (event.proposal.status === "pending") {
-              setFormProposals((current) =>
+              setProposals((current) =>
                 current.some((item) => item.proposalId === event.proposal.proposalId)
                   ? current
                   : [...current, event.proposal],
@@ -631,7 +633,7 @@ export function useDataAgentConversation({
     setSessionNotice("");
     setSessionUsage(EMPTY_USAGE);
     setContextTokensBySession({});
-    setFormProposals([]);
+    setProposals([]);
     setSessionPageContext(null);
     dispatch({ type: "RESET" });
 
@@ -690,7 +692,7 @@ export function useDataAgentConversation({
       dispatch({ type: "SELECT_CONVERSATION", sessionId: null });
       setPending(null);
       setSessionNotice("");
-      setFormProposals([]);
+      setProposals([]);
       setSessionPageContext(null);
       return;
     }
@@ -704,13 +706,15 @@ export function useDataAgentConversation({
     }
 
     streamControllerRef.current?.abort();
+    restoreControllerRef.current?.abort();
     const controller = new AbortController();
     streamControllerRef.current = controller;
+    restoreControllerRef.current = controller;
     streamSessionIdRef.current = sessionId;
     lastEventCursorRef.current = 0;
     setIsRestoringSession(true);
     setConnectionError("");
-    setFormProposals([]);
+    setProposals([]);
     setSessionPageContext(null);
 
     void (async () => {
@@ -750,6 +754,9 @@ export function useDataAgentConversation({
         if (streamControllerRef.current === controller) {
           streamControllerRef.current = null;
         }
+        if (restoreControllerRef.current === controller) {
+          restoreControllerRef.current = null;
+        }
         if (!controller.signal.aborted) {
           sendingRef.current = false;
           activeSendCountRef.current = 0;
@@ -765,6 +772,9 @@ export function useDataAgentConversation({
       controller.abort();
       if (streamControllerRef.current === controller) {
         streamControllerRef.current = null;
+      }
+      if (restoreControllerRef.current === controller) {
+        restoreControllerRef.current = null;
       }
     };
   }, [sessionId, requestIdentity, restoreSessionSnapshot, createStreamOptions, setPending]);
@@ -823,6 +833,17 @@ export function useDataAgentConversation({
         // Visual effects are optional and must never block message delivery.
       }
 
+      if (!sendingRef.current) {
+        // A pending session restore must not hydrate stale history over the
+        // optimistic messages of a message that was just sent.
+        if (restoreControllerRef.current) {
+          restoreControllerRef.current.abort();
+          restoreControllerRef.current = null;
+          setIsRestoringSession(false);
+        }
+        streamControllerRef.current?.abort();
+        streamControllerRef.current = null;
+      }
       activeSendCountRef.current += 1;
       sendingRef.current = true;
       setIsSending(true);
@@ -855,7 +876,10 @@ export function useDataAgentConversation({
         if (!resolvedSessionId) {
           const created = await createAgentSession(
             requestIdentity,
-            pageScoped ? (pageContextRef.current ?? undefined) : undefined,
+            {
+              pageContext: pageScoped ? (pageContextRef.current ?? undefined) : undefined,
+              profile: pageScoped ? undefined : profile,
+            },
             controller.signal,
           );
           resolvedSessionId = created.sessionId;
@@ -922,6 +946,7 @@ export function useDataAgentConversation({
     },
     [
       pageScoped,
+      profile,
       requestIdentity,
       sessionId,
       sessionPageContext,
@@ -970,7 +995,7 @@ export function useDataAgentConversation({
   const ensurePageSession = useCallback(
     async (context: AgentPageContext, signal?: AbortSignal) => {
       if (!requestIdentity) throw new Error("请先登录并选择工作空间，再使用 Data Agent。");
-      return createAgentSession(requestIdentity, context, signal);
+      return createAgentSession(requestIdentity, { pageContext: context }, signal);
     },
     [requestIdentity],
   );
@@ -978,7 +1003,7 @@ export function useDataAgentConversation({
   const syncPageContext = useCallback(
     async (context: AgentPageContext, signal?: AbortSignal) => {
       if (!requestIdentity) throw new Error("请先登录并选择工作空间，再使用 Data Agent。");
-      return createAgentSession(requestIdentity, context, signal);
+      return createAgentSession(requestIdentity, { pageContext: context }, signal);
     },
     [requestIdentity],
   );
@@ -989,33 +1014,37 @@ export function useDataAgentConversation({
       const resolvedSessionId =
         targetSessionId ?? sessionId ?? stateRef.current.activeConversationId;
       if (!resolvedSessionId) {
-        setFormProposals([]);
+        setProposals([]);
         return;
       }
       const status = await getAgentSessionStatus(resolvedSessionId, requestIdentity);
-      setFormProposals(pendingFormProposals(status.proposals));
+      setProposals(parseStoredProposals(status.proposals));
       setSessionPageContext(status.pageContext ?? null);
     },
     [requestIdentity, sessionId],
   );
 
-  const resolveFormProposal = useCallback(
+  const resolveProposal = useCallback(
     async (
       proposalId: string,
       status: Extract<AgentFormProposalStatus, "applied" | "dismissed">,
     ) => {
       if (!requestIdentity) throw new Error("请先登录并选择工作空间");
       const targetSessionId = sessionId ?? stateRef.current.activeConversationId;
-      if (!targetSessionId) throw new Error("当前会话尚未就绪，无法处理修改建议");
+      if (!targetSessionId) throw new Error("当前会话尚未就绪，无法处理提案");
       try {
-        const result = await resolveAgentFormProposal(
+        const result = await resolveAgentProposal(
           targetSessionId,
           proposalId,
           status,
           requestIdentity,
         );
-        setFormProposals((current) =>
-          current.filter((proposal) => proposal.proposalId !== proposalId),
+        setProposals((current) =>
+          current.flatMap((proposal) => {
+            if (proposal.proposalId !== proposalId) return [proposal];
+            const next = proposalAfterResolve(proposal, status);
+            return next ? [next] : [];
+          }),
         );
         return result;
       } catch (error) {
@@ -1081,7 +1110,6 @@ export function useDataAgentConversation({
       })),
     [state.conversations, contextTokensBySession],
   );
-
   return {
     conversations,
     activeConversationId,
@@ -1100,7 +1128,8 @@ export function useDataAgentConversation({
     sessionNotice,
     sessionUsage,
     pendingConfirmation,
-    formProposals,
+    proposals,
+    resolveProposal,
     sessionPageContext,
     createConversation,
     selectConversation,
@@ -1112,7 +1141,6 @@ export function useDataAgentConversation({
     loadSessionContext,
     ensurePageSession,
     syncPageContext,
-    resolveFormProposal,
     refreshSessionProposals,
   };
 }

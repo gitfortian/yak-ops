@@ -81,10 +81,10 @@ def main() -> int:
         tool = entry.get("tool") or re.sub(r"(?<!^)(?=[A-Z])", "_", op_id or "").lower()
         expected_tools.add(tool)
 
-        if entry.get("kind") == "script":
-            # Non-REST tool (e.g. sandboxed script execution): no contract
-            # operation and no registry entry to cross-check — it is materialized
-            # by the executor, not the registry. Still counts as a reviewed tool.
+        if entry.get("kind") in {"script", "sdk"}:
+            # Non-model-visible tool (sandbox script or script-only SDK call):
+            # no contract/model-tool cross-check, but it still counts as a
+            # reviewed tool and must not be reported as an orphan registry entry.
             continue
 
         contract_op = by_id.get(op_id)

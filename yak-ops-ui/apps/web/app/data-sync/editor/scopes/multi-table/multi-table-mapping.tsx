@@ -13,6 +13,7 @@ import {
   type PipelineTable,
 } from "@/service/data-sync/sync-form";
 import { tablePathLabel, type DataSyncTablePath } from "../../connectors/catalog/table-catalog";
+import { useConnectors } from "../../connectors/use-connectors";
 import { ContentSection } from "../../layout/content-layout";
 
 export function MultiTableMapping({
@@ -28,9 +29,16 @@ export function MultiTableMapping({
   sink?: SyncEndpoint;
   onChange: (definition: SyncForm) => void;
 }) {
-  const gridColumns = !showChunkKey
-    ? "grid-cols-[220px_180px_180px_220px_220px_72px]"
-    : "grid-cols-[220px_180px_180px_180px_220px_220px_72px]";
+  const { query: capabilitiesQuery } = useConnectors();
+  const transformSupported = capabilitiesQuery.data?.transformSupported === true;
+  const gridColumns = !transformSupported
+    ? showChunkKey
+      ? "grid-cols-[220px_180px_180px_72px]"
+      : "grid-cols-[220px_180px_72px]"
+    : !showChunkKey
+      ? "grid-cols-[220px_180px_180px_220px_220px_72px]"
+      : "grid-cols-[220px_180px_180px_180px_220px_220px_72px]";
+  const minWidth = !transformSupported ? (showChunkKey ? "min-w-[652px]" : "min-w-[472px]") : "min-w-[1160px]";
 
   return (
     <ContentSection id="target" title="目标映射">
@@ -41,16 +49,16 @@ export function MultiTableMapping({
       ) : (
         <>
           <div className="overflow-x-auto rounded-sm border border-[var(--yak-components-panel-border)]">
-            <div className="min-w-[1160px]">
+            <div className={minWidth}>
               <div
                 className={`grid ${gridColumns} bg-[var(--yak-color-hover)] text-xs font-medium`}
               >
                 <div className="px-3 py-2">来源表</div>
                 <div className="px-3 py-2">目标表</div>
-                <div className="px-3 py-2">目标同步主键</div>
+                {transformSupported ? <div className="px-3 py-2">目标同步主键</div> : null}
                 {showChunkKey ? <div className="px-3 py-2">快照切分列</div> : null}
-                <div className="px-3 py-2">字段映射</div>
-                <div className="px-3 py-2">数据过滤</div>
+                {transformSupported ? <div className="px-3 py-2">字段映射</div> : null}
+                {transformSupported ? <div className="px-3 py-2">数据过滤</div> : null}
                 <div className="px-3 py-2 text-center">操作</div>
               </div>
 
@@ -83,28 +91,34 @@ export function MultiTableMapping({
                       />
                     </div>
 
-                    <div className="px-3 py-2">
-                      <Input
-                        size="small"
-                        variant="outlined"
-                        aria-label={source.table + " 目标同步主键"}
-                        value={primaryKeyOverride || inheritedPrimaryKeys}
-                        placeholder={
-                          !primaryKeysLoaded ? "加载中" : inheritedPrimaryKeys ? undefined : "可选"
-                        }
-                        onChange={(event) => {
-                          const next = event.target.value;
-                          onChange(
-                            changeTransform(
-                              definition,
-                              source,
-                              "primary-keys",
-                              next.trim() === inheritedPrimaryKeys ? "" : next,
-                            ),
-                          );
-                        }}
-                      />
-                    </div>
+                    {transformSupported ? (
+                      <div className="px-3 py-2">
+                        <Input
+                          size="small"
+                          variant="outlined"
+                          aria-label={source.table + " 目标同步主键"}
+                          value={primaryKeyOverride || inheritedPrimaryKeys}
+                          placeholder={
+                            !primaryKeysLoaded
+                              ? "加载中"
+                              : inheritedPrimaryKeys
+                                ? undefined
+                                : "可选"
+                          }
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            onChange(
+                              changeTransform(
+                                definition,
+                                source,
+                                "primary-keys",
+                                next.trim() === inheritedPrimaryKeys ? "" : next,
+                              ),
+                            );
+                          }}
+                        />
+                      </div>
+                    ) : null}
 
                     {showChunkKey ? (
                       <div className="px-3 py-2">
@@ -127,35 +141,44 @@ export function MultiTableMapping({
                       </div>
                     ) : null}
 
-                    <div className="px-3 py-2">
-                      <Input
-                        size="small"
-                        variant="outlined"
-                        aria-label={source.table + " 字段映射"}
-                        value={transformValue(definition, source, "projection")}
-                        placeholder="如 *,name AS user_name"
-                        onChange={(event) =>
-                          onChange(
-                            changeTransform(definition, source, "projection", event.target.value),
-                          )
-                        }
-                      />
-                    </div>
+                    {transformSupported ? (
+                      <>
+                        <div className="px-3 py-2">
+                          <Input
+                            size="small"
+                            variant="outlined"
+                            aria-label={source.table + " 字段映射"}
+                            value={transformValue(definition, source, "projection")}
+                            placeholder="如 *,name AS user_name"
+                            onChange={(event) =>
+                              onChange(
+                                changeTransform(
+                                  definition,
+                                  source,
+                                  "projection",
+                                  event.target.value,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
 
-                    <div className="px-3 py-2">
-                      <Input
-                        size="small"
-                        variant="outlined"
-                        aria-label={source.table + " 数据过滤"}
-                        value={transformValue(definition, source, "filter")}
-                        placeholder="如 id > 0"
-                        onChange={(event) =>
-                          onChange(
-                            changeTransform(definition, source, "filter", event.target.value),
-                          )
-                        }
-                      />
-                    </div>
+                        <div className="px-3 py-2">
+                          <Input
+                            size="small"
+                            variant="outlined"
+                            aria-label={source.table + " 数据过滤"}
+                            value={transformValue(definition, source, "filter")}
+                            placeholder="如 id > 0"
+                            onChange={(event) =>
+                              onChange(
+                                changeTransform(definition, source, "filter", event.target.value),
+                              )
+                            }
+                          />
+                        </div>
+                      </>
+                    ) : null}
 
                     <div className="px-2 py-2 text-center">
                       <Button

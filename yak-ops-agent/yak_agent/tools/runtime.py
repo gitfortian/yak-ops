@@ -114,7 +114,10 @@ def execute(
     if op.get("id") == "get_sync_task" and isinstance(data, dict):
         params = data.get("parameters")
         if isinstance(params, dict) and isinstance(params.get("intent"), dict):
-            data = {**data, "parameters": {"scope": params.get("scope"), "intent": params["intent"]}}
+            data = {
+                **data,
+                "parameters": {"scope": params.get("scope"), "intent": params["intent"]},
+            }
     response_cfg = op.get("response") or {}
     if not truncate_output:
         return json.dumps(data, ensure_ascii=False, default=str)

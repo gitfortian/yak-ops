@@ -233,8 +233,8 @@ public class WorkflowInstanceExecuteFunctionControllerTest extends AbstractContr
                 .fromJson("{\"code\":0,\"msg\":\"success\",\"data\":null,\"success\":true,\"failed\":false}",
                         JsonObject.class);
 
-        doNothing().when(executorService).controlWorkflowInstance(any(User.class), eq(workflowInstanceId),
-                eq(ExecuteType.NONE));
+        doNothing().when(executorService).controlWorkflowInstance(
+                any(User.class), eq(projectCode), eq(workflowInstanceId), eq(ExecuteType.NONE));
 
         // When
         final MvcResult mvcResult = mockMvc.perform(post("/projects/{projectCode}/executors/execute", projectCode)

@@ -94,6 +94,27 @@ class SseLifecycleTests(unittest.TestCase):
         self.assertEqual(events[0]["proposal"], proposal)
         self.assertEqual(events[0]["toolCallId"], "call-1")
 
+    def test_typed_proposal_is_emitted_before_tool_result(self) -> None:
+        proposal = {
+            "proposalId": "prop_model_1",
+            "type": "model_draft_proposal",
+            "schemaVersion": 1,
+            "summary": "创建模型草稿",
+            "status": "pending",
+        }
+        events = _forward(
+            ToolResultEndEvent(
+                reply_id="reply-1",
+                tool_call_id="call-2",
+                state=ToolResultState.SUCCESS,
+                metadata={"proposal": proposal},
+            )
+        )
+
+        self.assertEqual([event["type"] for event in events], ["proposal", "tool_result"])
+        self.assertEqual(events[0]["proposal"], proposal)
+        self.assertEqual(events[0]["toolCallId"], "call-2")
+
     def test_hint_block_is_not_forwarded(self) -> None:
         events = _forward(
             HintBlockEvent(

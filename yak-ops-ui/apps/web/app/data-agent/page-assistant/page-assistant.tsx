@@ -11,6 +11,7 @@ import {
 } from "@/service/data-agent";
 
 import { DataAgentPromptComposer } from "../components/DataAgentPromptComposer";
+import { ProposalList } from "../components/proposals/ProposalList";
 import { MessageList } from "../components/workspace/conversation/MessageList";
 import { agentErrorMessage } from "../utils/message-formatters";
 import {
@@ -20,7 +21,7 @@ import {
   agentPageTitle,
   defaultPagePrompts,
 } from "./page-context-labels";
-import { FormProposalCard, type PageAssistantProposalTarget } from "./proposal-card";
+import type { PageAssistantProposalTarget } from "./proposal-card";
 import "./page-assistant.css";
 
 export type PageAssistantProps = {
@@ -28,6 +29,7 @@ export type PageAssistantProps = {
   suggestedPrompts?: string[];
   proposalTarget?: PageAssistantProposalTarget;
   initialPrompt?: string;
+  onInitialPromptConsumed?: () => void;
   handoff?: {
     label: string;
     onHandoff: (summary: string) => void;
@@ -39,6 +41,7 @@ function PageAssistantPanel({
   suggestedPrompts,
   proposalTarget,
   initialPrompt,
+  onInitialPromptConsumed,
   handoff,
   expanded,
   onToggleExpanded,
@@ -60,6 +63,9 @@ function PageAssistantPanel({
   contextRef.current = context;
   const activeKeyRef = useRef("");
   const ensuredSignatureRef = useRef("");
+  const initialPromptSentRef = useRef(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const proposalListRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const contextKey = agentPageContextKey(context);
@@ -149,10 +155,47 @@ function PageAssistantPanel({
     const element = scrollRef.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
-  }, [agent.messages, agent.formProposals.length]);
+  }, [agent.messages, agent.proposals.length]);
+
+  useEffect(() => {
+    const element = proposalListRef.current?.lastElementChild;
+    if (element instanceof HTMLElement) {
+      element.scrollIntoView({ block: "nearest" });
+    }
+  }, [agent.proposals.length]);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const applyOffset = () => {
+      document.documentElement.style.setProperty(
+        "--yak-page-assistant-offset",
+        `${Math.ceil(panel.getBoundingClientRect().width) + 24}px`,
+      );
+    };
+    applyOffset();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(applyOffset) : null;
+    observer?.observe(panel);
+    return () => {
+      observer?.disconnect();
+    };
+  }, []);
 
   const sessionLoading =
     initLoading || Boolean(initError) || !sessionId || agent.isLoading || agent.isRestoringSession;
+
+  useEffect(() => {
+    if (!initialPrompt || sessionLoading || initialPromptSentRef.current) return;
+    initialPromptSentRef.current = true;
+    onInitialPromptConsumed?.();
+    setDraft("");
+    setComposerKey((current) => current + 1);
+    void agent.sendMessage(initialPrompt).then((result) => {
+      if (!result.restoreDraft) return;
+      setDraft(initialPrompt);
+      setComposerKey((current) => current + 1);
+    });
+  }, [agent.sendMessage, initialPrompt, onInitialPromptConsumed, sessionLoading]);
   const prompts =
     suggestedPrompts && suggestedPrompts.length > 0
       ? suggestedPrompts
@@ -193,7 +236,7 @@ function PageAssistantPanel({
     if (!effectiveProposalTarget) throw new Error("当前页面不支持应用修改建议");
     effectiveProposalTarget.applyProposal(proposal);
     try {
-      await agent.resolveFormProposal(proposal.proposalId, "applied");
+      await agent.resolveProposal(proposal.proposalId, "applied");
       toast.success("AI 建议已应用到表单草稿，请检查后手动保存或发布");
     } catch {
       toast.warning("建议已应用到表单，但建议状态同步失败");
@@ -201,11 +244,12 @@ function PageAssistantPanel({
   };
 
   const handleDismissProposal = async (proposalId: string) => {
-    await agent.resolveFormProposal(proposalId, "dismissed");
+    await agent.resolveProposal(proposalId, "dismissed");
   };
 
   return (
     <section
+      ref={panelRef}
       aria-label="Data Agent 页面助手"
       className={[
         "fixed bottom-4 right-4 top-16 z-[90] flex flex-col overflow-hidden rounded-2xl border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)] text-[var(--yak-components-panel-text)] shadow-[0_18px_60px_rgba(18,31,28,0.2)]",
@@ -320,17 +364,25 @@ function PageAssistantPanel({
               )}
             </div>
 
-            {agent.formProposals.length > 0 ? (
-              <div className="max-h-[min(45vh,380px)] shrink-0 space-y-2 overflow-y-auto border-t border-[var(--yak-components-panel-border)] bg-[var(--yak-color-hover)] p-2.5">
-                {agent.formProposals.map((proposal) => (
-                  <FormProposalCard
-                    key={proposal.proposalId}
-                    proposal={proposal}
-                    target={effectiveProposalTarget}
-                    onApply={handleApplyProposal}
-                    onDismiss={handleDismissProposal}
-                  />
-                ))}
+            {agent.proposals.length > 0 ? (
+              <div
+                ref={proposalListRef}
+                className="max-h-[min(45vh,380px)] shrink-0 overflow-y-auto border-t border-[var(--yak-components-panel-border)] bg-[var(--yak-color-hover)] p-2.5"
+              >
+                <ProposalList
+                  proposals={agent.proposals}
+                  context={{
+                    onResolve: agent.resolveProposal,
+                    onSendPrompt: (prompt) =>
+                      agent.sendMessage(prompt).then((result) => !result.restoreDraft),
+                    isSending: agent.isSending,
+                    form: {
+                      target: effectiveProposalTarget,
+                      onApply: handleApplyProposal,
+                      onDismiss: handleDismissProposal,
+                    },
+                  }}
+                />
               </div>
             ) : null}
 
@@ -383,6 +435,7 @@ export function PageAssistant({
   suggestedPrompts,
   proposalTarget,
   initialPrompt,
+  onInitialPromptConsumed,
   handoff,
 }: PageAssistantProps) {
   const [open, setOpen] = useState(Boolean(initialPrompt));
@@ -391,15 +444,11 @@ export function PageAssistant({
   useEffect(() => {
     if (!open) return;
     document.body.dataset.yakPageAssistant = "open";
-    document.documentElement.style.setProperty(
-      "--yak-page-assistant-offset",
-      expanded ? "664px" : "464px",
-    );
     return () => {
       delete document.body.dataset.yakPageAssistant;
       document.documentElement.style.removeProperty("--yak-page-assistant-offset");
     };
-  }, [expanded, open]);
+  }, [open]);
 
   if (!context) return null;
 
@@ -422,6 +471,7 @@ export function PageAssistant({
           suggestedPrompts={suggestedPrompts}
           proposalTarget={proposalTarget}
           initialPrompt={initialPrompt}
+          onInitialPromptConsumed={onInitialPromptConsumed}
           handoff={handoff}
           expanded={expanded}
           onToggleExpanded={() => setExpanded((value) => !value)}

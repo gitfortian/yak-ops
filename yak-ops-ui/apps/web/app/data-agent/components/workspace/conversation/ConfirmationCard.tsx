@@ -1,6 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 
-import { TOOL_LABELS } from "../../../model/constants";
+import { useAgentCatalog } from "@/hooks/useAgentCatalog";
+import { resolveToolLabel } from "@/service/data-agent/catalog";
 import type { PendingConfirmation } from "../../../model/types";
 import { formatToolInput } from "../../../utils/message-formatters";
 
@@ -9,10 +10,8 @@ type ConfirmationCardProps = {
   onResolve: (approved: boolean) => void;
 };
 
-export function ConfirmationCard({
-  event,
-  onResolve,
-}: ConfirmationCardProps) {
+export function ConfirmationCard({ event, onResolve }: ConfirmationCardProps) {
+  const catalog = useAgentCatalog();
   return (
     <div className="mt-3 rounded-[14px] border border-[#ead9b7] bg-[#fffaf2] p-3.5">
       <div className="flex items-center gap-2 text-[13px] font-semibold text-[#745b32]">
@@ -24,12 +23,9 @@ export function ConfirmationCard({
       </p>
       <div className="flex flex-col gap-2">
         {event.toolCalls.map((toolCall) => (
-          <div
-            key={toolCall.id}
-            className="rounded-lg border border-[#eee2cc] bg-white/80 p-2.5"
-          >
+          <div key={toolCall.id} className="rounded-lg border border-[#eee2cc] bg-white/80 p-2.5">
             <div className="text-xs font-medium text-[#51442f]">
-              {TOOL_LABELS[toolCall.name] ?? toolCall.name}
+              {resolveToolLabel(toolCall.name, catalog)}
             </div>
             {toolCall.input ? (
               <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-[#faf7f1] p-2 text-[11px] leading-5 text-[#756b5a]">

@@ -18,7 +18,7 @@ from yak_agent.workspace import SessionWorkspace
 from yak_agent.yak_client import YakAuth
 
 _TASK_TOOLS = {"TaskCreate", "TaskGet", "TaskList", "TaskUpdate"}
-_PROFILES = ("data-sync", "schedule", "planning", "general")
+_PROFILES = ("data-sync", "schedule", "data-quality", "planning", "general")
 
 
 def _settings(profile: str) -> Settings:

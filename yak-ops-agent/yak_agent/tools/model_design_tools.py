@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,9 +13,12 @@ from agentscope.message import TextBlock, ToolResultState
 from agentscope.tool import FunctionTool, ToolChunk
 
 from yak_agent.model_design import ModelDesign, parse_design, render_ddl, render_markdown
+from yak_agent.model_draft import build_model_draft_payload
 from yak_agent.service import persistence
+from yak_agent.tools.proposal_envelope import new_proposal
 
 _MAX_DESIGN_CHARS = 200_000
+_DESIGN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 def _summary(design: ModelDesign, json_path: Path, md_path: Path) -> str:
@@ -29,7 +33,11 @@ def _summary(design: ModelDesign, json_path: Path, md_path: Path) -> str:
     )
 
 
-def build_model_design_tools(workspace: Any, project_code: int) -> list[FunctionTool]:
+def build_model_design_tools(
+    workspace: Any,
+    project_code: int,
+    proposal_sink: Any | None = None,
+) -> list[FunctionTool]:
     if workspace is None:
         return []
     root = Path(workspace.root)
@@ -112,4 +120,87 @@ def build_model_design_tools(workspace: Any, project_code: int) -> list[Function
             },
         )
 
-    return [FunctionTool(save_model_design, is_read_only=True, is_concurrency_safe=True)]
+    async def propose_model_draft(
+        design_id: str,
+        dwh_id: str,
+        table_name: str = "",
+        table_type: str = "",
+        cn_name: str = "",
+        bus_process_id: str = "",
+    ) -> ToolChunk:
+        """Create a user-confirmed model draft proposal from a saved model design.
+
+        This never writes to the platform: it returns a pending proposal that the user
+        applies in the UI. The design must already be saved by save_model_design.
+        dwh_id comes from list_dw_layers; DETAIL tables also require bus_process_id from
+        list_business_processes. When the design contains multiple physical tables,
+        pass table_name to choose one.
+
+        Args:
+            design_id: Saved design id from save_model_design.
+            dwh_id: Warehouse layer id from list_dw_layers.
+            table_name: Physical table name; optional when the design has one table.
+            table_type: Optional platform type: DIMENSION, DETAIL, SUMMARY or SOURCE.
+            cn_name: Optional Chinese table name; defaults to the design logical name.
+            bus_process_id: Required for DETAIL tables; id from list_business_processes.
+        """
+        try:
+            design_key = str(design_id or "").strip()
+            if not _DESIGN_ID.fullmatch(design_key):
+                raise ValueError("design_id is invalid")
+            json_path = root / "models" / f"{design_key}.json"
+            if not json_path.is_file():
+                raise ValueError(f"design {design_key!r} not found; call save_model_design first")
+            stored = json.loads(json_path.read_text(encoding="utf-8"))
+            raw_design = stored.get("design") if isinstance(stored, dict) else stored
+            design = parse_design(raw_design)
+            if design.project_code is not None and design.project_code != project_code:
+                raise ValueError("design project_code does not match the session project")
+            draft_payload, warnings = build_model_draft_payload(
+                design,
+                table_name=table_name,
+                dwh_id=dwh_id,
+                table_type=table_type,
+                cn_name=cn_name,
+                bus_process_id=bus_process_id,
+            )
+            table = draft_payload["table"]
+            fields = draft_payload["fields"]
+            if proposal_sink is None:
+                raise ValueError("当前会话不支持模型草稿提案")
+            summary = (
+                f"根据设计 {design_key} 创建模型草稿：{table['tableName']} "
+                f"（{table['tableType']}，{len(fields)} 个字段）"
+            )
+            proposal = new_proposal("model_draft_proposal", summary, warnings, draft_payload)
+            proposal_sink(proposal)
+        except (ValueError, TypeError, json.JSONDecodeError, OSError) as ex:
+            return ToolChunk(
+                content=[
+                    TextBlock(
+                        text=(
+                            f"ModelDraftProposalError: {str(ex)[:2000]} "
+                            "请修正参数后重试；不要声称已创建平台对象。"
+                        )
+                    )
+                ],
+                state=ToolResultState.ERROR,
+            )
+        return ToolChunk(
+            content=[
+                TextBlock(
+                    text=(
+                        f"已生成模型草稿提案：{summary}\n"
+                        "- 状态：待用户确认；在界面点击“创建模型草稿”后才会写入平台。\n"
+                        "- 不会自动生成版本、发布或创建同步任务。"
+                    )
+                )
+            ],
+            state=ToolResultState.SUCCESS,
+            metadata={"proposal": proposal},
+        )
+
+    return [
+        FunctionTool(save_model_design, is_read_only=True, is_concurrency_safe=True),
+        FunctionTool(propose_model_draft, is_read_only=True, is_concurrency_safe=False),
+    ]

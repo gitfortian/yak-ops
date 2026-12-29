@@ -18,6 +18,7 @@ RISK_LEVELS = frozenset({"readonly", "write", "destructive"})
 # profile, inventory projections are the minimal read-only subset used by the
 # planning profile.
 SURFACES = frozenset({"platform", "domain", "inventory", "page"})
+UI_CATEGORIES = frozenset({"exploring", "changed", "ran", "other"})
 
 
 def operation_risk(op: dict[str, Any]) -> str:
@@ -42,6 +43,35 @@ def operation_surface(op: dict[str, Any]) -> str:
     return surface
 
 
+def operation_ui(op: dict[str, Any]) -> dict[str, str]:
+    """Optional UI metadata; the catalog derives defaults when it is absent."""
+    ui = op.get("ui")
+    if ui is None:
+        return {}
+    if not isinstance(ui, dict):
+        raise YakApiError(f"operation {op.get('id')!r} ui must be a mapping")
+    unknown = set(ui) - {"label", "category"}
+    if unknown:
+        raise YakApiError(
+            f"operation {op.get('id')!r} ui has unsupported fields: {sorted(unknown)}"
+        )
+    result: dict[str, str] = {}
+    label = ui.get("label")
+    if label is not None:
+        if not isinstance(label, str) or not label.strip():
+            raise YakApiError(f"operation {op.get('id')!r} ui.label must be a non-empty string")
+        result["label"] = label.strip()
+    category = ui.get("category")
+    if category is not None:
+        if category not in UI_CATEGORIES:
+            raise YakApiError(
+                f"operation {op.get('id')!r} ui.category {category!r} is unsupported; "
+                f"expected one of {sorted(UI_CATEGORIES)}"
+            )
+        result["category"] = str(category)
+    return result
+
+
 def is_read_only(op: dict[str, Any]) -> bool:
     """The permission flag is derived only from the reviewed risk level."""
     return operation_risk(op) == "readonly"
@@ -55,6 +85,7 @@ def load_operations() -> list[dict[str, Any]]:
     for op in operations:
         operation_risk(op)
         operation_surface(op)
+        operation_ui(op)
     return operations
 
 

@@ -1,7 +1,7 @@
 # Agent 结构化交互 v2：协议与数据同步创建流程（详细设计）
 
-Status: Phase 1 已实现（2026-11-24），Phase 2 待做
-Last updated: 2026-11-24
+Status: 设计稿 / 未合入当前分支（历史状态：Phase 1 曾在旧分支实现，2026-11-24；当前 `commercial/2.1.0` 以 Proposal Envelope 为唯一提案协议）
+Last updated: 2026-12-28
 Supersedes: `structured-interaction-plan.md`（v1 概览，保留作背景）
 Scope: GenUI 交互协议 + `data-sync.create-task` 场景；不改 Java API；前端只改 Data Agent。
 

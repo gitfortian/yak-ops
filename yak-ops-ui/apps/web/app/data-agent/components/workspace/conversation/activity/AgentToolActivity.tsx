@@ -8,7 +8,8 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { TOOL_LABELS } from "../../../../model/constants";
+import { useAgentCatalog } from "@/hooks/useAgentCatalog";
+import { resolveToolLabel } from "@/service/data-agent/catalog";
 import type { AgentActivity } from "../../../../model/types";
 import { toolStatusLabel } from "../../../../utils/message-formatters";
 
@@ -46,12 +47,12 @@ export function AgentToolActivity({
           : status === "awaiting-confirmation"
             ? ShieldCheck
             : CheckCircle2;
+  const catalog = useAgentCatalog();
   const duration = formatDuration(
     activity.startedAt,
     status === "running" ? undefined : activity.completedAt,
   );
-  const toolLabel =
-    TOOL_LABELS[activity.toolName ?? ""] ?? activity.toolName ?? "工具调用";
+  const toolLabel = resolveToolLabel(activity.toolName, catalog);
   const runningLabel =
     activity.phase === "preparing"
       ? "生成参数"
@@ -96,10 +97,7 @@ export function AgentToolActivity({
               : "text-[#7b9184]")
         }
       >
-        <StatusIcon
-          size={12}
-          className={status === "running" ? "animate-spin" : ""}
-        />
+        <StatusIcon size={12} className={status === "running" ? "animate-spin" : ""} />
         {status === "completed"
           ? null
           : status === "running"
@@ -107,9 +105,7 @@ export function AgentToolActivity({
             : toolStatusLabel(status)}
       </span>
       {duration ? (
-        <span className="shrink-0 text-xs tabular-nums text-[#9aa39f]">
-          {duration}
-        </span>
+        <span className="shrink-0 text-xs tabular-nums text-[#9aa39f]">{duration}</span>
       ) : null}
       <ChevronRight
         size={14}

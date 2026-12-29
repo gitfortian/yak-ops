@@ -1,8 +1,8 @@
 import { requestJson, sessionPath } from "./http.ts";
 import type {
-  AgentFormProposal,
   AgentFormProposalStatus,
   AgentPageContext,
+  AgentProposal,
   AgentRequestIdentity,
   AgentSessionCreateResult,
   AgentSessionHistory,
@@ -22,16 +22,26 @@ function pageContextBody(context: AgentPageContext) {
   return body;
 }
 
+export interface AgentSessionCreateOptions {
+  pageContext?: AgentPageContext;
+  profile?: string;
+}
+
 export async function createAgentSession(
   identity: AgentRequestIdentity,
-  pageContext?: AgentPageContext,
+  options: AgentSessionCreateOptions = {},
   signal?: AbortSignal,
 ): Promise<AgentSessionCreateResult> {
+  const body: Record<string, string> = options.pageContext
+    ? pageContextBody(options.pageContext)
+    : {};
+  const profile = options.profile?.trim();
+  if (profile) body.profile = profile;
   return requestJson<AgentSessionCreateResult>(
     "/agent/sessions",
     identity,
-    pageContext
-      ? { method: "POST", body: JSON.stringify(pageContextBody(pageContext)) }
+    Object.keys(body).length > 0
+      ? { method: "POST", body: JSON.stringify(body) }
       : { method: "POST" },
     signal,
   );
@@ -43,8 +53,8 @@ export async function resolveAgentFormProposal(
   status: Extract<AgentFormProposalStatus, "applied" | "dismissed">,
   identity: AgentRequestIdentity,
   signal?: AbortSignal,
-): Promise<{ proposal: AgentFormProposal }> {
-  return requestJson<{ proposal: AgentFormProposal }>(
+): Promise<{ proposal: AgentProposal }> {
+  return requestJson<{ proposal: AgentProposal }>(
     sessionPath(sessionId) + "/proposals/" + encodeURIComponent(proposalId),
     identity,
     {

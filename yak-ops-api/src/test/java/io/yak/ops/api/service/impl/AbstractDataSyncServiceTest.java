@@ -1,11 +1,13 @@
 package io.yak.ops.api.service.impl;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import io.yak.ops.api.dto.datasync.DataSyncPublishRequest;
 import io.yak.ops.api.service.DataSyncExecutorService;
+import io.yak.ops.api.service.DataSyncPreflightService;
 import io.yak.ops.api.service.ExecutorService;
 import io.yak.ops.api.service.ProjectService;
 import io.yak.ops.api.service.TaskInstanceService;
@@ -16,6 +18,7 @@ import io.yak.ops.common.enums.ReleaseState;
 import io.yak.ops.common.enums.TaskExecuteType;
 import io.yak.ops.common.enums.WorkflowExecutionStatus;
 import io.yak.ops.common.utils.JSONUtils;
+import io.yak.ops.api.vo.DataSyncPreflightVO;
 import io.yak.ops.dao.AlertDao;
 import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.DataSyncRecoveryPoint;
@@ -79,6 +82,8 @@ abstract class AbstractDataSyncServiceTest {
     protected TaskInstanceService taskInstanceService;
     @Mock
     protected ExecutorService executorService;
+    @Mock
+    protected DataSyncPreflightService preflightService;
 
     protected DataSyncDefinitionServiceImpl definitionService;
     protected DataSyncInstanceServiceImpl instanceService;
@@ -91,7 +96,7 @@ abstract class AbstractDataSyncServiceTest {
         definitionService = new DataSyncDefinitionServiceImpl(
                 projectService, alertDao, alertGroupDao, dataSourceDao, taskDefinitionDao,
                 taskInstanceDao, workflowDefinitionDao, workflowInstanceDao, workflowTaskRelationDao,
-                workflowDefinitionService);
+                workflowDefinitionService, preflightService);
         instanceService = new DataSyncInstanceServiceImpl(projectService, taskDefinitionDao, taskInstanceDao,
                 workflowDefinitionDao, workflowInstanceDao, dataSyncExecutionReportService,
                 dataSyncRecoveryPointDao, dataSyncExecutorService);
@@ -99,6 +104,12 @@ abstract class AbstractDataSyncServiceTest {
                 .thenAnswer(invocation -> taskDefinition(invocation.getArgument(0)));
         lenient().when(workflowDefinitionDao.queryByCode(anyLong()))
                 .thenAnswer(invocation -> Optional.of(onlineWorkflow(invocation.getArgument(0))));
+        lenient().when(preflightService.check(any(), anyLong(), any()))
+                .thenReturn(DataSyncPreflightVO.builder()
+                        .errors(Collections.emptyList())
+                        .warnings(Collections.emptyList())
+                        .targets(Collections.emptyList())
+                        .build());
     }
 
     protected static DataSyncExecutionDailyRow dailyRow(String day, int executeType, int state, long count) {

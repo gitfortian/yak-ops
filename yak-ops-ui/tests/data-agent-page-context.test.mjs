@@ -51,12 +51,20 @@ test("list page context omits objectId and produces a stable signature", () => {
 
 test("labels and default prompts cover registered pages", () => {
   assert.equal(agentPageTitle("data-sync.task.editor"), "同步任务编辑");
+  assert.equal(agentPageTitle("modeling.dimension.workbench"), "维度模型工作台");
+  assert.equal(agentPageTitle("modeling.indicator.workbench"), "指标工作台");
   assert.equal(agentPageTabLabel("instances"), "执行实例");
+  assert.equal(agentPageTabLabel("editor"), "模型编辑");
+  assert.equal(agentPageTabLabel("atom"), "原子指标");
+  assert.equal(agentPageTabLabel("derived"), "派生指标");
+  assert.equal(agentPageTabLabel("composite"), "复合指标");
   assert.equal(
     agentPageContextKey({ page: "data-sync.task.list", objectType: "data-sync-task" }),
     "data-sync.task.list|data-sync-task|",
   );
   assert.ok(defaultPagePrompts("data-sync.task.list").length > 0);
+  assert.ok(defaultPagePrompts("modeling.dimension.workbench").length > 0);
+  assert.ok(defaultPagePrompts("modeling.indicator.workbench").length > 0);
 });
 
 test("page session and proposal requests follow the agent HTTP contract", async () => {
@@ -80,9 +88,11 @@ test("page session and proposal requests follow the agent HTTP contract", async 
   try {
     const identity = { userId: "u-1", workspaceId: "1" };
     const session = await createAgentSession(identity, {
-      page: "data-sync.task.list",
-      objectType: "data-sync-task",
-      tab: "list",
+      pageContext: {
+        page: "data-sync.task.list",
+        objectType: "data-sync-task",
+        tab: "list",
+      },
     });
     assert.equal(session.sessionId, "sid-1");
     assert.equal(calls[0].url, "/yak-ops/agent-api/agent/sessions");

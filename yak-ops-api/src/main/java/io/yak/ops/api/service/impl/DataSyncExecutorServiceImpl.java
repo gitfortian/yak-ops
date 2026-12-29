@@ -74,11 +74,13 @@ public class DataSyncExecutorServiceImpl implements DataSyncExecutorService {
         }
         switch (action) {
             case STOP:
-                executorService.controlWorkflowInstance(user, workflow.getId(), ExecuteType.STOP);
+                executorService.controlWorkflowInstance(
+                        user, instance.getProjectCode(), workflow.getId(), ExecuteType.STOP);
                 return null;
             case RERUN:
                 ensureNoOtherActiveWorkflow(workflow);
-                executorService.controlWorkflowInstance(user, workflow.getId(), ExecuteType.REPEAT_RUNNING);
+                executorService.controlWorkflowInstance(
+                        user, instance.getProjectCode(), workflow.getId(), ExecuteType.REPEAT_RUNNING);
                 return null;
             default:
                 throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "action");

@@ -52,6 +52,7 @@ pages:
     tools:
       - get_sync_task
       - preview_sync_task
+      - preflight_sync_task
       - list_sync_instances
       - get_sync_instance_detail
       - query_task_log
@@ -72,11 +73,38 @@ pages:
         /tables/*/source/table: string
         /tables/*/target: string
         /tables/*/chunkKey: string
-        /tables/*/projection: string
-        /tables/*/filter: string
-        /tables/*/primary-keys: string
         /execution/parallelism: integer
         /execution/timeZone: string
       sensitive_paths: [/source/password, /sink/password]
       max_patch_bytes: 16384
       max_items: 100
+
+  # Modeling workbench: read-only pre-publish review; submit/publish stays manual.
+  - id: modeling.dimension.workbench
+    title: 维度模型工作台
+    object_types: [dimension-model]
+    object_id_required: true
+    tabs: [editor]
+    prompt: modeling-dimension-workbench
+    tools:
+      - get_dimension
+      - get_dimension_fields
+      - get_dimension_versions
+      - get_dimension_publish_history
+      - list_dw_layers
+      - list_business_processes
+
+  # Indicator workbench: read-only pre-submit review for atom/derived/composite indicators.
+  - id: modeling.indicator.workbench
+    title: 指标工作台
+    object_types: [indicator-model]
+    object_id_required: true
+    tabs: [atom, derived, composite]
+    prompt: modeling-indicator-workbench
+    tools:
+      - get_atom_indicator
+      - get_atom_indicator_versions
+      - get_derived_indicator
+      - get_derived_indicator_versions
+      - get_composite_indicator
+      - get_composite_indicator_versions

@@ -1,6 +1,7 @@
 package io.yak.ops.plugin.task.datasync;
 
 import io.yak.ops.plugin.task.datasync.pipeline.PipelineValidator;
+import io.yak.ops.plugin.task.datasync.pipeline.SyncDefaults;
 import io.yak.ops.plugin.task.datasync.mapping.TableMapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -324,25 +325,57 @@ class DataSyncParametersTest {
 
     @Test
     void acceptsBoundedJdbcSourceAndReusesPipelineTransforms() {
-        DataSyncParameters parameters = valid();
-        ObjectNode definition = (ObjectNode) parameters.getDefinition();
-        ObjectNode source = (ObjectNode) definition.path("source");
-        source.put("type", "jdbc");
-        source.remove("scan.startup.mode");
-        source.put("scan.fetch-size", 500);
-        source.put("scan.split-size", 50000);
-        ((ObjectNode) definition.path("pipeline")).put("execution.runtime-mode", "BATCH");
-        definition.putArray("transform")
-                .addObject()
-                .put("source-table", "src_db.orders")
-                .put("projection", "id,amount")
-                .put("filter", "id > 0")
-                .put("primary-keys", "id");
+        String previous = System.getProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY);
+        System.setProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY, "true");
+        try {
+            DataSyncParameters parameters = valid();
+            ObjectNode definition = (ObjectNode) parameters.getDefinition();
+            ObjectNode source = (ObjectNode) definition.path("source");
+            source.put("type", "jdbc");
+            source.remove("scan.startup.mode");
+            source.put("scan.fetch-size", 500);
+            source.put("scan.split-size", 50000);
+            ((ObjectNode) definition.path("pipeline")).put("execution.runtime-mode", "BATCH");
+            definition.putArray("transform")
+                    .addObject()
+                    .put("source-table", "src_db.orders")
+                    .put("projection", "id,amount")
+                    .put("filter", "id > 0")
+                    .put("primary-keys", "id");
 
-        assertTrue(parameters.checkParameters());
+            assertTrue(parameters.checkParameters());
 
-        ((ObjectNode) definition.path("pipeline")).put("execution.runtime-mode", "STREAMING");
-        assertFalse(parameters.checkParameters());
+            ((ObjectNode) definition.path("pipeline")).put("execution.runtime-mode", "STREAMING");
+            assertFalse(parameters.checkParameters());
+        } finally {
+            restoreTransformProperty(previous);
+        }
+    }
+
+    @Test
+    void rejectsTransformsWhenRuntimeDoesNotSupportThem() {
+        String previous = System.getProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY);
+        System.clearProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY);
+        try {
+            DataSyncParameters parameters = valid();
+            ((ObjectNode) parameters.getDefinition()).putArray("transform")
+                    .addObject()
+                    .put("source-table", "src_db.orders")
+                    .put("primary-keys", "id");
+            assertFalse(parameters.checkParameters());
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class, parameters::validate);
+            assertTrue(error.getMessage().contains("not supported by current runtime"));
+        } finally {
+            restoreTransformProperty(previous);
+        }
+    }
+
+    private static void restoreTransformProperty(String previous) {
+        if (previous == null) {
+            System.clearProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY);
+        } else {
+            System.setProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY, previous);
+        }
     }
 
     @Test
@@ -424,18 +457,24 @@ class DataSyncParametersTest {
 
     @Test
     void acceptsNativeTransformAndChunkKeyConfiguration() {
-        DataSyncParameters parameters = valid();
-        ObjectNode definition = (ObjectNode) parameters.getDefinition();
-        ((ObjectNode) definition.path("source"))
-                .put("scan.incremental.snapshot.chunk.key-column", "src_db.orders:id");
-        definition.putArray("transform")
-                .addObject()
-                .put("source-table", "src_db.orders")
-                .put("primary-keys", "tenant_id,id")
-                .put("projection", "*,name AS user_name")
-                .put("filter", "id > 0");
+        String previous = System.getProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY);
+        System.setProperty(SyncDefaults.TRANSFORM_SUPPORTED_PROPERTY, "true");
+        try {
+            DataSyncParameters parameters = valid();
+            ObjectNode definition = (ObjectNode) parameters.getDefinition();
+            ((ObjectNode) definition.path("source"))
+                    .put("scan.incremental.snapshot.chunk.key-column", "src_db.orders:id");
+            definition.putArray("transform")
+                    .addObject()
+                    .put("source-table", "src_db.orders")
+                    .put("primary-keys", "tenant_id,id")
+                    .put("projection", "*,name AS user_name")
+                    .put("filter", "id > 0");
 
-        assertTrue(parameters.checkParameters());
+            assertTrue(parameters.checkParameters());
+        } finally {
+            restoreTransformProperty(previous);
+        }
     }
 
     @Test

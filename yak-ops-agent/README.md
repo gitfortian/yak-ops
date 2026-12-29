@@ -34,7 +34,7 @@ prompts/
 
 | 能力 | 说明 |
 | --- | --- |
-| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`；建模技能 `intelligent-modeling`（需求 → 完整模型设计，planning profile）；平台技能 `current-time`、`project-inspection`（跨域巡检）。模型按需加载正文，脚本在 analysis 组执行 |
+| **Skill（技能）** | `yak_agent/skills/<domain>/<scenario>/` 标准包：`SKILL.md` + `manifest.yaml` + 可选 `scripts/`、`references/`、`assets/`。数据同步场景 `data-sync-create-task`、`data-sync-change-task`、`data-sync-troubleshooting`、`data-sync-overview`、`data-sync-verify-change`；调度场景 `schedule-overview`、`schedule-troubleshooting`、`schedule-action`、`schedule-impact`（工作流依赖与删除影响）；数据质量场景 `data-quality-overview`、`data-quality-troubleshooting`、`data-quality-action`；建模技能 `intelligent-modeling`（需求 → 完整模型设计 → 模型/原子指标草稿提案，planning profile）、`modeling-standard-check`（字段标准落标只读检查）；平台技能 `current-time`、`project-inspection`（跨域巡检）、`requirement-planning`（跨域实施计划与验收）。模型按需加载正文，脚本在 analysis 组执行 |
 | **审计留痕** | 每次工具调用落 JSONL（`logs/audit/YYYY-MM-DD.jsonl`，`YAK_AGENT_AUDIT_DIR` 可改）：时间、工具、脱敏参数、成功与否、耗时——`parameters_json` 类参数只记占位符，不落盘数据源凭据 |
 | **短期记忆** | Agent 内部 context：同一会话内后续问题复用已取数据（省 token） |
 | **长期记忆** | ReMe 跨会话记忆（`daily/` + `digest/`）加一条常驻 profile：用户显式设定的称呼/偏好随 system prompt 注入，默认 300 token，「你是谁」类问题首轮即可用，无需先检索。详见下节 |
@@ -57,10 +57,23 @@ prompts/
   - `schedule` = platform + 调度域 domain/inventory；
   - `general`（运维/巡检视图）= platform + 所有域 inventory + 各域**只读**域工具（概览/详情/preview）+ analysis，**没有写工具**；
   - `planning` = platform + 所有域 inventory，没有 analysis、没有写工具。
-- **任务规划**：所有 profile 常驻 `TaskCreate/TaskList/TaskGet/TaskUpdate`，用于多阶段任务的拆解、依赖与进度跟踪；任务随 `AgentState.tasks_context` 持久化，不触发 HITL，也不授予写权限。使用规则见 `prompts/sections/tasks.md`。
+- **任务规划**：所有 profile 常驻 `TaskCreate/TaskList/TaskGet/TaskUpdate`，用于多阶段任务的拆解、依赖与进度跟踪；任务随 `AgentState.tasks_context` 持久化，不触发 HITL，也不授予写权限。需要交付用户审核/交接/验收的业务实施计划由 `planning` profile 的 `propose_execution_plan` 生成计划卡与 `plans/<id>.json|md`，任务清单不替代业务计划。使用规则见 `prompts/sections/tasks.md`。
 - **技能过滤**：按所属域和 `required_tools` 可见性加载，写侧场景不会出现在只读 profile 里。
-- **域声明**：`skills/<domain>/domain.yaml` 声明 prompt 片段、场景技能、工具域和 inventory 清单；校验场景 `SKILL.md`、prompt 文件、inventory 工具的 surface 与 allowlist。没有 `domain.yaml` 时按旧行为加载。
-- **选择 profile**：`YAK_AGENT_PROFILE=data-sync|schedule|general|planning`。页面上下文按会话切换 profile 是后续项。
+- **域声明**：`skills/<domain>/domain.yaml` 声明 `display_name`、`description`、prompt 片段、场景技能、工具域和 inventory 清单；校验场景 `SKILL.md`、prompt 文件、inventory 工具的 surface 与 allowlist。没有 `domain.yaml` 时按旧行为加载。
+- **选择 profile**：`YAK_AGENT_PROFILE` 决定服务端默认 profile；前端新建会话时从 `GET /agent/catalog` 读取可用 profile，通过 `POST /agent/sessions {profile}` 选择能力域（页面会话仍由 `pages.yaml` 固定工具面）。选择结果按工作空间保存在浏览器本地。
+- **能力目录**：`GET /agent/catalog` 返回 `defaultProfile`、`profiles[]` 与 `tools{}`（`label` / `category` / `domain` / `risk` / `surface` / `readOnly`）。前端工具标签与活动分组直接读取目录，未识别工具回退原始 id；新增工具只需改注册表与 allowlist，无需改前端映射。
+
+### 接入新 API / 新能力（配置清单）
+
+新增一个可由 Agent 调用的 REST 接口，默认只需要配置，不需要改 Python/TS 核心代码：
+
+1. **OpenAPI 契约**：确认接口已有 `operationId`；如需新接口/字段，按仓库规范先改 OpenAPI 并生成类型。
+2. **评审白名单**：在 `agent-allowlist.yaml` 增加一条 `operationId` + `tool`（工具名）+ `domain` + `surface`（`platform`/`domain`/`inventory`/`page`）+ `risk`（`readonly`/`write`/`destructive`）。只有 `script`/`sdk` 类非模型工具才需要 `kind`。
+3. **工具注册表**：在 `operations.yaml` 增加同名 `id` 记录：`domain`、`surface`、`risk`、`method`、`path`、`summary`、`description`、`params`（query/body/path，`as` 映射线上字段，`enum`/`min`/`max`/`json`/`const`/`inject` 按需）。`ui.label` / `ui.category`（`exploring`/`changed`/`ran`/`other`）可选；缺省用 `summary` 去掉末尾括注作为标签，按 `risk` 推断活动分组。
+4. **新业务域**（可选）：增加 `skills/<domain>/domain.yaml`（`name`/`display_name`/`description`/`prompt`/`scenarios`/`tool_domains`/`inventory_tools`）、`prompts/domains/<domain>.md` 和场景技能 `SKILL.md`；profile 会自动出现在能力目录和前端选择器中。
+5. **校验**：运行 `python ../yak-ops-openapi/scripts/check_agent_operations.py`，补充/运行 `tests/` 与黄金用例，确认新工具在对应 profile 可见、风险与 HITL 行为正确。目录接口会立即返回新工具的中文标签/分类，前端活动时间线、确认卡自动生效。
+
+写操作由 `risk=write|destructive` 自动进入 HITL 确认暂停，不需要前端额外适配。只有需要专用交互卡片（如模型/指标草稿、实施计划）或页面助手上下文时，才需要额外实现后端提案工具 + 前端 `proposal-parsers.ts` / `proposal-card-registry.tsx` 或 `pages.yaml` 页面声明；普通查询与变更工具不需要。
 
 ### 长期记忆
 
@@ -156,15 +169,15 @@ uv run python smoke/golden_eval.py --static
 上游 `e90a07f3c9 chore(ci): keep frontend workflow only` 已移除 agent 的 GitHub Actions
 workflow，本分支以本地检查为门禁，提交前必须全部通过：
 
-1. `python -m unittest discover -s tests -q`（482+ 用例）；
+1. `python -m unittest discover -s tests -q`（659 用例）；
 2. `ruff check` / `ruff format --check`（`yak_agent tests smoke`）；
 3. `python ../yak-ops-openapi/scripts/check_agent_operations.py`（allowlist/registry/OpenAPI 一致）；
-4. `python smoke/golden_eval.py --static`（21 条黄金用例的工具面可见性）；
+4. `python smoke/golden_eval.py --static`（43 条黄金用例的工具面可见性）；
 5. 开发完成后先做深度 review，再本地提交；不推送。
 
 ## 评估（黄金问题）
 
-- 用例定义在 `skills/<domain>[/<scenario>]/evals/golden.yaml`：E1–E11（data-sync）、S1–S7（调度/跨域）、I1–I3（巡检），共 21 条；
+- 用例定义在 `skills/<domain>[/<scenario>]/evals/golden.yaml`：E1–E11（data-sync）、S1–S9 + W1–W2（调度/跨域/依赖影响）、Q1–Q7（数据质量）、I1–I3（巡检）、M1–M8（智能建模/发布前检查/标准落标/指标检查）、P1–P3（跨域实施计划），共 43 条；
 - 每条断言工具轨迹：必须/任选工具、禁止工具、是否激活 analysis、单次结果是否超过 8KB（非 analysis 工具；analysis 工具单独计数），可选回答关键词；
 - 静态检查（CI 可跑，不需要模型/后端）：
 
@@ -215,7 +228,7 @@ workflow，本分支以本地检查为门禁，提交前必须全部通过：
 - 报告包含工作流定义负责人（`userName`，定义负责人而非值班人）；定义缺失时显示“未提供”；
 - `--alert` 可推送 webhook（`generic`/`wecom`/`dingtalk`），默认只发 high，持续异常按冷却窗口抑制；`--alert-dry-run` 只预览不发送。
 
-## 智能建模（v0）
+## 智能建模（v0 设计 / v1 模型草稿）
 
 从业务需求走到**完整模型设计**，不创建同步任务、调度或任何平台对象：
 
@@ -223,25 +236,64 @@ workflow，本分支以本地检查为门禁，提交前必须全部通过：
 YAK_AGENT_PROFILE=planning .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> "给电商订单做每日销售分析模型：粒度商品-日，销售额=order_items.price 求和，目标层 DWS"
 ```
 
-- 只读盘点：数据源/表/字段、已有同步任务、业务过程、分层、维度、原子/派生/复合指标；
+- 只读盘点：数据源/表/字段、已有同步任务、数据域、业务过程、分层、维度、原子/派生/复合指标、字段标准/编码标准/命名词典；
 - 设计产物：`models/<id>.json`（结构化模型：需求/盘点/总线矩阵/维度/事实/指标/物理表/映射/质量/假设）+ `models/<id>.md`；
 - DDL：host 根据物理模型生成 **Doris DDL 草案**，不发布、不执行；
 - 校验：schema、类型、对象引用 provenance、主外键、指标依赖；跨引用缺口以 `validation_warnings` 返回；
 - 边界：模型设计通过 `save_model_design` 保存；建表、建同步、配调度都不在本能力内。
+- v1 模型草稿：planning profile 可用 `propose_model_draft` 生成 `model_draft_proposal`；
+  用户在前端确认后创建 `submit=false` 的平台模型与字段草稿（不生成版本、不发布 DDL、不建同步任务，指标需后续确认）。
+- v2 原子指标草稿：planning profile 可用 `propose_metric_draft` 从设计中的**新建原子指标**生成 `metric_draft_proposal`；
+  `domain_id`/`bus_process_id`/可选 `bus_type_id`/`unit_id` 必须来自盘点工具，用户确认后复用既有
+  `POST /projects/{code}/modeling/atom-indicators` 创建 `submit=false` 草稿（不生成版本、不发布、不创建派生/复合指标，不自动绑定标准），
+  创建成功可深链 `/kimball/indicators/atom?indicatorId=<id>` 打开（刷新保持）。
+- 标准落标只读检查（Phase 4 M11）：planning/general 提供宿主工具 `audit_dimension_standards(dimension_id)`，
+  只读汇总字段数、已绑定/一致/不一致、未落标字段与同名候选字段标准、编码标准候选、snake_case 命名警告；
+  不修改字段、不绑定/创建标准；技能 `modeling-standard-check`。
+- 指标工作台只读检查（Phase 4 M12）：`modeling.indicator.workbench` 页面助手覆盖原子/派生/复合指标，
+  读取指标详情与版本历史输出发布前检查清单；页面按 tab 限定类型并绑定 `indicator_id == objectId`，
+  不提交版本、不发布。
+
+## 跨域实施计划（M4）
+
+`planning` profile 通过 `requirement-planning` 技能把跨域需求转成可审核、可交接、可验收的实施计划：
+
+```bash
+YAK_AGENT_PROFILE=planning .venv/Scripts/python -m yak_agent.cli --project-code <workspaceId> "帮我规划热点商品销售分析的落地：从源表同步、模型设计到调度巡检"
+```
+
+- **产物**：`plans/<planId>.json`（需求/验收、带证据的盘点资产、缺口、步骤依赖、执行方式、交接路由/指令、只读验收方式）+ `.md`；
+- **提案**：`propose_execution_plan` 生成 `execution_plan_proposal`，前端显示计划卡；用户可“采用计划/忽略”，步骤按 `planning_agent`（当前会话继续）、`page_assistant`（跳转数据同步页面助手并带安全转义 prompt）、`native_page`、`manual` 分流；
+- **边界**：规划会话不执行任何平台写操作；计划路由只允许本地白名单，验收工具必须是 planning 可见的只读工具；验收时先读计划工件，再调用步骤声明工具输出“已完成/未完成/无法判断”与证据；
+- **前端协议**：提案解析与卡片渲染已注册化（`form_proposal` / `model_draft_proposal` / `metric_draft_proposal` / `execution_plan_proposal`），未知类型只读降级，不影响历史会话加载。
+
+## 调度与工作流处置（M5）
+
+`schedule` profile 提供 `control_workflow_instance`（`destructive`，HITL 确认），复用平台
+`POST /projects/{projectCode}/executors/execute`：
+
+- `STOP`：仅可停止的运行中/暂停过渡状态；
+- `START_FAILURE_TASK_PROCESS`：仅 `FAILURE`，从失败任务继续重试（失败实例首选）；
+- `REPEAT_RUNNING`：仅已结束实例，从头完整重跑（可能重复产出，仅在明确要求时使用）。
+
+技能 `schedule-action` 要求先读取实例与任务、说明影响，再执行并复查状态；API 在服务层校验实例归属路径项目，禁止跨项目操作。补数、删除定义、编辑排程当前未接入。
 
 ## HTTP 接口（前端对接）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/agent/sessions` | 创建会话 → `{sessionId}`；可选 body `{profile, context}`：profile 为 `data-sync`/`schedule`/`general`/`planning`，context 为白名单页面上下文（`page`/`objectType`/`objectId`/`objectName`/`tab`/`timeWindow`） |
+| GET | `/agent/catalog` | 能力目录：`defaultProfile`、可选 `profiles[]`、工具显示元数据 `tools{}`（label/category/risk/surface）；服务级鉴权，不需要用户身份 |
+| POST | `/agent/sessions` | 创建会话 → `{sessionId}`；可选 body `{profile?, page?, objectType?, objectId?, objectName?, tab?, context?}`：profile 为可声明域或内置 `general`/`planning`，页面字段与 `context` 均走白名单校验 |
 | POST | `/agent/sessions/{sid}/messages` | 发消息（body `{message}`）→ **SSE 事件流**；忙时可加 `?queue=true` 排队 |
 | POST | `/agent/sessions/{sid}/confirm` | 确认/拒绝挂起的写操作（body `{approved: bool 或 [bool...]}`） |
-| GET | `/agent/sessions` | 列出**当前用户在当前工作空间**的已持久化会话（含 `usage`、`contextTokens`） |
-| GET | `/agent/sessions/{sid}` | 会话状态、`usage` 与 `context` 上下文容量（见下） |
+| GET | `/agent/sessions` | 列出**当前用户在当前工作空间**的已持久化会话（含 `usage`、`contextTokens`、`profile`） |
+| GET | `/agent/sessions/{sid}` | 会话状态、`usage`、`profile` 与 `context` 上下文容量（见下） |
 | GET | `/agent/sessions/{sid}/queue` | 当前排队消息 `items[]`（`queueId`/`position`/`createdAt`/`messagePreview`）与 `max` |
 | DELETE | `/agent/sessions/{sid}/queue/{queueId}` | 取消一条未开始的排队消息（已开始 409，不存在 404） |
 | DELETE | `/agent/sessions/{sid}` | 删除会话（进行中的会话返回 409，需先结束本轮） |
 | GET | `/health` | 存活检查 |
+
+**能力 profile**：`GET /agent/sessions/{sid}` 与列表返回创建会话时选择/默认的 `profile`；已有会话不能中途切换能力域，需要新建会话。页面助手会话由 `pages.yaml` 决定工具面。
 
 **页面上下文（创建会话时的 `context`）**：与下面 `GET /agent/sessions/{sid}` 返回的“上下文容量”不是同一个概念。
 创建会话可传白名单字段 `page` / `objectType` / `objectId` / `objectName` / `tab` / `timeWindow`，

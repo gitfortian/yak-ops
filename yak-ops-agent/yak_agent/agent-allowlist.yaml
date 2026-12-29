@@ -46,6 +46,13 @@ entries:
     risk: readonly
     note: 校验同步需求并渲染 YAML（无副作用）
 
+  - operationId: preflight
+    tool: preflight_sync_task
+    domain: data-sync
+    surface: domain
+    risk: readonly
+    note: 预检目标表存在性、覆盖风险与自动建表能力（只读）
+
   - operationId: overview
     tool: get_sync_overview
     domain: data-sync
@@ -73,6 +80,16 @@ entries:
     surface: page
     risk: readonly
     note: 页面只读会话查询任务实例日志（分页）
+
+  # 仅分析脚本 SDK 可调用，不进入模型工具面；kind: sdk 让一致性校验跳过契约核对，
+  # builder 也不会把它暴露成模型工具。
+  - operationId: downloadTaskLog
+    tool: download_task_log
+    domain: task-log
+    surface: platform
+    kind: sdk
+    risk: readonly
+    note: 完整日志下载（仅 analysis 脚本 SDK 使用）
 
   # ---------------- datasource catalog (read) ----------------
   # 新建/修改同步任务需要真实的数据源、库、表和字段；只暴露只读目录接口。
@@ -208,52 +225,272 @@ entries:
     risk: readonly
     note: 通用任务实例查询
 
+  # ---------------- scheduling actions (human confirmation required) ----------------
+  - operationId: controlWorkflowInstance
+    tool: control_workflow_instance
+    domain: schedule
+    surface: domain
+    risk: destructive
+    note: 停止/失败任务重试/完整重跑工作流实例（HITL 确认）
+
+  # ---------------- workflow dependency lineage (read-only impact) ----------------
+  - operationId: queryWorkFlowLineage
+    tool: list_workflow_lineages
+    domain: schedule
+    surface: inventory
+    risk: readonly
+    note: 项目工作流依赖总览
+
+  - operationId: queryWorkFlowLineageByCode
+    tool: get_workflow_lineage
+    domain: schedule
+    surface: domain
+    risk: readonly
+    note: 工作流依赖详情
+
+  - operationId: queryWorkFlowLineageByName
+    tool: get_workflow_lineage_by_name
+    domain: schedule
+    surface: domain
+    risk: readonly
+    note: 按名称查询工作流依赖
+
+  - operationId: queryDependentTasks
+    tool: list_dependent_tasks
+    domain: schedule
+    surface: domain
+    risk: readonly
+    note: 查询下游依赖任务
+
+  - operationId: verifyTaskCanDelete
+    tool: verify_workflow_task_delete
+    domain: schedule
+    surface: domain
+    risk: readonly
+    note: 校验工作流任务删除约束（只校验不删除）
+
   # ---------------- modeling inventory (read) ----------------
-  - operationId: listBusinessProcesses
+  - operationId: all_4
+    tool: list_data_domains
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 数据域盘点
+
+  - operationId: page_5
+    tool: list_field_standards
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 字段标准盘点
+
+  - operationId: page_9
+    tool: list_code_standards
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 编码标准盘点
+
+  - operationId: page_2
+    tool: list_naming_dictionaries
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 命名词典盘点
+
+  - operationId: all_6
     tool: list_business_processes
     domain: modeling
     surface: inventory
     risk: readonly
     note: 建模业务过程盘点
 
-  - operationId: listDwLayers
+  - operationId: all_2
     tool: list_dw_layers
     domain: modeling
     surface: inventory
     risk: readonly
     note: 数仓分层盘点
 
-  - operationId: pageDimensions
+  - operationId: page_6
     tool: list_dimensions
     domain: modeling
     surface: inventory
     risk: readonly
     note: 维度模型盘点
 
-  - operationId: listDimensionFields
+  - operationId: fields
     tool: get_dimension_fields
     domain: modeling
     surface: inventory
     risk: readonly
     note: 维度字段详情
 
-  - operationId: listAtomIndicators
+  - operationId: get
+    tool: get_dimension
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 维度模型详情
+
+  - operationId: versionHistory
+    tool: get_dimension_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    note: 维度模型版本历史
+
+  - operationId: publishHistory
+    tool: get_dimension_publish_history
+    domain: modeling
+    surface: domain
+    risk: readonly
+    note: 维度模型发布历史
+
+  - operationId: list_10
     tool: list_atom_indicators
     domain: modeling
     surface: inventory
     risk: readonly
     note: 原子指标盘点
 
-  - operationId: listDerivedIndicators
+  - operationId: list_7
     tool: list_derived_indicators
     domain: modeling
     surface: inventory
     risk: readonly
     note: 派生指标盘点
 
-  - operationId: listCompositeIndicators
+  - operationId: list_8
     tool: list_composite_indicators
     domain: modeling
     surface: inventory
     risk: readonly
     note: 复合指标盘点
+
+  - operationId: getById_9
+    tool: get_atom_indicator
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 原子指标详情
+
+  - operationId: versions_4
+    tool: get_atom_indicator_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    note: 原子指标版本历史
+
+  - operationId: getById_6
+    tool: get_derived_indicator
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 派生指标详情
+
+  - operationId: versions_2
+    tool: get_derived_indicator_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    note: 派生指标版本历史
+
+  - operationId: getById_7
+    tool: get_composite_indicator
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    note: 复合指标详情
+
+  - operationId: versions_3
+    tool: get_composite_indicator_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    note: 复合指标版本历史
+
+  # ---------------- data quality (read) ----------------
+  - operationId: overview_2
+    tool: get_data_quality_overview
+    domain: data-quality
+    surface: inventory
+    risk: readonly
+    note: 数据质量概览
+
+  - operationId: listTables
+    tool: list_data_quality_tables
+    domain: data-quality
+    surface: inventory
+    risk: readonly
+    note: 数据质量表与覆盖状态
+
+  - operationId: listRules_1
+    tool: list_data_quality_rules
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量规则列表
+
+  - operationId: getRule
+    tool: get_data_quality_rule
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量规则详情
+
+  - operationId: listMonitors
+    tool: list_data_quality_monitors
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量监控列表
+
+  - operationId: listExecutions
+    tool: list_data_quality_executions
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量监控执行列表
+
+  - operationId: getExecution
+    tool: get_data_quality_execution
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量监控执行详情
+
+  - operationId: listRuleExecutions
+    tool: list_data_quality_rule_executions
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量规则执行与问题明细
+
+  - operationId: getMonitor
+    tool: get_data_quality_monitor
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量监控详情
+
+  - operationId: listHandling
+    tool: list_data_quality_issue_handling
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    note: 质量问题处理记录
+
+  - operationId: runMonitor
+    tool: run_data_quality_monitor
+    domain: data-quality
+    surface: domain
+    risk: write
+    note: 手动运行质量监控（HITL 确认）
+
+  - operationId: handleIssue
+    tool: handle_data_quality_issue
+    domain: data-quality
+    surface: domain
+    risk: write
+    note: 记录质量问题处理（HITL 确认）

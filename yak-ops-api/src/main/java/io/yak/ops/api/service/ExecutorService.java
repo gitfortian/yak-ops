@@ -55,7 +55,8 @@ public interface ExecutorService {
     /**
      * Control workflow instance, you can use this interface to pause, stop, repeat, recover a workflow instance.
      */
-    void controlWorkflowInstance(User loginUser, Integer workflowInstanceId, ExecuteType executeType);
+    void controlWorkflowInstance(User loginUser, long projectCode, Integer workflowInstanceId,
+                                 ExecuteType executeType);
 
     /**
      * check if the current workflow has sub workflows and all sub workflows are valid

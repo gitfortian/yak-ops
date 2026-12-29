@@ -146,6 +146,16 @@ export function updateTaskRequest(
 ) {
   return { name, remark, expectedRevision, ...(changed ? { parameters: { scope, intent } } : {}) };
 }
-export function publishTaskRequest(version: number, expectedRevision: number) {
-  return { version, expectedRevision };
+export function publishTaskRequest(
+  version: number,
+  expectedRevision: number,
+  acknowledgedWarningCodes: string[] = [],
+) {
+  return {
+    version,
+    expectedRevision,
+    ...(acknowledgedWarningCodes.length
+      ? { acknowledgedWarningCodes }
+      : {}),
+  };
 }

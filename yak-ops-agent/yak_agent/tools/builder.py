@@ -35,6 +35,8 @@ from yak_agent.domain_profiles import (
 )
 from yak_agent.page_context import PageContext, PageSpec
 from yak_agent.skill_packages import SkillPackageError, load_skill_packages, packages_in_group
+from yak_agent.tools.execution_plan_tools import build_execution_plan_tools
+from yak_agent.tools.metric_draft_tools import build_metric_draft_tools
 from yak_agent.tools.model_design_tools import build_model_design_tools
 from yak_agent.tools.page_scope import PageToolGuard
 from yak_agent.tools.proposal_tools import ProposalSink, build_proposal_tool
@@ -42,9 +44,15 @@ from yak_agent.tools.registry import is_read_only, load_allowlist_entries, load_
 from yak_agent.tools.runtime import execute
 from yak_agent.tools.schema import build_schema
 from yak_agent.tools.skill_tools import build_skill_tools
+from yak_agent.tools.standard_tools import build_standard_tools
 from yak_agent.tools.task_tools import build_task_tools
 from yak_agent.tools.time_tools import build_time_tools
 from yak_agent.tools.validation import ToolConfigurationError, validate_registry
+from yak_agent.tools.visibility import (
+    BUILTIN_PROFILES,
+    is_broad_profile,
+    operation_visible,
+)
 from yak_agent.tools.workspace_tools import build_workspace_tools
 from yak_agent.yak_client import YakApiError, YakAuth
 
@@ -57,9 +65,6 @@ _LOGGER = logging.getLogger(__name__)
 # instructions. Domain groups (data-sync/modeling/...) remain a separate
 # commercial phase.
 _ANALYSIS_GROUP = "analysis"
-# Profiles that are not tied to one domain: `planning` inventories every domain
-# without analysis, `general` is the cross-domain ops/inspection view.
-_BUILTIN_PROFILES = frozenset({"planning", "general"})
 _ANALYSIS_GROUP_DESCRIPTION = (
     "大数据量日志与跨实例分析：执行技能包内置脚本、读取技能参考资料。"
     "需要全量日志根因、跨实例聚合、耗时排序或批量统计时激活；简单状态查询不需要。"
@@ -85,24 +90,6 @@ class ToolSurface:
         return [*self.basic, *(tool for group in self.groups for tool in group.tools)]
 
 
-def _visible(op: dict[str, Any], profile: str, broad: bool) -> bool:
-    """Tool visibility by surface (agent-business-integration-plan §5.3)."""
-    surface = op["surface"]
-    if surface == "page":
-        return False  # page sessions receive these through their own page spec
-    if surface == "platform":
-        return True
-    if surface == "inventory":
-        # `planning` and `general` inventory every domain; a domain profile only
-        # needs its own projection (otherwise listings would be duplicated).
-        return broad or op["domain"] == profile
-    if profile == "general":
-        # The ops view may use read-only domain tools (overview/detail/preview)
-        # so it can drill into any domain, but never domain writes.
-        return op.get("risk") == "readonly"
-    return op["domain"] == profile
-
-
 def _resolve_profile(settings: Settings, profile: str | None) -> str:
     """Validate the requested profile against the built-in and declared ones."""
     profile = profile or settings.profile
@@ -117,10 +104,10 @@ def _resolve_profile(settings: Settings, profile: str | None) -> str:
     except DomainProfileError as ex:
         raise ToolConfigurationError(str(ex)) from ex
     names = {declared.name for declared in profiles}
-    if profile not in _BUILTIN_PROFILES and profile not in names:
+    if profile not in BUILTIN_PROFILES and profile not in names:
         raise ToolConfigurationError(
             f"unknown agent profile {profile!r}; expected one of "
-            f"{sorted(_BUILTIN_PROFILES)} or {sorted(names)}"
+            f"{sorted(BUILTIN_PROFILES)} or {sorted(names)}"
         )
     return profile
 
@@ -225,7 +212,7 @@ def build_tool_surface(
     validate_registry()
     profile = _resolve_profile(settings, profile)
     planning = profile == "planning"
-    broad = profile in _BUILTIN_PROFILES
+    broad = is_broad_profile(profile)
 
     try:
         packages = load_skill_packages()
@@ -242,12 +229,17 @@ def build_tool_surface(
     for op in load_operations():
         if op["id"] not in allowlisted:
             continue  # allowlist enforcement: not reviewed, not exposed
-        if not _visible(op, profile, broad):
+        entry = allowlisted[op["id"]]
+        if entry.get("kind") in {"script", "sdk"}:
+            continue  # script/SDK-only operations never enter the model surface
+        if not operation_visible(op, profile, broad):
             continue
         tool = _operation_tool(op, auth, project_code)
         basic_tools.append(tool)
     basic_tools.extend(build_time_tools())
     basic_tools.extend(build_task_tools())
+    if profile in {"planning", "general"}:
+        basic_tools.extend(build_standard_tools(auth, project_code))
 
     # PTC tool: opt-in only (`YAK_AGENT_PTC_ENABLED`). Code execution is never
     # auto-approved: if enabled, the tool is registered as a non-read-only
@@ -262,7 +254,9 @@ def build_tool_surface(
     if workspace is not None:
         basic_tools.extend(build_workspace_tools(workspace))
         if profile == "planning":
-            basic_tools.extend(build_model_design_tools(workspace, project_code))
+            basic_tools.extend(build_model_design_tools(workspace, project_code, proposal_sink))
+            basic_tools.extend(build_metric_draft_tools(workspace, project_code, proposal_sink))
+            basic_tools.extend(build_execution_plan_tools(workspace, project_code, proposal_sink))
 
     # Skills load only when their domain applies and every declared tool is
     # visible in the basic surface or the analysis group. This keeps

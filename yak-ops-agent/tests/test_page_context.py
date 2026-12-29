@@ -43,6 +43,42 @@ class PageContextTests(unittest.TestCase):
         self.assertEqual(get_page_registry().validate_context(context).id, "data-sync.task.list")
         self.assertIsNone(context.object_id)
 
+    def test_accepts_modeling_dimension_workbench(self) -> None:
+        context = PageContext(
+            page="modeling.dimension.workbench",
+            objectType="dimension-model",
+            objectId="dimension-1",
+            objectName="dim_product",
+            tab="editor",
+        )
+
+        self.assertEqual(
+            get_page_registry().validate_context(context).id,
+            "modeling.dimension.workbench",
+        )
+        self.assertEqual(
+            context_key(context),
+            "modeling.dimension.workbench|dimension-model|dimension-1",
+        )
+
+    def test_accepts_modeling_indicator_workbench(self) -> None:
+        context = PageContext(
+            page="modeling.indicator.workbench",
+            objectType="indicator-model",
+            objectId="indicator-1",
+            objectName="销售额",
+            tab="atom",
+        )
+
+        self.assertEqual(
+            get_page_registry().validate_context(context).id,
+            "modeling.indicator.workbench",
+        )
+        self.assertEqual(
+            context_key(context),
+            "modeling.indicator.workbench|indicator-model|indicator-1",
+        )
+
     def test_rejects_unknown_page_and_extra_fields(self) -> None:
         with self.assertRaises(InvalidPageContext):
             get_page_registry().validate_context(PageContext(page="missing.page"))

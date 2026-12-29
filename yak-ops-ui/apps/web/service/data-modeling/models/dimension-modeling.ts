@@ -180,6 +180,20 @@ export const dimensionModelingApi = {
     );
   },
 
+  createDraft(
+    projectCode: string,
+    payload: {
+      table: Record<string, unknown>;
+      fields: Array<Record<string, unknown>>;
+      designId?: string;
+    },
+  ) {
+    return HttpUtils.postData<DimensionTableRecord>(
+      resourcePath(projectCode) + "/drafts",
+      payload,
+    );
+  },
+
   update(projectCode: string, payload: Record<string, unknown>) {
     return HttpUtils.putData<DimensionTableRecord>(
       resourcePath(projectCode),

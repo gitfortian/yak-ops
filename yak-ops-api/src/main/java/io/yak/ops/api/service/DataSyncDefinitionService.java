@@ -7,6 +7,7 @@ import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.DataSyncCapabilitiesVO;
 import io.yak.ops.api.vo.DataSyncConnectorOptionsVO;
 import io.yak.ops.api.vo.DataSyncOverviewVO;
+import io.yak.ops.api.vo.DataSyncPreflightVO;
 import io.yak.ops.api.vo.DataSyncTaskVO;
 import io.yak.ops.api.vo.DataSyncTaskVersionVO;
 import io.yak.ops.common.enums.ReleaseState;
@@ -29,6 +30,8 @@ public interface DataSyncDefinitionService {
     DataSyncTaskVO getTask(User user, long projectCode, long taskCode);
 
     String preview(User user, long projectCode, DataSyncTaskRequest request);
+
+    DataSyncPreflightVO preflight(User user, long projectCode, DataSyncTaskRequest request);
 
     DataSyncTaskVO createTask(User user, long projectCode, DataSyncTaskRequest request);
 

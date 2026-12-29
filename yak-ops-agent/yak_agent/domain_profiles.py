@@ -29,6 +29,7 @@ class DomainProfile:
 
     name: str
     display_name: str
+    description: str
     prompt: str
     scenarios: tuple[str, ...]
     tool_domains: tuple[str, ...]
@@ -73,6 +74,7 @@ def load_domain_profiles(root: Path | None = None) -> list[DomainProfile]:
             DomainProfile(
                 name=name,
                 display_name=str(data.get("display_name") or name).strip(),
+                description=str(data.get("description") or "").strip(),
                 prompt=str(data.get("prompt") or "").strip(),
                 scenarios=_names(data.get("scenarios"), "scenarios", path),
                 tool_domains=_names(data.get("tool_domains"), "tool_domains", path),

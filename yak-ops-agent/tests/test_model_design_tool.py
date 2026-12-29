@@ -84,6 +84,7 @@ class SaveModelDesignToolTests(unittest.TestCase):
             tools = {tool.name for tool in _surface(workspace, "data-sync").basic}
 
         self.assertNotIn("save_model_design", tools)
+        self.assertNotIn("propose_model_draft", tools)
 
 
 if __name__ == "__main__":

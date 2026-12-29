@@ -13,6 +13,7 @@ import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.User;
 import io.yak.ops.modeling.api.dto.dimension.DimensionDorisPublishDTO;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableDTO;
+import io.yak.ops.modeling.api.dto.dimension.DimensionTableDraftCreateRequest;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableFieldDTO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionDorisFieldTypeOptionVO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionDorisPublishVO;
@@ -68,6 +69,17 @@ public class DimensionModelingController extends BaseController {
                                            @Parameter(hidden = true) @PathVariable("projectCode") long projectCode,
                                            @RequestBody DimensionTableDTO dto) {
         return Result.success(dimensionModelingService.create(dto, loginUser.getUserName()));
+    }
+
+    @Operation(description = "Create dimension table draft with fields")
+    @ModelAssetWrite
+    @OperatorLog(auditType = AuditType.MODELING_CREATE)
+    @PostMapping("/drafts")
+    public Result<DimensionTableVO> createDraft(
+                                                @Parameter(hidden = true) @RequestAttribute(value = Constants.SESSION_USER) User loginUser,
+                                                @Parameter(hidden = true) @PathVariable("projectCode") long projectCode,
+                                                @RequestBody DimensionTableDraftCreateRequest request) {
+        return Result.success(dimensionModelingService.createDraft(request, loginUser.getUserName()));
     }
 
     @Operation(description = "Update dimension table")

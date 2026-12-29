@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react";
 import { Alert, Button, PageHeader } from "@yak-ops/yak-ui";
 import { ArrowLeft } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { PageAssistant } from "@/app/data-agent/page-assistant";
+import type { AgentPageContext } from "@/service/data-agent";
 import type { TaskDefinitionRecord } from "@/service/data-sync";
 
 export function ReadonlyTaskEditor({
@@ -11,6 +14,26 @@ export function ReadonlyTaskEditor({
   error: string;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [handoffPrompt, setHandoffPrompt] = useState(() => {
+    const state = location.state as { pageAssistantPrompt?: string } | null;
+    return typeof state?.pageAssistantPrompt === "string" ? state.pageAssistantPrompt : "";
+  });
+
+  useEffect(() => {
+    const state = location.state as { pageAssistantPrompt?: string } | null;
+    if (!state?.pageAssistantPrompt) return;
+    setHandoffPrompt(state.pageAssistantPrompt);
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location.pathname, location.search, location.state, navigate]);
+
+  const agentContext: AgentPageContext = {
+    page: "data-sync.task.editor",
+    objectType: "data-sync-task",
+    objectId: String(definition.id),
+    objectName: definition.name,
+    tab: "basic",
+  };
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--yak-color-hover)] text-[var(--yak-components-panel-text)]">
       <PageHeader
@@ -40,6 +63,11 @@ export function ReadonlyTaskEditor({
           发布
         </Button>
       </footer>
+      <PageAssistant
+        context={agentContext}
+        initialPrompt={handoffPrompt || undefined}
+        onInitialPromptConsumed={() => setHandoffPrompt("")}
+      />
     </div>
   );
 }

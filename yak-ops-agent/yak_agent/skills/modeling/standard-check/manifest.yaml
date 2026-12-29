@@ -1,0 +1,17 @@
+name: modeling-standard-check
+display_name: 建模标准落标只读检查
+version: 1.0.0
+group: basic
+triggers:
+  - 标准落标
+  - 字段标准
+  - 落标检查
+  - 未绑定标准
+  - 字段是否符合标准
+required_tools:
+  - list_dimensions
+  - audit_dimension_standards
+outputs:
+  - summary
+  - issues
+  - recommendations

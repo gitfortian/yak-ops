@@ -293,9 +293,10 @@ public class ExecutorController extends BaseController {
     @ApiException(EXECUTE_WORKFLOW_INSTANCE_ERROR)
     @OperatorLog(auditType = AuditType.WORKFLOW_EXECUTE)
     public Result<Void> controlWorkflowInstance(@Parameter(hidden = true) @RequestAttribute(value = Constants.SESSION_USER) User loginUser,
+                                                @PathVariable long projectCode,
                                                 @RequestParam("workflowInstanceId") Integer workflowInstanceId,
                                                 @RequestParam("executeType") ExecuteType executeType) {
-        execService.controlWorkflowInstance(loginUser, workflowInstanceId, executeType);
+        execService.controlWorkflowInstance(loginUser, projectCode, workflowInstanceId, executeType);
         return Result.success();
     }
 
@@ -318,6 +319,7 @@ public class ExecutorController extends BaseController {
     @ApiException(BATCH_EXECUTE_WORKFLOW_INSTANCE_ERROR)
     @OperatorLog(auditType = AuditType.WORKFLOW_BATCH_RERUN)
     public Result<Void> batchControlWorkflowInstance(@RequestAttribute(value = Constants.SESSION_USER) User loginUser,
+                                                     @PathVariable long projectCode,
                                                      @RequestParam("workflowInstanceIds") String workflowInstanceIds,
                                                      @RequestParam("executeType") ExecuteType executeType) {
 
@@ -326,7 +328,7 @@ public class ExecutorController extends BaseController {
         for (String strWorkflowInstanceId : workflowInstanceIdArray) {
             int workflowInstanceId = Integer.parseInt(strWorkflowInstanceId);
             try {
-                execService.controlWorkflowInstance(loginUser, workflowInstanceId, executeType);
+                execService.controlWorkflowInstance(loginUser, projectCode, workflowInstanceId, executeType);
                 log.info("Success do action {} on workflowInstance: {}", executeType, workflowInstanceId);
             } catch (Exception e) {
                 errorMessage.add("Failed do action " + executeType + " on workflowInstance: " + workflowInstanceId

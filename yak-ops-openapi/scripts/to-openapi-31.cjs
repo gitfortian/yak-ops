@@ -56,6 +56,12 @@ const TAG_MAP = {
   "data-mart-controller": "data-mart",
   "data-source-connector-controller": "data-source-connector",
   "data-sync-controller": "data-sync",
+  "data-quality-controller": "data-quality",
+  "data-quality": "data-quality",
+  "data-service": "data-service",
+  "data-service-invocation": "data-service-invocation",
+  "data-source-catalog": "data-source-catalog",
+  "model-asset": "model-asset",
   "derived-indicator-controller": "derived-indicator",
   "dimension-modeling-controller": "dimension-modeling",
   "dw-layer-controller": "dw-layer",
@@ -106,6 +112,7 @@ function applyTagNormalization(doc) {
   for (const item of Object.values(doc.paths || {})) {
     for (const operation of Object.values(item)) {
       if (!operation || !operation.tags) continue;
+      delete operation["x-agent-unmapped-tag"];
       const normalized = [];
       for (const tag of operation.tags) {
         const target = normalizeTag(tag);

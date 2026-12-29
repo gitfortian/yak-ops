@@ -32,7 +32,9 @@ Last updated: 2026-12-15
 > 测试）。
 
 - [执行计划](PLAN.md)
+- [Agent 建设总体思路：核心原则与推进方法](agent/agent-north-star.md)
 - [运维 Runbook](agent/runbook.md)
+- [Agent 能力接入框架（配置驱动）](agent/capability-framework.md)
 - [生产就绪与功能侧接入计划](optimization/production-readiness-plan.md)
 - [待优化清单](optimization/backlog.md)
 - [开发纪律](DISCIPLINE.md)

@@ -97,15 +97,15 @@ class PtcAllowlistCoverageTests(unittest.TestCase):
     def test_every_allowlisted_tool_name_is_accounted_for(self) -> None:
         names = {
             tool.name
-            for profile in ("data-sync", "schedule", "planning", "general")
+            for profile in ("data-sync", "schedule", "data-quality", "planning", "general")
             for tool in _tools(_settings(ptc_enabled=True, profile=profile))
         }
-        page_only = {
+        non_model_tools = {
             tool
             for tool, entry in load_allowlist_entries().items()
-            if entry.get("surface") == "page"
+            if entry.get("surface") == "page" or entry.get("kind") in {"script", "sdk"}
         }
-        missing = (load_allowlist() - page_only) - names
+        missing = (load_allowlist() - non_model_tools) - names
         self.assertEqual(missing, set(), missing)
 
 

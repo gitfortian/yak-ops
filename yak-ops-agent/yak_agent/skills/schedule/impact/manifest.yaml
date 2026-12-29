@@ -1,0 +1,24 @@
+name: schedule-impact
+display_name: 调度依赖与删除影响评估
+version: 1.0.0
+group: basic
+triggers:
+  - 删除工作流影响
+  - 删除任务影响
+  - 工作流依赖
+  - 下游依赖
+  - 任务能不能删除
+required_tools:
+  - list_workflows
+  - list_workflow_lineages
+  - get_workflow_lineage
+  - get_workflow_lineage_by_name
+  - list_dependent_tasks
+  - verify_workflow_task_delete
+  - list_workflow_instances
+  - get_workflow_instance
+outputs:
+  - target
+  - dependencies
+  - conclusion
+  - boundary

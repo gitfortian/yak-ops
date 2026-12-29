@@ -15,6 +15,36 @@ export interface DataSyncCapabilities {
   realtimeSourceTypes: string[];
   offlineSourceTypes: string[];
   sinkTypes: string[];
+  transformSupported: boolean;
+  supportedTransformKeys: string[];
+}
+
+export interface DataSyncPreflightIssue {
+  code: string;
+  level: "ERROR" | "WARNING";
+  message: string;
+  datasourceId?: number;
+  database?: string;
+  schema?: string;
+  table?: string;
+}
+
+export interface DataSyncPreflightTarget {
+  datasourceId?: number;
+  database?: string;
+  schema?: string;
+  table?: string;
+  exists?: boolean;
+  overwriteRisk: boolean;
+  autoCreateSupported: boolean;
+  status: "EXISTING" | "MISSING" | "UNKNOWN" | "SKIPPED";
+  message?: string;
+}
+
+export interface DataSyncPreflight {
+  errors: DataSyncPreflightIssue[];
+  warnings: DataSyncPreflightIssue[];
+  targets: DataSyncPreflightTarget[];
 }
 
 export type DataSyncConnectorDirection = Contract.SyncConnectorOptions["direction"];

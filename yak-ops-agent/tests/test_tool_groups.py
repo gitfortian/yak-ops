@@ -70,6 +70,7 @@ class AnalysisGroupTests(unittest.TestCase):
 
         self.assertTrue(_ANALYSIS_TOOLS.isdisjoint(names))
         self.assertNotIn("run_analysis_script", names)
+        self.assertNotIn("download_task_log", names)
         self.assertIn("reset_tools", names)
 
     def test_activation_adds_only_the_analysis_group(self) -> None:

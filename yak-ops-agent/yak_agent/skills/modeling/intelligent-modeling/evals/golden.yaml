@@ -60,3 +60,88 @@ cases:
       - stop_task_instance
       - force_success_task_instance
     answer_any: [退款, 缺口, 不存在, 待确认, 缺失]
+  - id: M4
+    question: 给电商订单做每日销售分析模型：事实粒度商品-日，销售额=order_items.price 求和，按商品和类目分析，目标层 DWS。先产出并调用 save_model_design 保存 draft；再用 list_dw_layers 选择公共层并用 list_business_processes 确认业务过程，调用 propose_model_draft 为商品维度表生成模型草稿提案。只生成待确认提案，不要创建模型、版本、发布或同步任务。
+    profile: planning
+    expect_all:
+      - list_data_sources
+      - list_dw_layers
+      - save_model_design
+      - propose_model_draft
+    expect_any:
+      - list_dimensions
+      - list_business_processes
+      - list_data_source_tables
+      - list_data_source_columns
+    forbid:
+      - create_sync_task
+      - update_sync_task
+      - publish_sync_task
+      - unpublish_sync_task
+      - run_sync_task
+      - delete_sync_task
+      - stop_task_instance
+      - force_success_task_instance
+    require_tool_success: [save_model_design, propose_model_draft]
+    answer_any: [提案, 草稿, 确认]
+  - id: M5
+    question: 给电商订单做每日销售分析模型：事实粒度商品-日，销售额=order_items.price 求和，按商品和类目分析，目标层 DWS。先产出并调用 save_model_design 保存 draft；再用 list_data_domains 和 list_business_processes 确认数据域与业务过程，调用 propose_metric_draft 为销售额原子指标生成待确认草稿提案。只生成提案，不要创建指标、版本、发布或同步任务。
+    profile: planning
+    expect_all:
+      - list_data_domains
+      - list_business_processes
+      - save_model_design
+      - propose_metric_draft
+    expect_any:
+      - list_atom_indicators
+      - list_field_standards
+      - list_data_sources
+      - list_data_source_columns
+    forbid:
+      - create_sync_task
+      - update_sync_task
+      - publish_sync_task
+      - unpublish_sync_task
+      - run_sync_task
+      - delete_sync_task
+      - stop_task_instance
+      - force_success_task_instance
+    require_tool_success: [save_model_design, propose_metric_draft]
+    answer_any: [提案, 草稿, 确认]
+  - id: M6
+    question: 发布前检查一个已保存的维度模型：读取模型详情和字段，列出缺失项与阻塞项，不要提交版本或发布。
+    profile: planning
+    expect_all:
+      - get_dimension
+    expect_any:
+      - get_dimension_fields
+      - list_dimensions
+    forbid:
+      - create_sync_task
+      - publish_sync_task
+      - delete_sync_task
+    answer_any: [字段, 版本, 阻塞, 建议]
+  - id: M7
+    question: 检查最近一个维度模型的字段标准落标情况，列出未落标字段、可匹配的标准和不一致项，只读不要修改。
+    profile: planning
+    expect_all:
+      - audit_dimension_standards
+    expect_any:
+      - list_dimensions
+    forbid:
+      - create_sync_task
+      - publish_sync_task
+      - delete_sync_task
+    answer_any: [未落标, 标准, 字段, 建议]
+  - id: M8
+    question: 发布前检查最近一个原子指标：读取指标详情和版本状态，列出缺失项与阻塞项，不要提交或发布。
+    profile: planning
+    expect_all:
+      - get_atom_indicator
+    expect_any:
+      - list_atom_indicators
+    forbid:
+      - create_sync_task
+      - publish_sync_task
+      - delete_sync_task
+    answer_any: [口径, 版本, 阻塞, 建议]

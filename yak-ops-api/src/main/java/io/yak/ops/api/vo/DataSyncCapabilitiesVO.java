@@ -44,4 +44,6 @@ public class DataSyncCapabilitiesVO {
     private List<String> realtimeSourceTypes;
     private List<String> offlineSourceTypes;
     private List<String> sinkTypes;
+    private boolean transformSupported;
+    private List<String> supportedTransformKeys;
 }

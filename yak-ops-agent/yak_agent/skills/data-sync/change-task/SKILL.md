@@ -35,7 +35,7 @@ description: 数据同步任务修改与生命周期操作手册——修改定�
 
 ### 发布 `publish_sync_task`
 
-确认 `status=OFFLINE`；`version` 用当前 `definitionVersion`，`expected_revision` 用当前 `revision`。
+确认 `status=OFFLINE`；`version` 用当前 `definitionVersion`，`expected_revision` 用当前 `revision`。发布前先 `preflight_sync_task`；若有 warnings，向用户展示目标表风险与警告码，确认后把 `acknowledged_warning_codes` 传入 `publish_sync_task`。
 
 ### 下线 `unpublish_sync_task`
 

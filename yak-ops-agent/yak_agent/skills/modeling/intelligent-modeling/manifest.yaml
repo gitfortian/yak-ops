@@ -9,6 +9,8 @@ triggers:
   - 维度表
   - 事实表
   - 指标口径
+  - 指标草稿
+  - 原子指标
   - 表设计
   - DDL
 required_tools:
@@ -18,6 +20,10 @@ required_tools:
   - list_data_source_columns
   - list_sync_tasks
   - get_sync_task
+  - list_data_domains
+  - list_field_standards
+  - list_code_standards
+  - list_naming_dictionaries
   - list_business_processes
   - list_dw_layers
   - list_dimensions
@@ -26,6 +32,8 @@ required_tools:
   - list_derived_indicators
   - list_composite_indicators
   - save_model_design
+  - propose_model_draft
+  - propose_metric_draft
 outputs:
   - modelDesign
   - assumptions

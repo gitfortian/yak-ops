@@ -40,15 +40,22 @@ class InstalledPackageTests(unittest.TestCase):
             set(packages),
             {
                 "current-time",
+                "data-quality-action",
+                "data-quality-overview",
+                "data-quality-troubleshooting",
                 "data-sync-create-task",
                 "data-sync-change-task",
                 "data-sync-troubleshooting",
                 "data-sync-overview",
                 "data-sync-verify-change",
                 "project-inspection",
+                "schedule-action",
+                "schedule-impact",
                 "schedule-overview",
                 "schedule-troubleshooting",
                 "intelligent-modeling",
+                "modeling-standard-check",
+                "requirement-planning",
             },
         )
         for package in packages.values():

@@ -1,0 +1,36 @@
+name: requirement-planning
+display_name: 跨域需求规划与实施计划
+version: 1.0.0
+group: basic
+triggers:
+  - 实施计划
+  - 落地方案
+  - 分步骤计划
+  - 交付计划
+  - 跨域需求
+  - 验收计划
+  - 检查计划
+required_tools:
+  - get_current_time
+  - list_sync_tasks
+  - get_sync_task
+  - list_data_sources
+  - list_data_source_tables
+  - list_data_source_columns
+  - list_business_processes
+  - list_dw_layers
+  - list_dimensions
+  - get_dimension_fields
+  - list_atom_indicators
+  - list_derived_indicators
+  - list_composite_indicators
+  - list_workflows
+  - list_workflow_instances
+  - read_workspace_file
+  - propose_execution_plan
+outputs:
+  - requirement
+  - inventory
+  - gaps
+  - steps
+  - acceptance

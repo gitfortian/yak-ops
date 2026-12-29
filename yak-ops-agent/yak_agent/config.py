@@ -102,6 +102,9 @@ class Settings:
     # the agent is nudged to wrap up without further tool calls — the guardrail
     # against runaway multi-round turns.
     reply_token_budget: int = 25000
+    # Planning turns run inventory -> design validation -> save -> proposal in
+    # one reply; keep a wider budget so multi-step tool use is not cut short.
+    planning_reply_token_budget: int = 120000
     # Tool governance (PR B): audit every toolkit execution, warn when the
     # model-visible tool inventory grows, and optionally fail when it exceeds
     # an operator-set hard cap. 0 disables the hard cap.
@@ -187,6 +190,7 @@ class Settings:
             analysis_group_enabled=get("YAK_AGENT_ANALYSIS_GROUP", "true").strip().lower()
             in ("1", "true", "yes"),
             reply_token_budget=int(get("YAK_AGENT_REPLY_TOKEN_BUDGET", "25000")),
+            planning_reply_token_budget=int(get("YAK_AGENT_PLANNING_REPLY_TOKEN_BUDGET", "120000")),
             tool_audit_enabled=get("YAK_AGENT_TOOL_AUDIT_ENABLED", "true").strip().lower()
             in ("1", "true", "yes"),
             tool_count_warn=int(get("YAK_AGENT_TOOL_COUNT_WARN", "20")),

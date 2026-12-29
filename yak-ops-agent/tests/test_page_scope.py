@@ -135,6 +135,7 @@ class PageScopeTests(unittest.TestCase):
         values = {"parameters_json": _preview_parameters()}
 
         self.assertEqual(self._validate(_task_guard(), "preview_sync_task", values), values)
+        self.assertEqual(self._validate(_task_guard(), "preflight_sync_task", values), values)
 
     def test_task_page_rejects_preview_of_unrelated_datasource(self) -> None:
         guard = _task_guard()
@@ -155,6 +156,81 @@ class PageScopeTests(unittest.TestCase):
             self._validate(guard, "preview_sync_task", {"parameters_json": "not-json"})
         with self.assertRaises(PageScopeViolation):
             self._validate(guard, "preview_sync_task", {"parameters_json": "{}"})
+
+    def test_dimension_workbench_binds_model_and_allows_reference_lists(self) -> None:
+        guard = PageToolGuard(
+            PageContext(
+                page="modeling.dimension.workbench",
+                objectType="dimension-model",
+                objectId="dimension-1",
+                tab="editor",
+            ),
+            _AUTH,
+            1,
+        )
+
+        self._validate(guard, "get_dimension", {})
+        self._validate(guard, "get_dimension_fields", {"dimension_id": "dimension-1"})
+        self._validate(guard, "get_dimension_versions", {})
+        self._validate(guard, "get_dimension_publish_history", {"dimension_id": "dimension-1"})
+        self._validate(guard, "list_dw_layers", {})
+        self._validate(guard, "list_business_processes", {})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_dimension", {"dimension_id": "dimension-2"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_dimension_fields", {"dimension_id": "dimension-2"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "list_dimensions", {})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_sync_task", {"task_code": 42})
+
+    def test_indicator_workbench_restricts_tab_type_and_object(self) -> None:
+        atom = PageToolGuard(
+            PageContext(
+                page="modeling.indicator.workbench",
+                objectType="indicator-model",
+                objectId="indicator-1",
+                tab="atom",
+            ),
+            _AUTH,
+            1,
+        )
+
+        self._validate(atom, "get_atom_indicator", {})
+        self._validate(atom, "get_atom_indicator_versions", {"indicator_id": "indicator-1"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(atom, "get_atom_indicator", {"indicator_id": "indicator-2"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(atom, "get_derived_indicator", {})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(atom, "list_dimensions", {})
+
+        derived = PageToolGuard(
+            PageContext(
+                page="modeling.indicator.workbench",
+                objectType="indicator-model",
+                objectId="indicator-9",
+                tab="derived",
+            ),
+            _AUTH,
+            1,
+        )
+        self._validate(derived, "get_derived_indicator", {})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(derived, "get_atom_indicator", {})
+
+        bad_tab = PageToolGuard(
+            PageContext(
+                page="modeling.indicator.workbench",
+                objectType="indicator-model",
+                objectId="indicator-9",
+                tab="modifier",
+            ),
+            _AUTH,
+            1,
+        )
+        with self.assertRaises(PageScopeViolation):
+            self._validate(bad_tab, "get_atom_indicator", {})
 
     def test_operation_tool_is_wrapped_by_the_guard(self) -> None:
         page = get_page_registry().require("data-sync.task.detail")

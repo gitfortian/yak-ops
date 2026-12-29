@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button } from "@yak-ops/yak-ui";
 import { Navigate, useLocation, useParams } from "react-router-dom";
@@ -8,7 +9,11 @@ import {
   listLatestDataSyncTaskInstances,
   type TaskDefinitionRecord,
 } from "@/service/data-sync";
-import { nativeDraftKey, readNativeDraft } from "@/service/data-sync/native-draft";
+import {
+  clearNativeDraft,
+  nativeDraftKey,
+  readNativeDraft,
+} from "@/service/data-sync/native-draft";
 import { readSyncForm, type SyncForm } from "@/service/data-sync/sync-form";
 import { isTaskInstanceActive } from "@/service/data-sync/execution";
 import { getDataSource, type DataSourceRecord } from "@/service/datasource";
@@ -17,6 +22,7 @@ import { useWorkspace } from "@/hooks/use-workspace";
 import { scopePaths } from "../routes";
 import { ReadonlyTaskEditor } from "./readonly-editor";
 import { TaskEditorSkeleton } from "./layout/task-editor-skeleton";
+import { resolveEditorRedirect } from "./route-state";
 
 interface EditPayload {
   kind: "editable";
@@ -33,14 +39,19 @@ interface ReadonlyPayload {
 
 export function DataSyncTaskEditorPage() {
   const { id } = useParams();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const { currentUser } = useAuth();
   const { currentWorkspace } = useWorkspace();
   if (!currentUser || !currentWorkspace) return <TaskEditorSkeleton />;
   const key = nativeDraftKey(currentUser.id, currentWorkspace.id);
   if (id) return <ExistingTask key={key + ":" + id} id={id} projectId={currentWorkspace.id} />;
   const draft = readNativeDraft(key);
-  if (!draft) return <Navigate replace to="/data-sync?create=1" />;
+  if (!draft) {
+    const createdTaskId = (location.state as { createdTaskId?: string } | null)?.createdTaskId;
+    const redirect = resolveEditorRedirect({ id, hasDraft: false, createdTaskId });
+    return redirect ? <Navigate replace to={redirect} /> : <TaskEditorSkeleton />;
+  }
   const path = scopePaths[draft.scope];
   if (pathname !== path) return <Navigate replace to={path} />;
   return <TaskEditor key={key + path} initialDraft={draft} />;
@@ -48,6 +59,14 @@ export function DataSyncTaskEditorPage() {
 
 function ExistingTask({ id, projectId }: { id: string; projectId: string }) {
   const { currentUser } = useAuth();
+  const { currentWorkspace } = useWorkspace();
+  const location = useLocation();
+  const draftKey =
+    currentUser && currentWorkspace ? nativeDraftKey(currentUser.id, currentWorkspace.id) : "";
+  useEffect(() => {
+    const state = location.state as { createdTaskId?: string } | null;
+    if (draftKey && state?.createdTaskId === id) clearNativeDraft(draftKey);
+  }, [draftKey, id, location.state]);
   const activeQuery = useQuery({
     queryKey: ["data-sync-editor-active", currentUser?.id, projectId, id],
     queryFn: ({ signal }) => listLatestDataSyncTaskInstances([id], false, signal),

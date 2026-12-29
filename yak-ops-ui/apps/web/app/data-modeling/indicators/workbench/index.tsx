@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import { toast } from "@yak-ops/yak-ui";
 
 import { useLeaveGuard } from "@/context/leave-guard-context";
+import { PageAssistant } from "@/app/data-agent/page-assistant";
+import type { AgentPageContext } from "@/service/data-agent";
 import { getIndicatorApi } from "@/service/data-modeling/indicators";
 import { getDefinition } from "./config/indicator-definitions";
 import { INDICATOR_PAGE_REGISTRY } from "./config/indicator-page-registry";
@@ -25,6 +28,9 @@ export type DataIndicatorsWorkbenchProps = { projectCode: string; activeKind: In
 
 export function DataIndicatorsWorkbench({ projectCode, activeKind }: DataIndicatorsWorkbenchProps) {
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const openedIndicatorRef = useRef("");
+  const indicatorId = new URLSearchParams(location.search).get("indicatorId") || "";
   const [dwType, setDwType] = useState("PUBLIC_LAYER");
   const tabs = useIndicatorTabs({ projectCode, defaultDwType: dwType });
   const [contextMenu, setContextMenu] = useState<IndicatorTreeContextMenuState>(null);
@@ -33,15 +39,22 @@ export function DataIndicatorsWorkbench({ projectCode, activeKind }: DataIndicat
   const [pendingDelete, setPendingDelete] = useState<IndicatorDeleteTarget | null>(null);
 
   const contextTab = tabs.tabs.find((tab) => tab.key === tabContextMenu?.tabKey) || null;
-  const contextTabIndex = contextTab ? tabs.tabs.findIndex((tab) => tab.key === contextTab.key) : -1;
+  const contextTabIndex = contextTab
+    ? tabs.tabs.findIndex((tab) => tab.key === contextTab.key)
+    : -1;
 
   const { register } = useLeaveGuard();
   const hasDirtyTabs = useRef(false);
   hasDirtyTabs.current = tabs.tabs.some((tab) => tab.dirty);
-  useEffect(() => register((nextPath) => {
-    if (nextPath === "/kimball/indicators" || nextPath?.startsWith("/kimball/indicators/")) return undefined;
-    return hasDirtyTabs.current ? "数据指标中有未保存的修改，离开后将丢失。" : undefined;
-  }), [register]);
+  useEffect(
+    () =>
+      register((nextPath) => {
+        if (nextPath === "/kimball/indicators" || nextPath?.startsWith("/kimball/indicators/"))
+          return undefined;
+        return hasDirtyTabs.current ? "数据指标中有未保存的修改，离开后将丢失。" : undefined;
+      }),
+    [register],
+  );
 
   useEffect(() => {
     setContextMenuPortalRoot(document.body);
@@ -52,7 +65,18 @@ export function DataIndicatorsWorkbench({ projectCode, activeKind }: DataIndicat
     setTabContextMenu(null);
   }, [activeKind, dwType]);
 
-  const onTreeContextMenu = (event: ReactMouseEvent<HTMLButtonElement>, node: IndicatorTreeNode) => {
+  useEffect(() => {
+    if (!indicatorId || activeKind !== "atomIndicator") return;
+    const key = projectCode + "|" + indicatorId;
+    if (openedIndicatorRef.current === key) return;
+    openedIndicatorRef.current = key;
+    void tabs.openEdit("atomIndicator", { id: indicatorId });
+  }, [activeKind, indicatorId, projectCode, tabs]);
+
+  const onTreeContextMenu = (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    node: IndicatorTreeNode,
+  ) => {
     if (!node.record) return;
     event.preventDefault();
     setContextMenu({
@@ -71,7 +95,9 @@ export function DataIndicatorsWorkbench({ projectCode, activeKind }: DataIndicat
       tabs.removeTabsForRecord(target.kind, String(target.record.id));
       setPendingDelete(null);
       void queryClient.invalidateQueries({ queryKey: ["modeling", "indicator-tree", projectCode] });
-      void queryClient.invalidateQueries({ queryKey: ["modeling", "indicator-page", projectCode, target.kind] });
+      void queryClient.invalidateQueries({
+        queryKey: ["modeling", "indicator-page", projectCode, target.kind],
+      });
     } catch {
       toast.warning("删除失败，请确认该指标没有被其他建模对象引用");
     }
@@ -83,6 +109,26 @@ export function DataIndicatorsWorkbench({ projectCode, activeKind }: DataIndicat
     onDwTypeChange: setDwType,
     onContextMenu: onTreeContextMenu,
   };
+
+  const activeTab = tabs.activeTab;
+  const indicatorTab =
+    activeTab?.kind === "atomIndicator"
+      ? "atom"
+      : activeTab?.kind === "derivativeIndicator"
+        ? "derived"
+        : activeTab?.kind === "composeIndicator"
+          ? "composite"
+          : null;
+  const agentContext: AgentPageContext | null =
+    activeTab?.mode === "edit" && activeTab.recordId && indicatorTab
+      ? {
+          page: "modeling.indicator.workbench",
+          objectType: "indicator-model",
+          objectId: String(activeTab.recordId),
+          ...(activeTab.label.trim() ? { objectName: activeTab.label.trim() } : {}),
+          tab: indicatorTab,
+        }
+      : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--yak-color-hover)] text-[var(--yak-components-panel-text)]">
@@ -154,6 +200,7 @@ export function DataIndicatorsWorkbench({ projectCode, activeKind }: DataIndicat
         onClose={() => setPendingDelete(null)}
         onDelete={() => void deleteRecord()}
       />
+      {agentContext ? <PageAssistant context={agentContext} /> : null}
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { resolveAnchorId } from "./anchor-state";
 
 export interface EditorAnchorItem {
   id: string;
@@ -24,76 +25,77 @@ function isScrollRootAtBottom(root?: HTMLElement | null) {
   return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
 }
 
+function isScrollRootScrollable(root?: HTMLElement | null) {
+  if (root) return root.scrollHeight > root.clientHeight + 2;
+  return document.documentElement.scrollHeight > window.innerHeight + 2;
+}
+
 export function EditorAnchorStepper({
   items,
   scrollRootRef,
   onActiveIdChange,
 }: EditorAnchorStepperProps) {
   const [activeId, setActiveId] = useState(items[0]?.id ?? "");
+  const userScrolled = useRef(false);
 
   useEffect(() => {
     const scrollRoot = scrollRootRef?.current;
     const scrollTarget = scrollRoot ?? window;
+    let frame: number | undefined;
     const applyActive = (nextId: string) => {
       setActiveId(nextId);
       onActiveIdChange?.(nextId);
     };
 
     const updateActive = () => {
-      if (!items.length) {
-        applyActive("");
-        return;
-      }
-
-      if (isScrollRootAtBottom(scrollRoot)) {
-        applyActive(items[items.length - 1].id);
-        return;
-      }
-
       const rootTop = scrollRoot?.getBoundingClientRect().top ?? 0;
-
-      const activationLine = rootTop + ACTIVATION_OFFSET;
-
-      let nextActiveId = items[0].id;
-
-      for (const item of items) {
-        const section = document.getElementById(item.id);
-
-        if (!section) {
-          continue;
-        }
-
-        if (section.getBoundingClientRect().top <= activationLine) {
-          nextActiveId = item.id;
-        } else {
-          break;
-        }
-      }
-
-      applyActive(nextActiveId);
+      const sections = items
+        .map((item) => {
+          const section = document.getElementById(item.id);
+          return section ? { id: item.id, top: section.getBoundingClientRect().top } : null;
+        })
+        .filter((section): section is { id: string; top: number } => section !== null);
+      applyActive(
+        resolveAnchorId(sections, rootTop + ACTIVATION_OFFSET, {
+          userScrolled: userScrolled.current,
+          scrollable: isScrollRootScrollable(scrollRoot),
+          atBottom: isScrollRootAtBottom(scrollRoot),
+        }),
+      );
     };
 
-    updateActive();
+    const scheduleUpdate = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        updateActive();
+      });
+    };
 
-    scrollTarget.addEventListener("scroll", updateActive, { passive: true });
+    const handleScroll = () => {
+      userScrolled.current = true;
+      scheduleUpdate();
+    };
 
-    window.addEventListener("resize", updateActive);
+    scheduleUpdate();
+    scrollTarget.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
 
     const resizeObserver =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateActive) : null;
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleUpdate) : null;
     if (resizeObserver) {
       const observed = scrollRoot ?? document.documentElement;
       resizeObserver.observe(observed);
-      if (scrollRoot) {
-        for (const child of Array.from(scrollRoot.children)) {
-          resizeObserver.observe(child);
-        }
+      for (const item of items) {
+        const section = document.getElementById(item.id);
+        if (section) resizeObserver.observe(section);
       }
     }
 
     return () => {
-      scrollTarget.removeEventListener("scroll", updateActive);
-      window.removeEventListener("resize", updateActive);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      scrollTarget.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", scheduleUpdate);
       resizeObserver?.disconnect();
     };
   }, [items, onActiveIdChange, scrollRootRef]);
@@ -105,6 +107,7 @@ export function EditorAnchorStepper({
       return;
     }
 
+    userScrolled.current = true;
     setActiveId(id);
     onActiveIdChange?.(id);
 

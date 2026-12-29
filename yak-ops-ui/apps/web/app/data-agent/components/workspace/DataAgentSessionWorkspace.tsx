@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Activity, PanelRightClose } from "lucide-react";
 
+import { useAgentCatalog } from "@/hooks/useAgentCatalog";
 import type { AgentActivity, AgentMessage, PendingConfirmation } from "../../model/types";
-import type { AgentSessionUsage } from "@/service/data-agent";
-import { TOOL_LABELS } from "../../model/constants";
+import type { AgentProposal, AgentSessionUsage } from "@/service/data-agent";
+import { resolveToolLabel } from "@/service/data-agent/catalog";
+import { ProposalList } from "../proposals/ProposalList";
 import { AgentDetailsResizer } from "./conversation/AgentDetailsResizer";
 import { AgentDetailsPanel } from "./conversation/AgentDetailsPanel";
 import { ConversationPanel } from "./ConversationPanel";
@@ -12,15 +14,14 @@ import { DataAgentConversationHeader } from "./DataAgentConversationHeader";
 const DETAILS_MIN_WIDTH = 320;
 const DETAILS_MAX_WIDTH = 640;
 
-function getActivityDisplayName(activity: AgentActivity | null): string {
+function getActivityDisplayName(
+  activity: AgentActivity | null,
+  catalog?: Parameters<typeof resolveToolLabel>[1],
+): string {
   if (!activity) return "Details";
   if (activity.kind !== "tool") return activity.title;
 
-  return (
-    TOOL_LABELS[activity.toolName ?? ""] ??
-    activity.toolName ??
-    activity.title
-  );
+  return resolveToolLabel(activity.toolName, catalog) || activity.title;
 }
 
 type ActivitySelection = {
@@ -41,6 +42,9 @@ type DataAgentSessionWorkspaceProps = {
   messages: AgentMessage[];
   pendingConfirmation: PendingConfirmation | null;
   onResolveConfirmation: (approved: boolean) => void;
+  proposals: AgentProposal[];
+  onResolveProposal: (proposalId: string, status: "applied" | "dismissed") => Promise<unknown>;
+  onSendPrompt?: (prompt: string) => Promise<unknown> | boolean | void;
   scrollRef: RefObject<HTMLDivElement>;
   connectionError: string;
   composerKey: number;
@@ -115,6 +119,9 @@ export function DataAgentSessionWorkspace({
   messages,
   pendingConfirmation,
   onResolveConfirmation,
+  proposals,
+  onResolveProposal,
+  onSendPrompt,
   scrollRef,
   connectionError,
   composerKey,
@@ -122,6 +129,7 @@ export function DataAgentSessionWorkspace({
   onSubmit,
   trailingActions,
 }: DataAgentSessionWorkspaceProps) {
+  const catalog = useAgentCatalog();
   const [selection, setSelection] = useState<ActivitySelection | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsExpandAll, setDetailsExpandAll] = useState(false);
@@ -134,12 +142,10 @@ export function DataAgentSessionWorkspace({
   const selectedMessage =
     selection === null
       ? null
-      : messages.find((message) => message.id === selection.messageId) ?? null;
+      : (messages.find((message) => message.id === selection.messageId) ?? null);
   const selectedActivity: AgentActivity | null =
-    selectedMessage?.activities?.find(
-      (activity) => activity.id === selection?.activityId,
-    ) ?? null;
-  const selectedActivityTitle = getActivityDisplayName(selectedActivity);
+    selectedMessage?.activities?.find((activity) => activity.id === selection?.activityId) ?? null;
+  const selectedActivityTitle = getActivityDisplayName(selectedActivity, catalog);
 
   useEffect(() => {
     const element = layoutRef.current;
@@ -238,6 +244,18 @@ export function DataAgentSessionWorkspace({
         className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-white"
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {proposals.length > 0 ? (
+            <div className="max-h-[45vh] shrink-0 overflow-y-auto border-b border-[#e5e5e5] bg-[#f7f8f7] px-4 py-3">
+              <ProposalList
+                proposals={proposals}
+                context={{
+                  onResolve: onResolveProposal,
+                  onSendPrompt,
+                  isSending,
+                }}
+              />
+            </div>
+          ) : null}
           <ConversationPanel
             messages={messages}
             pendingConfirmation={pendingConfirmation}

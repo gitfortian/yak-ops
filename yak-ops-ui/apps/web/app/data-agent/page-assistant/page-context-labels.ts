@@ -5,6 +5,8 @@ const PAGE_TITLES: Record<AgentPage, string> = {
   "data-sync.task.list": "数据同步任务列表",
   "data-sync.task.detail": "同步任务详情",
   "data-sync.task.editor": "同步任务编辑",
+  "modeling.dimension.workbench": "维度模型工作台",
+  "modeling.indicator.workbench": "指标工作台",
 };
 
 const TAB_LABELS: Record<string, string> = {
@@ -21,6 +23,10 @@ const TAB_LABELS: Record<string, string> = {
   sink: "目标配置",
   route: "路由配置",
   transform: "字段映射",
+  editor: "模型编辑",
+  atom: "原子指标",
+  derived: "派生指标",
+  composite: "复合指标",
 };
 
 const DEFAULT_PROMPTS: Record<AgentPage, string[]> = {
@@ -28,6 +34,14 @@ const DEFAULT_PROMPTS: Record<AgentPage, string[]> = {
   "data-sync.task.detail": ["分析当前任务最近一次失败的原因", "检查当前任务配置是否存在风险"],
   "data-sync.task.editor": ["检查当前同步任务配置，指出问题和风险", "帮我优化目标表和并发配置"],
   "datasource.detail": ["检查这个数据源有哪些表", "确认表字段和主键情况"],
+  "modeling.dimension.workbench": [
+    "检查当前模型发布前的完整性和阻塞项",
+    "当前模型有版本和发布历史吗？最近状态怎么样？",
+  ],
+  "modeling.indicator.workbench": [
+    "检查当前指标发布前的完整性和阻塞项",
+    "当前指标有版本历史吗？提交状态怎么样？",
+  ],
 };
 
 export function agentPageTitle(page: AgentPage) {

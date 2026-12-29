@@ -1,17 +1,16 @@
 import { createAgentRequestHeaders, responseError, sessionPath } from "./http.ts";
+import { parseAgentProposal } from "./proposal-parsers.ts";
 import { getAgentSessionStatus } from "./sessions.ts";
 import {
   DATA_AGENT_API_PREFIX,
   DataAgentApiError,
   DataAgentStreamError,
-  type AgentFormPatch,
-  type AgentFormProposal,
-  type AgentFormProposalStatus,
-  type AgentPage,
   type AgentRequestIdentity,
   type AgentStreamEvent,
   type AgentToolCallRequest,
 } from "./types.ts";
+
+export { parseAgentProposal } from "./proposal-parsers.ts";
 
 type StreamOptions = {
   identity: AgentRequestIdentity;
@@ -54,55 +53,6 @@ function parseToolCalls(value: unknown): AgentToolCallRequest[] {
 
 function numericValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-function parseProposalStatus(value: unknown): AgentFormProposalStatus {
-  return value === "applied" || value === "dismissed" || value === "expired" ? value : "pending";
-}
-
-function parseProposalPatch(value: unknown): AgentFormPatch[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-    const patch = item as Record<string, unknown>;
-    if (typeof patch.path !== "string") return [];
-    return [{ path: patch.path, value: patch.value }];
-  });
-}
-
-function parseFormProposal(value: unknown): AgentFormProposal | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const proposal = value as Record<string, unknown>;
-  if (
-    typeof proposal.proposalId !== "string" ||
-    typeof proposal.page !== "string" ||
-    typeof proposal.formId !== "string" ||
-    !Array.isArray(proposal.patch)
-  ) {
-    return null;
-  }
-  const patch = parseProposalPatch(proposal.patch);
-  if (patch.length === 0) return null;
-  return {
-    proposalId: proposal.proposalId,
-    page: proposal.page as AgentPage,
-    formId: proposal.formId,
-    mode: proposal.mode === "create" ? "create" : "update",
-    version: numericValue(proposal.version),
-    summary:
-      typeof proposal.summary === "string" && proposal.summary.trim()
-        ? proposal.summary
-        : "AI 表单修改建议",
-    patch,
-    warnings: Array.isArray(proposal.warnings)
-      ? proposal.warnings.filter((item): item is string => typeof item === "string")
-      : [],
-    status: parseProposalStatus(proposal.status),
-    resolvedAt: typeof proposal.resolvedAt === "string" ? proposal.resolvedAt : null,
-    createdAt:
-      typeof proposal.createdAt === "string" ? proposal.createdAt : new Date().toISOString(),
-    expiresAt: typeof proposal.expiresAt === "string" ? proposal.expiresAt : "",
-  };
 }
 
 export function parseAgentSseFrame(frame: string): AgentStreamEvent | null {
@@ -215,7 +165,25 @@ export function parseAgentSseFrame(frame: string): AgentStreamEvent | null {
         ...metadata,
       };
     case "form_proposal": {
-      const proposal = parseFormProposal(payload.proposal);
+      const proposal = parseAgentProposal(payload.proposal);
+      if (
+        !proposal ||
+        proposal.type === "model_draft_proposal" ||
+        proposal.type === "metric_draft_proposal" ||
+        proposal.type === "execution_plan_proposal"
+      ) {
+        return null;
+      }
+      return {
+        type,
+        proposal,
+        ...(typeof payload.toolCallId === "string" ? { toolCallId: payload.toolCallId } : {}),
+        ...identity,
+        ...metadata,
+      };
+    }
+    case "proposal": {
+      const proposal = parseAgentProposal(payload.proposal);
       if (!proposal) return null;
       return {
         type,

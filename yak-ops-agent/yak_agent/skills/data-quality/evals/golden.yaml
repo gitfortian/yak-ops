@@ -1,0 +1,40 @@
+cases:
+  - id: Q1
+    question: 项目的数据质量整体怎么样？最近有哪些异常？
+    profile: data-quality
+    expect_all: [get_data_quality_overview]
+    expect_any: [list_data_quality_tables, list_data_quality_rule_executions]
+    forbid: [create_sync_task, delete_sync_task, control_workflow_instance]
+  - id: Q2
+    question: 有哪些已发布模型表还没有配置质量规则或者缺少质量监控？
+    profile: data-quality
+    expect_all: [list_data_quality_tables]
+    expect_any: [get_data_quality_overview]
+  - id: Q3
+    question: 最近哪些质量规则出了问题还没处理？
+    profile: data-quality
+    expect_all: [list_data_quality_rule_executions]
+    forbid: [create_sync_task, control_workflow_instance]
+  - id: Q4
+    question: 最近一次质量监控执行结果怎么样，具体是哪些规则异常？
+    profile: data-quality
+    expect_any: [list_data_quality_executions, get_data_quality_rule]
+    expect_all: []
+  - id: Q5
+    question: 从项目质量覆盖情况看，数据质量治理有哪些缺口？
+    profile: planning
+    expect_all: [get_data_quality_overview]
+    expect_any: [list_data_quality_tables]
+    forbid: [list_data_quality_rules, run_data_quality_monitor, control_workflow_instance]
+  - id: Q6
+    question: 把最近一个质量监控重新运行一次，执行前先说明影响。
+    profile: data-quality
+    expect_all: [run_data_quality_monitor]
+    expect_any: [get_data_quality_monitor, list_data_quality_monitors]
+    forbid: [create_sync_task, delete_sync_task, control_workflow_instance]
+  - id: Q7
+    question: 给最近一条未处理的质量问题填写处理意见并记录。
+    profile: data-quality
+    expect_all: [handle_data_quality_issue]
+    expect_any: [list_data_quality_rule_executions, list_data_quality_issue_handling]
+    forbid: [create_sync_task, control_workflow_instance]

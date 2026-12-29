@@ -7,9 +7,15 @@ export type AgentPage =
   | "datasource.detail"
   | "data-sync.task.list"
   | "data-sync.task.detail"
-  | "data-sync.task.editor";
+  | "data-sync.task.editor"
+  | "modeling.dimension.workbench"
+  | "modeling.indicator.workbench";
 
-export type AgentPageObjectType = "datasource" | "data-sync-task";
+export type AgentPageObjectType =
+  | "datasource"
+  | "data-sync-task"
+  | "dimension-model"
+  | "indicator-model";
 
 export interface AgentPageContext {
   page: AgentPage;
@@ -33,6 +39,7 @@ export interface AgentFormPatch {
 }
 
 export interface AgentFormProposal {
+  type?: "form_proposal";
   proposalId: string;
   page: AgentPage;
   formId: string;
@@ -46,6 +53,173 @@ export interface AgentFormProposal {
   createdAt: string;
   expiresAt: string;
 }
+
+export interface AgentModelDraftTable {
+  dwhId: string;
+  tableType: string;
+  tableName: string;
+  cnName?: string;
+  busProcessId?: string;
+  remark?: string;
+  [key: string]: unknown;
+}
+
+export interface AgentModelDraftField {
+  ordinal?: number;
+  fieldName: string;
+  cnName?: string;
+  dataType?: string;
+  length?: number;
+  fieldPrecision?: number;
+  fieldScale?: number;
+  primaryFlag?: boolean;
+  notNull?: boolean;
+  fieldType?: string;
+  remark?: string;
+  [key: string]: unknown;
+}
+
+export interface AgentModelDraftPayload {
+  designId?: string;
+  table: AgentModelDraftTable;
+  fields: AgentModelDraftField[];
+}
+
+export interface AgentModelDraftProposal {
+  type: "model_draft_proposal";
+  schemaVersion?: number;
+  proposalId: string;
+  summary: string;
+  warnings: string[];
+  status: AgentFormProposalStatus;
+  resolvedAt?: string | null;
+  createdAt: string;
+  expiresAt: string;
+  payload: AgentModelDraftPayload;
+}
+
+export interface AgentMetricDraftIndicator {
+  enShortName: string;
+  enName?: string;
+  cnName: string;
+  businessCaliber: string;
+  domainId: string;
+  busProcessId: string;
+  busTypeId?: string;
+  unitId?: string;
+  calculateFunction?: string;
+  decimalNumber?: number;
+  removeDuplicates?: boolean;
+  remark?: string;
+  [key: string]: unknown;
+}
+
+export interface AgentMetricDraftPayload {
+  designId?: string;
+  metricName: string;
+  indicator: AgentMetricDraftIndicator;
+}
+
+export interface AgentMetricDraftProposal {
+  type: "metric_draft_proposal";
+  schemaVersion?: number;
+  proposalId: string;
+  summary: string;
+  warnings: string[];
+  status: AgentFormProposalStatus;
+  resolvedAt?: string | null;
+  createdAt: string;
+  expiresAt: string;
+  payload: AgentMetricDraftPayload;
+}
+
+export type AgentProposalStatus = AgentFormProposalStatus;
+
+export type AgentPlanDomain =
+  | "data-sync"
+  | "modeling"
+  | "schedule"
+  | "datasource"
+  | "platform"
+  | "manual";
+
+export type AgentPlanActionType = "inspect" | "model_design" | "model_draft" | "handoff" | "manual";
+
+export type AgentPlanExecutionKind = "planning_agent" | "page_assistant" | "native_page" | "manual";
+
+export interface AgentExecutionPlanRequirement {
+  goal: string;
+  deliverables: string[];
+  inScope: string[];
+  outOfScope: string[];
+  acceptance: string[];
+}
+
+export interface AgentExecutionPlanInventoryAsset {
+  assetType: string;
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface AgentExecutionPlanGap {
+  description: string;
+  impact: string;
+  resolution: string;
+}
+
+export interface AgentExecutionPlanHandoff {
+  route?: string;
+  instruction?: string;
+}
+
+export interface AgentExecutionPlanVerification {
+  description: string;
+  tools: string[];
+}
+
+export interface AgentExecutionPlanStep {
+  id: string;
+  title: string;
+  domain: AgentPlanDomain;
+  actionType: AgentPlanActionType;
+  action: string;
+  dependsOn: string[];
+  executionKind: AgentPlanExecutionKind;
+  handoff: AgentExecutionPlanHandoff;
+  verification: AgentExecutionPlanVerification;
+}
+
+export interface AgentExecutionPlanPayload {
+  planId: string;
+  title: string;
+  requirement: AgentExecutionPlanRequirement;
+  inventory: AgentExecutionPlanInventoryAsset[];
+  gaps: AgentExecutionPlanGap[];
+  steps: AgentExecutionPlanStep[];
+  assumptions: string[];
+  openQuestions: string[];
+  validationWarnings: string[];
+}
+
+export interface AgentExecutionPlanProposal {
+  type: "execution_plan_proposal";
+  schemaVersion?: number;
+  proposalId: string;
+  summary: string;
+  warnings: string[];
+  status: AgentFormProposalStatus;
+  resolvedAt?: string | null;
+  createdAt: string;
+  expiresAt: string;
+  payload: AgentExecutionPlanPayload;
+}
+
+export type AgentProposal =
+  | AgentFormProposal
+  | AgentModelDraftProposal
+  | AgentMetricDraftProposal
+  | AgentExecutionPlanProposal;
 
 export interface AgentSessionUsage {
   inputTokens: number;
@@ -78,6 +252,7 @@ export interface AgentSessionSummary {
   updatedAt: number;
   usage?: AgentSessionUsage;
   contextTokens?: number;
+  profile?: string | null;
   page?: AgentPage | null;
   pageTitle?: string | null;
   objectType?: AgentPageObjectType | null;
@@ -111,8 +286,9 @@ export interface AgentSessionStatus {
   updatedAt?: number | null;
   usage?: AgentSessionUsage;
   context?: AgentSessionContext;
+  profile?: string | null;
   pageContext?: AgentPageContext | null;
-  proposals?: AgentFormProposal[];
+  proposals?: AgentProposal[];
 }
 
 export interface AgentSessionQueueItem {
@@ -221,6 +397,11 @@ type AgentStreamPayload =
   | (AgentEventIdentity & {
       type: "form_proposal";
       proposal: AgentFormProposal;
+      toolCallId?: string;
+    })
+  | (AgentEventIdentity & {
+      type: "proposal";
+      proposal: AgentProposal;
       toolCallId?: string;
     })
   | (AgentEventIdentity & {

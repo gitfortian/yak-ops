@@ -2,7 +2,7 @@
 
 Status: 商业版预研/调研
 
-Last updated: 2026-11-28
+Last updated: 2026-12-28
 
 Scope: 只调研“业务需求 → 完整模型设计/语义模型”的产品与工程实践；**不含任务开发、调度执行**。
 目的：判断“智能建模 v0（只出设计，不建任务）”这个方向是否成立，以及应该从哪些方面入手。
@@ -294,3 +294,35 @@ models/<design-id>/
 - 建模资产的字段/口径详情只覆盖维度字段，指标详情依赖 list 字段；
 - DDL 是草案，未做 Doris 语法解析；分区语句以注释提示，需人工确认；
 - owner 取已有资产 `director`/定义负责人，不是值班人。
+
+## 8. v1 落地：设计 → 平台模型草稿（2026-12-28）
+
+在 v0 设计产物基础上增加受控落地闭环，仍然保持人工确认边界：
+
+- **提案**：planning profile 新增只读宿主工具 `propose_model_draft`，读取 `models/<id>.json`，
+  把物理表映射为 `model_draft_proposal`（`designId`、表、字段、warnings/assumptions）；
+  指标不会自动创建，工具不写平台。
+- **平台草稿 API**：`POST /projects/{projectCode}/modeling/dimensions/drafts` 在同一事务创建
+  `submit=false` 的模型及字段；复用 `@ModelAssetWrite` + `ModelingProjectAccessInterceptor` 项目写权限、
+  `@OperatorLog` 审计；字段缺失/重复、模型重名、引用错误均返回明确业务异常并整体回滚。
+- **前端应用**：全局 Data Agent 会话渲染模型草稿提案卡；无项目写权限或建议过期时禁用应用；
+  用户点击后调用平台 API，成功显示“× 个字段”回执与建模页 deep link
+  `/kimball/models/positive?modelId=<id>`。
+- **边界**：不自动创建指标/标准绑定，不生成版本、不提交/发布 Doris DDL、不创建同步任务或调度；
+  首版只支持 DIMENSION / DETAIL / SUMMARY / SOURCE，DIM 仍走原生建模页面。
+- **评估**：黄金 M1-M3 继续要求 `save_model_design` 成功；新增 M4 校验 `propose_model_draft`
+  成功且全程不调用平台写工具。
+
+## 9. v2 落地：原子指标草稿（2026-12-29）
+
+在模型草稿之外增加受控原子指标草稿闭环：
+
+- **提案**：planning profile 新增 `propose_metric_draft` 宿主工具，从 `models/<id>.json` 读取新建原子指标，
+  结合 `list_data_domains` / `list_business_processes` 的真实 ID 映射为 `metric_draft_proposal`；
+  派生/复合指标和复用已有指标不生成草稿。
+- **平台复用**：不新增重复接口，直接复用既有 `POST /projects/{projectCode}/modeling/atom-indicators`
+  的事务创建、`@ModelAssetWrite`、`@OperatorLog`、`submit=false` 与唯一/域过程校验。
+- **前端**：指标草稿提案卡按项目写权限/过期状态禁用，确认后创建 `submit=false` 原子指标草稿，
+  显示回执并支持 deep link `/kimball/indicators/atom?indicatorId=<id>`（刷新保持）。
+- **边界**：不生成版本、不发布、不创建派生/复合指标，不自动绑定字段标准/编码标准；标准仅只读盘点。
+- **评估**：新增黄金 M5 校验 `propose_metric_draft` 成功且规划会话无平台写工具调用。

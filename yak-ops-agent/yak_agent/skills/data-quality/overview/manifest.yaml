@@ -1,0 +1,18 @@
+name: data-quality-overview
+display_name: 数据质量概览
+version: 1.0.0
+group: basic
+triggers:
+  - 数据质量
+  - 质量概览
+  - 质量覆盖
+  - 未配置规则
+  - 质量监控
+required_tools:
+  - get_current_time
+  - get_data_quality_overview
+  - list_data_quality_tables
+outputs:
+  - window
+  - overview
+  - coverageGaps

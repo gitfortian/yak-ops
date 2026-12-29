@@ -104,6 +104,56 @@ class PageAgentTests(unittest.TestCase):
         self.assertNotIn("数据同步领域", prompt)
         self.assertEqual(proposals, [])
 
+    def test_modeling_workbench_page_is_read_only(self) -> None:
+        agent = self._build(
+            PageContext(
+                page="modeling.dimension.workbench",
+                objectType="dimension-model",
+                objectId="dimension-1",
+                objectName="dim_product",
+                tab="editor",
+            )
+        )
+
+        schemas = asyncio.run(agent._prepare_model_input())["tools"]
+        names = {schema["function"]["name"] for schema in schemas}
+        prompt = asyncio.run(agent._get_system_prompt())
+
+        self.assertTrue(
+            {
+                "get_dimension",
+                "get_dimension_fields",
+                "get_dimension_versions",
+                "get_dimension_publish_history",
+            }
+            <= names
+        )
+        self.assertTrue(_WRITE_TOOLS.isdisjoint(names))
+        self.assertNotIn("submit", names)
+        self.assertNotIn("publish_doris", names)
+        self.assertIn("维度模型工作台", prompt)
+        self.assertIn("发布前检查清单", prompt)
+
+    def test_indicator_workbench_page_is_read_only(self) -> None:
+        agent = self._build(
+            PageContext(
+                page="modeling.indicator.workbench",
+                objectType="indicator-model",
+                objectId="indicator-1",
+                objectName="销售额",
+                tab="atom",
+            )
+        )
+
+        schemas = asyncio.run(agent._prepare_model_input())["tools"]
+        names = {schema["function"]["name"] for schema in schemas}
+        prompt = asyncio.run(agent._get_system_prompt())
+
+        self.assertTrue({"get_atom_indicator", "get_atom_indicator_versions"} <= names)
+        self.assertTrue(_WRITE_TOOLS.isdisjoint(names))
+        self.assertNotIn("submit", names)
+        self.assertIn("指标工作台", prompt)
+
     def test_page_agent_disables_workspace_memory(self) -> None:
         class FakeMemory:
             def profile(self) -> str:

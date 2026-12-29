@@ -85,6 +85,21 @@ operations:
       - { name: parameters_json, type: string, required: true, description: 同步需求参数字符串（JSON 对象），通常从 get_sync_task 复制后修改, location: body, as: parameters, json: true }
       - { name: name, type: string, required: false, description: 预览使用的任务名, location: body, default: preview }
 
+  - id: preflight_sync_task
+    domain: data-sync
+    surface: domain
+    risk: readonly
+    method: POST
+    path: /projects/{project_code}/data-sync/tasks/preflight
+    summary: 预检数据同步目标表（存在性、覆盖风险、自动建表能力）
+    description: |
+      校验同步需求参数并检查目标表是否存在、是否覆盖已有表、是否支持自动建表。
+      只读且无副作用。生成修改建议或发布前调用，把 errors/warnings 写入建议的 warnings
+      并在需要发布时请用户确认警告码。
+    params:
+      - { name: parameters_json, type: string, required: true, description: 同步需求参数字符串（JSON 对象）, location: body, as: parameters, json: true }
+      - { name: name, type: string, required: false, description: 预检使用的任务名, location: body, default: preview }
+
   - id: get_sync_overview
     domain: data-sync
     surface: domain
@@ -266,11 +281,14 @@ operations:
     method: POST
     path: /projects/{project_code}/data-sync/tasks/{task_code}/publish
     summary: 发布（上线）数据同步任务（需确认）
-    description: 将任务发布上线，使其可被调度执行。version 取 get_sync_task 的 definitionVersion，expectedRevision 取 revision。
+    description: |
+      将任务发布上线，使其可被调度执行。version 取 get_sync_task 的 definitionVersion，expectedRevision 取 revision。
+      发布前调用 preflight_sync_task；若返回 warnings，必须先向用户展示风险和警告码，用户确认后把警告码数组传入。
     params:
       - { name: task_code, type: integer, required: true, description: 任务编码, location: path }
       - { name: version, type: integer, required: true, description: 要发布的定义版本（definitionVersion）, location: body }
       - { name: expected_revision, type: integer, required: true, description: 任务当前 revision, location: body, as: expectedRevision }
+      - { name: acknowledged_warning_codes, type: string, required: false, description: 用户已确认的预检警告码 JSON 数组字符串，例如 TARGET_TABLE_EXISTS, location: body, as: acknowledgedWarningCodes, json: true }
 
   - id: unpublish_sync_task
     domain: data-sync
@@ -424,8 +442,158 @@ operations:
       - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
       - { name: page_size, type: integer, required: false, description: 每页条数，1-5（默认 5）, location: query, as: pageSize, min: 1, max: 5, default: 5 }
 
+  # ---------------- scheduling actions (human confirmation required) ----------------
+
+  - id: control_workflow_instance
+    domain: schedule
+    surface: domain
+    risk: destructive
+    method: POST
+    path: /projects/{project_code}/executors/execute
+    summary: 停止/失败重试/重跑工作流实例（需确认）
+    description: |
+      对单个工作流实例执行受控动作；调用会暂停等待用户确认。
+      写前必须先用 get_workflow_instance 读取当前状态，并用 list_workflow_instance_tasks 查看实例下任务，
+      在答复中说明动作、影响与不可逆风险。action 语义：
+      - STOP：仅用于可停止的运行中实例（RUNNING_EXECUTION/READY_PAUSE/READY_STOP/SERIAL_WAIT）；
+      - START_FAILURE_TASK_PROCESS：仅用于 FAILURE，从失败任务继续重试；失败实例首选；
+      - REPEAT_RUNNING：仅用于已结束实例（SUCCESS/FAILURE/STOP/PAUSE），从头完整重跑，
+        可能重复产出，仅在用户明确要求全量重跑时使用。
+      动作执行成功后再次读取实例详情核对状态；用户拒绝确认时不得重试同一动作。
+    params:
+      - { name: workflow_instance_id, type: integer, required: true, description: 工作流实例 ID，来自 list_workflow_instances / get_workflow_instance, location: query, as: workflowInstanceId, min: 1 }
+      - { name: action, type: string, required: true, description: 动作：STOP 停止，START_FAILURE_TASK_PROCESS 失败任务重试，REPEAT_RUNNING 完整重跑, location: query, as: executeType, enum: [STOP, START_FAILURE_TASK_PROCESS, REPEAT_RUNNING] }
+
+  # ---------------- workflow dependency lineage (read-only impact) ----------------
+  # 仅工作流/任务依赖血缘，不是字段级数据血缘；全部只读，不删除/修改任务。
+
+  - id: list_workflow_lineages
+    domain: schedule
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/lineages/list
+    summary: 获取项目工作流依赖总览
+    description: |
+      返回项目内工作流/任务依赖关系总览（上下游关系列表）。用于删除/下线前的影响评估与调度盘点；
+      只读。此结果是工作流依赖血缘，不是字段级数据血缘，不要用它推断表/字段上下游。
+    params: []
+
+  - id: get_workflow_lineage
+    domain: schedule
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/lineages/{workflow_code}
+    summary: 查询工作流依赖详情
+    description: |
+      按工作流定义编码查询该工作流的上下游依赖关系。workflow_code 来自 list_workflows 或用户输入；只读。
+      仅工作流依赖血缘，不代表字段级数据血缘。
+    params:
+      - { name: workflow_code, type: integer, required: true, description: 工作流定义编码，来自 list_workflows, location: path }
+
+  - id: get_workflow_lineage_by_name
+    domain: schedule
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/lineages/query-by-name
+    summary: 按名称查询工作流依赖
+    description: |
+      按工作流定义名称关键字查询依赖关系。名称不确定时先用 list_workflows 确认编码/名称；只读。
+      仅工作流依赖血缘，不代表字段级数据血缘。
+    params:
+      - { name: workflow_definition_name, type: string, required: false, description: 工作流定义名称（关键字）, location: query, as: workflowDefinitionName }
+
+  - id: list_dependent_tasks
+    domain: schedule
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/lineages/query-dependent-tasks
+    summary: 查询依赖指定工作流/任务的下游任务
+    description: |
+      查询依赖某个工作流（可选进一步指定任务）的下游工作流/任务列表，用于删除或变更前影响评估。
+      workflow_code 来自 list_workflows / get_workflow_instance；只读。仅工作流依赖血缘，不代表字段级数据血缘。
+    params:
+      - { name: workflow_code, type: integer, required: true, description: 工作流定义编码，来自 list_workflows, location: query, as: workFlowCode }
+      - { name: task_code, type: integer, required: false, description: 任务定义编码；不传表示工作流级依赖, location: query, as: taskCode }
+
+  - id: verify_workflow_task_delete
+    domain: schedule
+    surface: domain
+    risk: readonly
+    method: POST
+    path: /projects/{project_code}/lineages/tasks/verify-delete
+    summary: 校验工作流任务是否可删除
+    description: |
+      校验工作流中的任务是否被其他任务依赖（只读校验，不执行删除）。
+      若存在依赖，接口会返回业务错误信息，需如实转述阻断结论；允许删除时也不能自动删除，删除仍在页面人工完成。
+      workflow_definition_code 与 task_code 必须来自工具返回或用户输入。
+    params:
+      - { name: workflow_definition_code, type: integer, required: true, description: 工作流定义编码，来自 list_workflows, location: query, as: workflowDefinitionCode }
+      - { name: task_code, type: integer, required: true, description: 任务定义编码，来自工作流定义详情, location: query, as: taskCode }
+
   # ---------------- modeling inventory (read) ----------------
-  # 智能建模前置盘点：只查已有业务过程/分层/维度/指标，不创建任何对象。
+  # 智能建模前置盘点：只查已有业务过程/分层/维度/指标/标准，不创建任何对象。
+
+  - id: list_data_domains
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/data-domain/all
+    summary: 列出建模数据域
+    description: |
+      列出项目的数据域（id、中英文名、负责人等）。
+      用于指标/模型草稿选择 domain_id，以及判断业务过程所属数据域；只读。
+    params: []
+
+  - id: list_field_standards
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: POST
+    path: /projects/{project_code}/modeling/field-standards/page
+    summary: 分页查询字段标准
+    description: |
+      分页查询字段标准（id、标准编码 stdCode、中英文名、数据类型、长度/精度、是否可空、业务定义）。
+      用于盘点已有字段标准与命名口径；只读，不自动绑定或创建标准。
+      单页默认 5、最多 10；先看 total，不要逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: 标准编码/名称关键字过滤, location: body }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: body, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: body, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: list_code_standards
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: POST
+    path: /projects/{project_code}/modeling/code-standards/page
+    summary: 分页查询编码标准
+    description: |
+      分页查询编码标准（id、中英文名、备注等），用于盘点枚举值/编码口径；只读，不自动绑定或创建标准。
+      单页默认 5、最多 10；先看 total，不要逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: 名称关键字过滤, location: body }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: body, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: body, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: list_naming_dictionaries
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: POST
+    path: /projects/{project_code}/modeling/naming-dictionaries/page
+    summary: 分页查询命名词典
+    description: |
+      分页查询命名词典（id、中英文名等），用于盘点命名规范；只读，不自动绑定或创建词典。
+      单页默认 5、最多 10；先看 total，不要逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: 名称关键字过滤, location: body }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: body, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: body, as: pageSize, min: 1, max: 10, default: 5 }
 
   - id: list_business_processes
     domain: modeling
@@ -482,6 +650,45 @@ operations:
     params:
       - { name: dimension_id, type: string, required: true, description: 维度模型 ID，来自 list_dimensions, location: path }
 
+  - id: get_dimension
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/dimensions/{dimension_id}
+    summary: 获取维度模型详情
+    description: |
+      读取单个维度/明细/汇总/贴源模型的基本信息（表名、类型、分层、业务过程、当前版本 currentVersion、submit 状态等）。
+      用于发布前检查或规划验收；只读，不提交版本、不发布。dimension_id 来自 list_dimensions 或页面上下文。
+    params:
+      - { name: dimension_id, type: string, required: true, description: 维度模型 ID，来自 list_dimensions, location: path }
+
+  - id: get_dimension_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/dimensions/version-history/{dimension_id}
+    summary: 获取维度模型版本历史
+    description: |
+      读取维度模型的历史版本列表（版本号、提交信息等），用于发布前确认当前版本状态；只读。
+      dimension_id 来自 list_dimensions 或页面上下文。
+    params:
+      - { name: dimension_id, type: string, required: true, description: 维度模型 ID，来自 list_dimensions, location: path }
+
+  - id: get_dimension_publish_history
+    domain: modeling
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/dimensions/{dimension_id}/publish-history
+    summary: 获取维度模型发布历史
+    description: |
+      读取维度模型发布到 Doris 的历史记录（发布状态、版本、数据源、目标表、DDL 变更摘要、耗时等）。
+      用于发布前检查与发布后核对；只读，不发布。dimension_id 来自 list_dimensions 或页面上下文。
+    params:
+      - { name: dimension_id, type: string, required: true, description: 维度模型 ID，来自 list_dimensions, location: path }
+
   - id: list_atom_indicators
     domain: modeling
     surface: inventory
@@ -517,3 +724,315 @@ operations:
       列出已有复合指标（计算表达式、比较类型、负责人）。
       用于判断指标能否复用；只读，不创建。
     params: []
+
+  - id: get_atom_indicator
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/atom-indicators/{indicator_id}
+    summary: 获取原子指标详情
+    description: |
+      读取单个原子指标详情（名称、业务口径、数据域/业务过程、计算函数、小数位、单位、submit/currentVersion 等）。
+      用于发布前检查或规划验收；只读，不提交版本、不发布。indicator_id 来自 list_atom_indicators 或页面上下文。
+    params:
+      - { name: indicator_id, type: string, required: true, description: 原子指标 ID，来自 list_atom_indicators, location: path }
+
+  - id: get_atom_indicator_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/atom-indicators/{indicator_id}/versions
+    summary: 获取原子指标版本历史
+    description: |
+      读取原子指标的历史版本列表，用于发布前确认版本状态；只读，不提交/发布。
+      indicator_id 来自 list_atom_indicators 或页面上下文。
+    params:
+      - { name: indicator_id, type: string, required: true, description: 原子指标 ID，来自 list_atom_indicators, location: path }
+
+  - id: get_derived_indicator
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/derived-indicators/{indicator_id}
+    summary: 获取派生指标详情
+    description: |
+      读取单个派生指标详情（原子指标、时间周期、修饰词、submit/currentVersion 等）。
+      用于发布前检查或规划验收；只读，不提交版本、不发布。indicator_id 来自 list_derived_indicators 或页面上下文。
+    params:
+      - { name: indicator_id, type: string, required: true, description: 派生指标 ID，来自 list_derived_indicators, location: path }
+
+  - id: get_derived_indicator_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/derived-indicators/{indicator_id}/versions
+    summary: 获取派生指标版本历史
+    description: |
+      读取派生指标的历史版本列表，用于发布前确认版本状态；只读，不提交/发布。
+      indicator_id 来自 list_derived_indicators 或页面上下文。
+    params:
+      - { name: indicator_id, type: string, required: true, description: 派生指标 ID，来自 list_derived_indicators, location: path }
+
+  - id: get_composite_indicator
+    domain: modeling
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/composite-indicators/{indicator_id}
+    summary: 获取复合指标详情
+    description: |
+      读取单个复合指标详情（计算模式、计算表达式、数据域/业务过程、submit/currentVersion 等）。
+      用于发布前检查或规划验收；只读，不提交版本、不发布。indicator_id 来自 list_composite_indicators 或页面上下文。
+    params:
+      - { name: indicator_id, type: string, required: true, description: 复合指标 ID，来自 list_composite_indicators, location: path }
+
+  - id: get_composite_indicator_versions
+    domain: modeling
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/modeling/composite-indicators/{indicator_id}/versions
+    summary: 获取复合指标版本历史
+    description: |
+      读取复合指标的历史版本列表，用于发布前确认版本状态；只读，不提交/发布。
+      indicator_id 来自 list_composite_indicators 或页面上下文。
+    params:
+      - { name: indicator_id, type: string, required: true, description: 复合指标 ID，来自 list_composite_indicators, location: path }
+
+  # ---------------- data quality (read) ----------------
+  # 数据质量只读诊断：先看概览/表覆盖，再下钻规则/监控/执行/问题。
+  # 所有操作只读，不创建/修改/删除规则、监控、标签。
+
+  - id: get_data_quality_overview
+    domain: data-quality
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/overview
+    summary: 获取数据质量概览
+    description: |
+      获取项目数据质量概览（覆盖率、规则/监控统计、执行与问题摘要）。
+      可按数据源、维度表、日期范围过滤；返回字段以接口实际返回为准，只读。
+      日期格式 yyyy-MM-dd；不传时不臆造时间窗口，需要相对时间先调用 get_current_time。
+    params:
+      - { name: datasource_id, type: integer, required: false, description: 数据源 ID，来自 list_data_sources 或质量表返回, location: query, as: datasourceId }
+      - { name: start_date, type: string, required: false, description: 起始日期 yyyy-MM-dd, location: query, as: startDate }
+      - { name: end_date, type: string, required: false, description: 结束日期 yyyy-MM-dd, location: query, as: endDate }
+      - { name: dimension_table_id, type: string, required: false, description: 维度表 ID，来自 list_data_quality_tables, location: query, as: dimensionTableId }
+
+  - id: list_data_quality_tables
+    domain: data-quality
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/tables
+    summary: 列出数据质量表及覆盖状态
+    description: |
+      分页列出已发布模型表的数据质量覆盖情况（规则/监控是否配置、是否启用）。
+      用于回答“哪些表还没配规则/监控”；单页默认 5、最多 10，先看 total，不要逐页枚举全量。
+      只读。
+    params:
+      - { name: keyword, type: string, required: false, description: 表名/关键字过滤, location: query }
+      - { name: datasource_id, type: integer, required: false, description: 数据源 ID，来自 list_data_sources, location: query, as: datasourceId }
+      - { name: owner, type: string, required: false, description: 负责人过滤, location: query }
+      - { name: unconfigured_only, type: boolean, required: false, description: 只看未配置质量规则的表, location: query, as: unconfiguredOnly }
+      - { name: unenabled_rule_only, type: boolean, required: false, description: 只看规则存在但未启用的表, location: query, as: unenabledRuleOnly }
+      - { name: monitor_missing_only, type: boolean, required: false, description: 只看缺少质量监控的表, location: query, as: monitorMissingOnly }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: list_data_quality_rules
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/rules
+    summary: 列出数据质量规则
+    description: |
+      分页查询数据质量规则（规则 id、名称、模板、表、维度、严重级别、启用状态等）。
+      可按关键字、表名、模板、规则范围、严重级别、质量维度、启用状态、监控/表/标签过滤；只读。
+      单页默认 5、最多 10，先看 total，不要逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: 规则名称/关键字过滤, location: query }
+      - { name: table_keyword, type: string, required: false, description: 表名关键字过滤, location: query, as: tableKeyword }
+      - { name: template_code, type: string, required: false, description: 规则模板编码过滤, location: query, as: templateCode }
+      - { name: rule_scope, type: string, required: false, description: 规则范围：TABLE 或 COLUMN, location: query, as: ruleScope, enum: [TABLE, COLUMN] }
+      - { name: severity, type: string, required: false, description: 严重级别：STRONG 或 WEAK, location: query, enum: [STRONG, WEAK] }
+      - { name: quality_dimension, type: string, required: false, description: 质量维度, location: query, as: qualityDimension, enum: [COMPLETENESS, ACCURACY, CONSISTENCY, TIMELINESS, UNIQUENESS, VALIDITY, CUSTOM] }
+      - { name: enabled, type: boolean, required: false, description: 是否启用, location: query }
+      - { name: datasource_id, type: integer, required: false, description: 数据源 ID, location: query, as: datasourceId }
+      - { name: dimension_table_id, type: string, required: false, description: 维度表 ID, location: query, as: dimensionTableId }
+      - { name: monitor_id, type: integer, required: false, description: 监控 ID, location: query, as: monitorId }
+      - { name: linked, type: boolean, required: false, description: 是否已关联监控, location: query }
+      - { name: tag_id, type: integer, required: false, description: 质量标签 ID, location: query, as: tagId }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: get_data_quality_rule
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/rules/{id}
+    summary: 获取数据质量规则详情
+    description: |
+      读取单条质量规则详情（配置、阈值、关联监控等）；rule_id 来自 list_data_quality_rules。只读。
+    params:
+      - { name: rule_id, type: integer, required: true, description: 质量规则 ID，来自 list_data_quality_rules, location: path, as: id }
+
+  - id: list_data_quality_monitors
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/monitors
+    summary: 列出数据质量监控
+    description: |
+      分页查询数据质量监控（监控 id、名称、关联表、负责人、规则与调度信息）。
+      可按关键字、表名、数据源、负责人、维度表、标签过滤；只读。
+      单页默认 5、最多 10，先看 total，不要逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: 监控名称/关键字过滤, location: query }
+      - { name: table_keyword, type: string, required: false, description: 表名关键字过滤, location: query, as: tableKeyword }
+      - { name: datasource_id, type: integer, required: false, description: 数据源 ID, location: query, as: datasourceId }
+      - { name: owner, type: string, required: false, description: 负责人过滤, location: query }
+      - { name: dimension_table_id, type: string, required: false, description: 维度表 ID, location: query, as: dimensionTableId }
+      - { name: tag_id, type: integer, required: false, description: 质量标签 ID, location: query, as: tagId }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: list_data_quality_executions
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/executions
+    summary: 列出数据质量监控执行记录
+    description: |
+      分页查询质量监控执行记录（executionNo、状态、检查结果、关联监控/表、时间）。
+      可按监控、维度表、数据源、状态、检查结果、触发方式、未处理问题、标签、时间范围过滤；只读。
+      单页默认 5、最多 10，先看 total，不要逐页枚举全量；时间格式 yyyy-MM-dd HH:mm:ss（服务端时区）。
+    params:
+      - { name: monitor_id, type: integer, required: false, description: 监控 ID, location: query, as: monitorId }
+      - { name: dimension_table_id, type: string, required: false, description: 维度表 ID, location: query, as: dimensionTableId }
+      - { name: datasource_id, type: integer, required: false, description: 数据源 ID, location: query, as: datasourceId }
+      - { name: keyword, type: string, required: false, description: 关键字过滤, location: query }
+      - { name: execution_status, type: string, required: false, description: 执行状态, location: query, as: executionStatus, enum: [WAITING, RUNNING, SUCCESS, FAILED, CANCELED] }
+      - { name: check_result, type: string, required: false, description: 检查结果, location: query, as: checkResult, enum: [PASSED, ORANGE, RED, CHECK_FAILED, RUNNING, NOT_RUN] }
+      - { name: trigger_type, type: string, required: false, description: 触发方式, location: query, as: triggerType, enum: [MANUAL, WORKFLOW_TASK] }
+      - { name: has_unhandled_issue, type: boolean, required: false, description: 只看存在未处理问题的执行, location: query, as: hasUnhandledIssue }
+      - { name: tag_id, type: integer, required: false, description: 质量标签 ID, location: query, as: tagId }
+      - { name: start_time, type: string, required: false, description: 开始时间 yyyy-MM-dd HH:mm:ss, location: query, as: startTime }
+      - { name: end_time, type: string, required: false, description: 结束时间 yyyy-MM-dd HH:mm:ss, location: query, as: endTime }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: get_data_quality_execution
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/executions/{execution_no}
+    summary: 获取数据质量监控执行详情
+    description: |
+      按 executionNo 读取监控执行详情（状态、检查结果、规则执行摘要等）；
+      execution_no 来自 list_data_quality_executions 或问题记录。只读。
+    params:
+      - { name: execution_no, type: string, required: true, description: 执行编号 executionNo，来自 list_data_quality_executions, location: path, as: executionNo }
+
+  - id: list_data_quality_rule_executions
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/rule-executions
+    summary: 列出数据质量规则执行与问题明细
+    description: |
+      分页查询质量规则执行记录（问题规则、检查结果、严重级别、处理状态/处置方式等）。
+      排查失败规则或未处理问题时用 problem_only=true 或 handle_status=UNHANDLED；
+      需要规则执行 id 时可从返回记录中取得。只读；单页默认 5、最多 10，先看 total。
+    params:
+      - { name: rule_id, type: integer, required: false, description: 规则 ID, location: query, as: ruleId }
+      - { name: monitor_id, type: integer, required: false, description: 监控 ID, location: query, as: monitorId }
+      - { name: dimension_table_id, type: string, required: false, description: 维度表 ID, location: query, as: dimensionTableId }
+      - { name: datasource_id, type: integer, required: false, description: 数据源 ID, location: query, as: datasourceId }
+      - { name: rule_keyword, type: string, required: false, description: 规则关键字, location: query, as: ruleKeyword }
+      - { name: table_keyword, type: string, required: false, description: 表名关键字, location: query, as: tableKeyword }
+      - { name: template_code, type: string, required: false, description: 规则模板编码, location: query, as: templateCode }
+      - { name: quality_dimension, type: string, required: false, description: 质量维度, location: query, as: qualityDimension, enum: [COMPLETENESS, ACCURACY, CONSISTENCY, TIMELINESS, UNIQUENESS, VALIDITY, CUSTOM] }
+      - { name: check_result, type: string, required: false, description: 检查结果, location: query, as: checkResult, enum: [PASSED, ORANGE, RED, CHECK_FAILED, RUNNING, NOT_RUN] }
+      - { name: issue_disposition, type: string, required: false, description: 问题处置方式, location: query, as: issueDisposition, enum: [NONE, ALERT, BLOCK, BLOCK_AND_ALERT] }
+      - { name: handle_status, type: string, required: false, description: 问题处理状态, location: query, as: handleStatus, enum: [NONE, UNHANDLED, HANDLED] }
+      - { name: problem_only, type: boolean, required: false, description: 只看存在问题的规则执行, location: query, as: problemOnly }
+      - { name: severity, type: string, required: false, description: 严重级别, location: query, enum: [STRONG, WEAK] }
+      - { name: rule_scope, type: string, required: false, description: 规则范围, location: query, as: ruleScope, enum: [TABLE, COLUMN] }
+      - { name: tag_id, type: integer, required: false, description: 质量标签 ID, location: query, as: tagId }
+      - { name: start_time, type: string, required: false, description: 开始时间 yyyy-MM-dd HH:mm:ss, location: query, as: startTime }
+      - { name: end_time, type: string, required: false, description: 结束时间 yyyy-MM-dd HH:mm:ss, location: query, as: endTime }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-10（默认 5）, location: query, as: pageSize, min: 1, max: 10, default: 5 }
+
+  - id: get_data_quality_monitor
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/monitors/{monitor_id}
+    summary: 获取数据质量监控详情
+    description: |
+      读取单个质量监控的配置、关联规则、负责人与调度信息；monitor_id 来自 list_data_quality_monitors。
+      只读；运行监控前必须先调用本工具确认当前监控配置。也用于执行后复查。
+    params:
+      - { name: monitor_id, type: integer, required: true, description: 监控 ID，来自 list_data_quality_monitors, location: path }
+
+  - id: list_data_quality_issue_handling
+    domain: data-quality
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-quality/rule-executions/{rule_execution_id}/handling
+    summary: 获取质量问题处理记录
+    description: |
+      读取指定质量规则执行记录的历史处理意见（处理类型、反馈类型、内容、处理人、时间）。
+      rule_execution_id 来自 list_data_quality_rule_executions 的返回 id；只读。
+      记录处理问题后必须调用本工具复查。
+    params:
+      - { name: rule_execution_id, type: integer, required: true, description: 规则执行记录 ID，来自 list_data_quality_rule_executions, location: path }
+
+  - id: run_data_quality_monitor
+    domain: data-quality
+    surface: domain
+    risk: write
+    method: POST
+    path: /projects/{project_code}/data-quality/monitors/{monitor_id}/run
+    summary: 手动运行数据质量监控（需确认）
+    description: |
+      手动触发一次质量监控执行，返回执行信息。写操作，会暂停等待用户确认；
+      写前必须先用 get_data_quality_monitor 读取当前监控配置并在答复中说明动作与影响。
+      可选 business_date（yyyy-MM-dd）指定业务日期；不传由服务端按当前业务日期处理，不臆造日期。
+      执行后必须用 list_data_quality_executions / get_data_quality_execution 复查执行状态，不谎报完成。
+    params:
+      - { name: monitor_id, type: integer, required: true, description: 监控 ID，来自 list_data_quality_monitors, location: path }
+      - { name: business_date, type: string, required: false, description: 业务日期 yyyy-MM-dd；不传使用服务端当前业务日期, location: query, as: businessDate }
+
+  - id: handle_data_quality_issue
+    domain: data-quality
+    surface: domain
+    risk: write
+    method: POST
+    path: /projects/{project_code}/data-quality/rule-executions/{rule_execution_id}/handling
+    summary: 记录质量问题处理意见（需确认）
+    description: |
+      为存在质量问题的规则执行记录添加处理意见，并把该问题标记为已处理。写操作，会暂停等待用户确认；
+      只有检查结果存在问题的规则执行才能记录处理，写前必须先用 list_data_quality_rule_executions 等只读工具确认目标记录。
+      handling_type 不传时服务端默认 COMMENT；content 必填且不超过 2000 字符；不得编造处理结论或冒用他人身份。
+      执行后必须用 list_data_quality_issue_handling 复查处理记录。
+    params:
+      - { name: rule_execution_id, type: integer, required: true, description: 规则执行记录 ID，来自 list_data_quality_rule_executions, location: path }
+      - { name: content, type: string, required: true, description: 处理意见内容（不超过 2000 字符）, location: body }
+      - { name: handling_type, type: string, required: false, description: 处理类型，最多 30 字符；默认 COMMENT, location: body, as: handlingType }
+      - { name: feedback_type, type: string, required: false, description: 反馈类型，最多 30 字符, location: body, as: feedbackType }

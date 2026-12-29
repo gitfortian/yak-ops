@@ -8,18 +8,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { TOOL_LABELS } from "../../../model/constants";
+import { useAgentCatalog } from "@/hooks/useAgentCatalog";
+import { resolveToolLabel } from "@/service/data-agent/catalog";
 import type { AgentToolCall } from "../../../model/types";
-import {
-  formatToolInput,
-  toolStatusLabel,
-} from "../../../utils/message-formatters";
+import { formatToolInput, toolStatusLabel } from "../../../utils/message-formatters";
 
 type ToolCallCardProps = {
   toolCall: AgentToolCall;
 };
 
 export function ToolCallCard({ toolCall }: ToolCallCardProps) {
+  const catalog = useAgentCatalog();
   const StatusIcon: LucideIcon =
     toolCall.status === "running"
       ? LoaderCircle
@@ -36,7 +35,7 @@ export function ToolCallCard({ toolCall }: ToolCallCardProps) {
       <div className="flex min-w-0 items-center gap-2">
         <Wrench size={14} className="shrink-0 text-[#7a8985]" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[#3b4744]">
-          {TOOL_LABELS[toolCall.name] ?? toolCall.name}
+          {resolveToolLabel(toolCall.name, catalog)}
         </span>
         <span
           aria-label={toolStatusLabel(toolCall.status)}
@@ -47,7 +46,10 @@ export function ToolCallCard({ toolCall }: ToolCallCardProps) {
             className={
               toolCall.status === "running"
                 ? "animate-spin"
-                : toolCall.status === "rejected" || toolCall.status === "denied" || toolCall.status === "error" || toolCall.status === "interrupted"
+                : toolCall.status === "rejected" ||
+                    toolCall.status === "denied" ||
+                    toolCall.status === "error" ||
+                    toolCall.status === "interrupted"
                   ? "text-[#b96b6b]"
                   : "text-[#6c9b7e]"
             }

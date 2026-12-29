@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { PanelLeft } from "lucide-react";
 
+import { useAgentCatalog } from "@/hooks/useAgentCatalog";
 import { useDataAgentConversation } from "@/hooks/useDataAgentConversation";
+import { useWorkspace } from "@/hooks/use-workspace";
 import type { AgentSessionContext } from "@/service/data-agent";
 
 import { DataAgentSidebar } from "./DataAgentSidebar";
@@ -10,6 +12,7 @@ import { DataAgentSessionWorkspace } from "./workspace/DataAgentSessionWorkspace
 import { DataAgentSessionLoading } from "./workspace/DataAgentSessionLoading";
 import { DataAgentEmptyState } from "./workspace/DataAgentEmptyState";
 import { DataAgentLoading } from "./workspace/DataAgentLoading";
+import { CapabilitySelector } from "./workspace/CapabilitySelector";
 import { ModelSelector } from "./workspace/ModelSelector";
 import { DataAgentContextUsage } from "./workspace/DataAgentContextUsage";
 import MagicPatternsParticleTransition, {
@@ -33,6 +36,16 @@ export function DataAgentWorkspace({
   onNewConversation,
   onSelectConversation,
 }: DataAgentWorkspaceProps) {
+  const catalog = useAgentCatalog();
+  const { currentWorkspace } = useWorkspace();
+  const profiles = catalog?.profiles ?? [];
+  const profileStorageKey = currentWorkspace?.id
+    ? "yak-ops.data-agent.profile." + String(currentWorkspace.id)
+    : "";
+  const [selectedProfile, setSelectedProfile] = useState("");
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState("DeepSeek");
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const {
     conversations,
     activeConversationId,
@@ -48,6 +61,8 @@ export function DataAgentWorkspace({
     sessionUsage,
     loadSessionContext,
     pendingConfirmation,
+    proposals,
+    resolveProposal,
     createConversation,
     selectConversation,
     sendMessage,
@@ -55,10 +70,12 @@ export function DataAgentWorkspace({
     stopCurrentTurn,
     renameConversation,
     deleteConversation,
-  } = useDataAgentConversation({ sessionId, onSessionCreated });
+  } = useDataAgentConversation({
+    sessionId,
+    onSessionCreated,
+    profile: selectedProfile || undefined,
+  });
 
-  const [selectedModel, setSelectedModel] = useState("DeepSeek");
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(256);
   const [sidebarResizing, setSidebarResizing] = useState(false);
@@ -71,7 +88,8 @@ export function DataAgentWorkspace({
   const [sessionContextLoading, setSessionContextLoading] = useState(false);
   const [sessionContextError, setSessionContextError] = useState("");
   const activeSessionContextTokens =
-    conversations.find((conversation) => conversation.id === activeConversationId)?.contextTokens ?? 0;
+    conversations.find((conversation) => conversation.id === activeConversationId)?.contextTokens ??
+    0;
   const sessionContext =
     sessionContextSnapshot.sessionId === activeConversationId
       ? sessionContextSnapshot.context
@@ -80,8 +98,9 @@ export function DataAgentWorkspace({
   const particleTransitionRef = useRef<MagicPatternsParticleTransitionHandle | null>(null);
   const particleSourceRef = useRef<HTMLDivElement>(null);
   const particleTargetRef = useRef<HTMLDivElement>(null);
-  const [showInitialParticleTransition, setShowInitialParticleTransition] =
-    useState(enableInitialParticleTransition);
+  const [showInitialParticleTransition, setShowInitialParticleTransition] = useState(
+    enableInitialParticleTransition,
+  );
   const initialParticleTransitionPendingRef = useRef(enableInitialParticleTransition);
 
   const hasMessages = messages.length > 0;
@@ -110,9 +129,7 @@ export function DataAgentWorkspace({
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setSessionContextError(
-            error instanceof Error ? error.message : "获取上下文用量失败",
-          );
+          setSessionContextError(error instanceof Error ? error.message : "获取上下文用量失败");
         }
       })
       .finally(() => {
@@ -121,6 +138,19 @@ export function DataAgentWorkspace({
 
     return () => controller.abort();
   }, [activeConversationId, activeSessionContextTokens, loadSessionContext]);
+
+  useEffect(() => {
+    if (!catalog || profiles.length === 0) return;
+    let stored = "";
+    try {
+      stored = profileStorageKey ? (window.localStorage.getItem(profileStorageKey) ?? "") : "";
+    } catch {
+      stored = "";
+    }
+    setSelectedProfile(
+      profiles.some((profile) => profile.id === stored) ? stored : catalog.defaultProfile,
+    );
+  }, [catalog, profileStorageKey]);
 
   useEffect(() => {
     if (!isLoading) setInitialLoadComplete(true);
@@ -161,6 +191,7 @@ export function DataAgentWorkspace({
     createConversation();
     onNewConversation();
     setModelMenuOpen(false);
+    setProfileMenuOpen(false);
     setInitialDraft("");
     setComposerKey((current) => current + 1);
   }
@@ -173,6 +204,7 @@ export function DataAgentWorkspace({
     selectConversation(id);
     onSelectConversation(id);
     setModelMenuOpen(false);
+    setProfileMenuOpen(false);
     setInitialDraft("");
     setComposerKey((current) => current + 1);
   }
@@ -223,6 +255,27 @@ export function DataAgentWorkspace({
     />
   );
 
+  const capabilitySelector =
+    profiles.length > 1 ? (
+      <CapabilitySelector
+        value={selectedProfile || catalog?.defaultProfile || ""}
+        profiles={profiles}
+        open={profileMenuOpen}
+        onOpenChange={setProfileMenuOpen}
+        onSelect={(value) => {
+          setSelectedProfile(value);
+          if (profileStorageKey) {
+            try {
+              window.localStorage.setItem(profileStorageKey, value);
+            } catch {
+              // Private browsing or storage limits: selection still applies.
+            }
+          }
+          setProfileMenuOpen(false);
+        }}
+      />
+    ) : null;
+
   const composerActions = (
     <div className="flex items-center gap-1.5">
       {activeConversationId ? (
@@ -232,7 +285,9 @@ export function DataAgentWorkspace({
           error={sessionContextError}
           hasSession
         />
-      ) : null}
+      ) : (
+        capabilitySelector
+      )}
       {modelSelector}
     </div>
   );
@@ -370,6 +425,11 @@ export function DataAgentWorkspace({
                 messages={messages}
                 pendingConfirmation={pendingConfirmation}
                 onResolveConfirmation={resolveConfirmation}
+                proposals={proposals}
+                onResolveProposal={resolveProposal}
+                onSendPrompt={(prompt) =>
+                  sendMessage(prompt).then((result) => !result.restoreDraft)
+                }
                 scrollRef={messageScrollRef}
                 connectionError={connectionError}
                 composerKey={composerKey}

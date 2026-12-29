@@ -1,6 +1,8 @@
+import { resolveToolCategory, type AgentCatalog } from "@/service/data-agent/catalog";
+import type { AgentToolCategory } from "../../../../model/constants";
 import type { AgentActivity } from "../../../../model/types";
 
-export type ActivityGroupCategory = "exploring" | "changed" | "ran" | "other";
+export type ActivityGroupCategory = AgentToolCategory;
 
 export type AgentActivityGroup = {
   id: string;
@@ -13,27 +15,6 @@ export type AgentActivityGroup = {
 export type AgentActivityTimelineEntry =
   | { type: "activity"; id: string; activity: AgentActivity }
   | { type: "group"; id: string; group: AgentActivityGroup };
-
-const TOOL_CATEGORIES: Record<string, ActivityGroupCategory> = {
-  list_sync_tasks: "exploring",
-  get_sync_task: "exploring",
-  preview_sync_task: "exploring",
-  get_sync_overview: "exploring",
-  list_sync_instances: "exploring",
-  get_sync_instance_detail: "exploring",
-  query_task_log: "exploring",
-  download_task_log: "exploring",
-  read_workspace_file: "exploring",
-  list_workspace_files: "exploring",
-  create_sync_task: "changed",
-  update_sync_task: "changed",
-  publish_sync_task: "changed",
-  unpublish_sync_task: "changed",
-  delete_sync_task: "changed",
-  stop_task_instance: "changed",
-  force_success_task_instance: "changed",
-  run_analysis_script: "ran",
-};
 
 const ATTENTION_STATUSES = new Set([
   "error",
@@ -79,8 +60,7 @@ const RAN_PHASES = new Set([
 ]);
 
 function progressCategory(phase?: string): ActivityGroupCategory {
-  const phaseName =
-    (phase ?? "").trim().toLowerCase().split(/[:_-]/, 1)[0] ?? "";
+  const phaseName = (phase ?? "").trim().toLowerCase().split(/[:_-]/, 1)[0] ?? "";
 
   if (EXPLORING_PHASES.has(phaseName)) return "exploring";
   if (CHANGED_PHASES.has(phaseName)) return "changed";
@@ -90,9 +70,10 @@ function progressCategory(phase?: string): ActivityGroupCategory {
 
 export function getActivityGroupCategory(
   activity: AgentActivity,
+  catalog?: AgentCatalog | null,
 ): ActivityGroupCategory {
   if (activity.kind === "tool") {
-    return TOOL_CATEGORIES[activity.toolName ?? ""] ?? "other";
+    return resolveToolCategory(activity.toolName, catalog);
   }
   if (activity.kind === "progress") return progressCategory(activity.phase);
   return "other";
@@ -104,6 +85,7 @@ function requiresAttention(activity: AgentActivity) {
 
 export function buildActivityTimeline(
   activities: AgentActivity[],
+  catalog?: AgentCatalog | null,
 ): AgentActivityTimelineEntry[] {
   const entries: AgentActivityTimelineEntry[] = [];
 
@@ -117,7 +99,7 @@ export function buildActivityTimeline(
       continue;
     }
 
-    const category = getActivityGroupCategory(activity);
+    const category = getActivityGroupCategory(activity, catalog);
     const previous = entries[entries.length - 1];
 
     if (previous?.type === "group" && previous.group.category === category) {

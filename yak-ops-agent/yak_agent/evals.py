@@ -24,6 +24,10 @@ _HOST_TOOLS = frozenset(
         "read_workspace_file",
         "list_workspace_files",
         "save_model_design",
+        "propose_model_draft",
+        "propose_metric_draft",
+        "propose_execution_plan",
+        "audit_dimension_standards",
         "reset_tools",
     }
 )

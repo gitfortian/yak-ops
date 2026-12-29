@@ -14,14 +14,16 @@ from yak_agent.config import Settings
 from yak_agent.yak_client import YakAuth
 
 
-def _settings() -> Settings:
-    return Settings(
-        llm_base_url="http://llm.example",
-        llm_api_key="test-key",
-        llm_model="test-model",
-        yak_ops_base_url="http://yak.example",
-        yak_ops_token="test-token",
-    )
+def _settings(**overrides) -> Settings:
+    values = {
+        "llm_base_url": "http://llm.example",
+        "llm_api_key": "test-key",
+        "llm_model": "test-model",
+        "yak_ops_base_url": "http://yak.example",
+        "yak_ops_token": "test-token",
+    }
+    values.update(overrides)
+    return Settings(**values)
 
 
 class CacheAwareReplyBudgetTests(unittest.TestCase):
@@ -192,6 +194,25 @@ class CacheAwareReplyBudgetTests(unittest.TestCase):
                 for middleware in agent._reasoning_middlewares
             )
         )
+
+    def test_planning_profile_uses_planning_reply_budget(self) -> None:
+        settings = _settings(
+            profile="planning",
+            reply_token_budget=25000,
+            planning_reply_token_budget=120000,
+        )
+        agent = build_agent(
+            settings,
+            auth=YakAuth(base_url="http://yak.example", token="test-token"),
+            project_code=1,
+        )
+        middleware = next(
+            item
+            for item in agent._reply_middlewares
+            if isinstance(item, CacheAwareReplyBudgetControlMiddleware)
+        )
+
+        self.assertEqual(middleware.token_budget, 120000)
 
 
 if __name__ == "__main__":

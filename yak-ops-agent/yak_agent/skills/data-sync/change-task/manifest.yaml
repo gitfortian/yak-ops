@@ -13,6 +13,7 @@ triggers:
 required_tools:
   - get_sync_task
   - preview_sync_task
+  - preflight_sync_task
   - update_sync_task
   - publish_sync_task
   - unpublish_sync_task

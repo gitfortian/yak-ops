@@ -60,7 +60,7 @@ class BuiltToolPermissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.tools = {}
-        for profile in ("data-sync", "schedule", "planning", "general"):
+        for profile in ("data-sync", "schedule", "data-quality", "planning", "general"):
             cls.tools.update(
                 {
                     tool.name: tool
@@ -73,12 +73,12 @@ class BuiltToolPermissionTests(unittest.TestCase):
             )
 
     def test_every_allowlisted_operation_is_exposed(self) -> None:
-        page_only = {
+        non_model_tools = {
             tool
             for tool, entry in load_allowlist_entries().items()
-            if entry.get("surface") == "page"
+            if entry.get("surface") == "page" or entry.get("kind") in {"script", "sdk"}
         }
-        for tool in load_allowlist() - page_only:
+        for tool in load_allowlist() - non_model_tools:
             if tool == "run_analysis_script":
                 continue  # registered only when a sandbox backend is available
             self.assertIn(tool, self.tools)

@@ -67,6 +67,35 @@ async def _emit_model_usage(session: Session, event: Any, reply_id: str) -> None
     )
 
 
+async def _emit_tool_result_proposals(session: Session, event: Any, reply_id: str) -> None:
+    metadata = getattr(event, "metadata", None) or {}
+    if not isinstance(metadata, dict):
+        return
+    form_proposal = metadata.get("form_proposal")
+    if isinstance(form_proposal, dict):
+        await emit(
+            session,
+            {
+                "type": "form_proposal",
+                "proposal": form_proposal,
+                "toolCallId": event.tool_call_id,
+                "replyId": reply_id,
+            },
+        )
+    proposal = metadata.get("proposal")
+    if isinstance(proposal, dict):
+        proposal_event = "form_proposal" if proposal.get("type") == "form_proposal" else "proposal"
+        await emit(
+            session,
+            {
+                "type": proposal_event,
+                "proposal": proposal,
+                "toolCallId": event.tool_call_id,
+                "replyId": reply_id,
+            },
+        )
+
+
 async def forward_event(session: Session, event: Any) -> None:
     event_type = event.type
     reply_id = getattr(event, "reply_id", "")
@@ -154,18 +183,7 @@ async def forward_event(session: Session, event: Any) -> None:
             },
         )
     elif event_type == EventType.TOOL_RESULT_END:
-        metadata = getattr(event, "metadata", None) or {}
-        proposal = metadata.get("form_proposal") if isinstance(metadata, dict) else None
-        if isinstance(proposal, dict):
-            await emit(
-                session,
-                {
-                    "type": "form_proposal",
-                    "proposal": proposal,
-                    "toolCallId": event.tool_call_id,
-                    "replyId": reply_id,
-                },
-            )
+        await _emit_tool_result_proposals(session, event, reply_id)
         await emit(
             session,
             {

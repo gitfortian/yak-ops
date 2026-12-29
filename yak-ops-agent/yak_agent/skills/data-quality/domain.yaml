@@ -1,0 +1,14 @@
+name: data-quality
+display_name: 数据质量
+description: 质量概览、表覆盖缺口、规则/监控与执行/问题诊断
+prompt: data-quality
+scenarios:
+  - overview
+  - troubleshooting
+  - action
+tool_domains:
+  - data-quality
+inventory_tools:
+  - get_data_quality_overview
+  - list_data_quality_tables
+evals: evals/golden.yaml

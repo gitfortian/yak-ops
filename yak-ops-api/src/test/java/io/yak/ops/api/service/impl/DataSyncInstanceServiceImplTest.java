@@ -352,7 +352,7 @@ class DataSyncInstanceServiceImplTest extends AbstractDataSyncServiceTest {
                 user, PROJECT_CODE, 41, DataSyncInstanceAction.RERUN, false));
 
         verify(taskDefinitionDao, never()).queryByCodeForUpdate(anyLong());
-        verify(executorService, never()).controlWorkflowInstance(any(), anyInt(), any());
+        verify(executorService, never()).controlWorkflowInstance(any(), anyLong(), anyInt(), any());
     }
 
     @Test
@@ -368,7 +368,7 @@ class DataSyncInstanceServiceImplTest extends AbstractDataSyncServiceTest {
                 user, PROJECT_CODE, 40, DataSyncInstanceAction.RERUN, false));
 
         verify(taskDefinitionDao, never()).queryByCodeForUpdate(anyLong());
-        verify(executorService, never()).controlWorkflowInstance(any(), anyInt(), any());
+        verify(executorService, never()).controlWorkflowInstance(any(), anyLong(), anyInt(), any());
     }
 
     @Test

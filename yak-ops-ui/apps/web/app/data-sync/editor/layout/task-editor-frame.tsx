@@ -6,8 +6,10 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { PageAssistant, type PageAssistantProposalTarget } from "@/app/data-agent/page-assistant";
 import type { AgentPageContext } from "@/service/data-agent";
+import type { DataSyncPreflight } from "@/service/data-sync/types";
 
 import { EditorAnchorStepper, type EditorAnchorItem } from "./anchor-stepper";
+import { agentTabForAnchor } from "./anchor-state";
 import { AdvancedConfigDrawer } from "../advanced/drawer";
 import {
   applyFormProposal,
@@ -20,17 +22,39 @@ import { PropertiesDrawer } from "../components/properties-drawer";
 import { YamlPreview } from "../components/yaml-preview";
 import type { EditorSession } from "../core/use-editor-session";
 
-function agentTabForAnchor(anchorId: string) {
-  switch (anchorId) {
-    case "source":
-      return "source";
-    case "target":
-      return "sink";
-    case "field-mapping":
-      return "transform";
-    default:
-      return "basic";
+function PreflightDetails({ preflight }: { preflight: DataSyncPreflight }) {
+  if (
+    preflight.errors.length === 0 &&
+    preflight.warnings.length === 0 &&
+    preflight.targets.length === 0
+  ) {
+    return null;
   }
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-medium">目标表预检</div>
+      {preflight.errors.map((issue, index) => (
+        <Alert key={`error-${issue.code}-${index}`}>错误：{issue.message}</Alert>
+      ))}
+      {preflight.warnings.map((issue, index) => (
+        <Alert key={`warning-${issue.code}-${index}`}>警告：{issue.message}</Alert>
+      ))}
+      {preflight.targets.map((target, index) => (
+        <div
+          key={`target-${target.datasourceId}-${target.database}-${target.table}-${index}`}
+          className="rounded-sm border border-[var(--yak-components-panel-border)] px-3 py-2 text-xs"
+        >
+          <span className="font-medium">
+            {[target.database, target.schema, target.table].filter(Boolean).join(".")}
+          </span>
+          <span className="ml-2 text-[var(--yak-components-muted-text)]">
+            {target.status}
+            {target.message ? ` · ${target.message}` : ""}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function TaskEditorFrame({
@@ -50,7 +74,7 @@ export function TaskEditorFrame({
   const location = useLocation();
   const scrollRootRef = useRef<HTMLElement | null>(null);
   const [activeAnchorId, setActiveAnchorId] = useState(anchorItems[0]?.id ?? "datasource");
-  const [handoffPrompt] = useState(() => {
+  const [handoffPrompt, setHandoffPrompt] = useState(() => {
     const state = location.state as { pageAssistantPrompt?: string } | null;
     return typeof state?.pageAssistantPrompt === "string" ? state.pageAssistantPrompt : "";
   });
@@ -190,7 +214,40 @@ export function TaskEditorFrame({
             </div>
           }
         >
-          <YamlPreview value={editor.previewYaml} />
+          <div className="space-y-3">
+            <YamlPreview value={editor.previewYaml} />
+            {editor.previewPreflight ? <PreflightDetails preflight={editor.previewPreflight} /> : null}
+          </div>
+        </Modal>
+      ) : null}
+
+      {editor.publishConfirmation ? (
+        <Modal
+          open
+          centered
+          width={600}
+          title="确认发布同步任务"
+          onClose={editor.cancelPublish}
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={editor.cancelPublish}>
+                取消
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                isPending={editor.saving}
+                onClick={() => void editor.confirmPublish()}
+              >
+                确认发布
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-xs">
+            <p>目标表预检发现以下警告，确认后将继续保存并发布任务。</p>
+            <PreflightDetails preflight={editor.publishConfirmation.preflight} />
+          </div>
         </Modal>
       ) : null}
 
@@ -234,6 +291,7 @@ export function TaskEditorFrame({
         context={agentContext}
         proposalTarget={proposalTarget}
         initialPrompt={handoffPrompt || undefined}
+        onInitialPromptConsumed={() => setHandoffPrompt("")}
       />
     </div>
   );

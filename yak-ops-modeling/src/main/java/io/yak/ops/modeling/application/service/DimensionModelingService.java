@@ -2,6 +2,7 @@ package io.yak.ops.modeling.application.service;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableDTO;
+import io.yak.ops.modeling.api.dto.dimension.DimensionTableDraftCreateRequest;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableFieldDTO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionTableFieldVO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionTableVO;
@@ -17,6 +18,8 @@ public interface DimensionModelingService {
     DimensionTableVO create(DimensionTableDTO dto);
 
     DimensionTableVO create(DimensionTableDTO dto, String operator);
+
+    DimensionTableVO createDraft(DimensionTableDraftCreateRequest request, String operator);
 
     DimensionTableVO updateById(DimensionTableDTO dto);
 

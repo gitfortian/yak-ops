@@ -48,7 +48,7 @@ class InstalledProfileTests(unittest.TestCase):
         profiles = load_domain_profiles()
         by_name = {profile.name: profile for profile in profiles}
 
-        self.assertEqual(set(by_name), {"data-sync", "schedule"})
+        self.assertEqual(set(by_name), {"data-sync", "schedule", "data-quality"})
         data_sync = by_name["data-sync"]
         self.assertEqual(data_sync.prompt, "data-sync")
         self.assertEqual(
@@ -57,6 +57,13 @@ class InstalledProfileTests(unittest.TestCase):
         schedule = by_name["schedule"]
         self.assertEqual(schedule.prompt, "schedule")
         self.assertEqual(schedule.inventory_tools, ("list_workflows",))
+        data_quality = by_name["data-quality"]
+        self.assertEqual(data_quality.prompt, "data-quality")
+        self.assertEqual(data_quality.display_name, "数据质量")
+        self.assertEqual(
+            data_quality.inventory_tools,
+            ("get_data_quality_overview", "list_data_quality_tables"),
+        )
         validate_domain_profiles(profiles, load_operations(), load_allowlist_entries())
 
     def test_missing_declaration_returns_no_profiles(self) -> None:

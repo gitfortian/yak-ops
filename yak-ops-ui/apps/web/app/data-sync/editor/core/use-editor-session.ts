@@ -6,6 +6,11 @@ import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { nativeDraftKey, writeNativeDraft } from "@/service/data-sync/native-draft";
 import { formSteps, type SyncForm } from "@/service/data-sync/sync-form";
 import type { DataSyncScope } from "@/service/data-sync";
+import {
+  preflightNativeTask,
+  type NativeTaskWrite,
+} from "@/service/data-sync/native-definition";
+import type { DataSyncPreflight } from "@/service/data-sync/types";
 import type { AuthoredTask, EditorValidator, TaskEditorProps } from "./editor-types";
 import { useEditorSubmit } from "./use-editor-submit";
 import { useEditorPreview } from "./use-editor-preview";
@@ -32,6 +37,11 @@ export function useEditorSession(props: TaskEditorProps, scope: DataSyncScope) {
   const [drawerDirty, setDrawerDirty] = useState(false);
 
   const [error, setError] = useState("");
+  const [publishConfirmation, setPublishConfirmation] = useState<{
+    value: NativeTaskWrite;
+    warningCodes: string[];
+    preflight: DataSyncPreflight;
+  }>();
   const definition = authored.definition;
   const steps = useMemo(() => formSteps(definition), [definition]);
   const edit = (value: SyncForm) => {
@@ -43,7 +53,6 @@ export function useEditorSession(props: TaskEditorProps, scope: DataSyncScope) {
   const { task, saving, dirty, save } = useEditorSubmit(
     initialTask,
     authored,
-    draftKey,
     currentUser!.id,
     currentWorkspace!.id,
   );
@@ -62,7 +71,7 @@ export function useEditorSession(props: TaskEditorProps, scope: DataSyncScope) {
     (task != null && "archived" in task && Boolean(task.archived)) ||
     task?.status === "ONLINE";
 
-  useUnsavedChanges(dirty || drawerDirty);
+  useUnsavedChanges((dirty || drawerDirty) && !saving);
 
   useEffect(() => {
     if (task || saving) return;
@@ -116,9 +125,32 @@ export function useEditorSession(props: TaskEditorProps, scope: DataSyncScope) {
         definition,
       };
       if (action === "preview") await preview(value);
-      else await save(value, action === "publish");
+      else if (action === "publish") {
+        const preflight = await preflightNativeTask(value);
+        if (preflight.errors.length) {
+          throw new Error("目标表预检失败：" + preflight.errors.map((item) => item.message).join("；"));
+        }
+        const warningCodes = Array.from(new Set(preflight.warnings.map((item) => item.code)));
+        if (warningCodes.length) {
+          setPublishConfirmation({ value, warningCodes, preflight });
+          return;
+        }
+        await save(value, true, []);
+      } else await save(value, false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "操作失败");
+    }
+  };
+  const cancelPublish = () => setPublishConfirmation(undefined);
+  const confirmPublish = async () => {
+    const pending = publishConfirmation;
+    if (!pending) return;
+    setPublishConfirmation(undefined);
+    setError("");
+    try {
+      await save(pending.value, true, pending.warningCodes);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "发布失败");
     }
   };
   return {
@@ -147,6 +179,9 @@ export function useEditorSession(props: TaskEditorProps, scope: DataSyncScope) {
     closeProperties,
     propertiesClosed,
     submit,
+    publishConfirmation,
+    cancelPublish,
+    confirmPublish,
   };
 }
 export type EditorSession = ReturnType<typeof useEditorSession>;

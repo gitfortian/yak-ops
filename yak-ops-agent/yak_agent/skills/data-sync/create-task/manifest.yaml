@@ -11,6 +11,7 @@ required_tools:
   - list_sync_tasks
   - get_sync_task
   - preview_sync_task
+  - preflight_sync_task
   - create_sync_task
   - publish_sync_task
   - list_data_sources

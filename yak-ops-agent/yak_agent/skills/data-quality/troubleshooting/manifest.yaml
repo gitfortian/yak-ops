@@ -1,0 +1,23 @@
+name: data-quality-troubleshooting
+display_name: 数据质量排障
+version: 1.0.0
+group: basic
+triggers:
+  - 质量检查失败
+  - 质量规则问题
+  - 质量监控执行
+  - 质量问题
+  - 数据质量异常
+required_tools:
+  - get_current_time
+  - list_data_quality_rule_executions
+  - list_data_quality_executions
+  - get_data_quality_execution
+  - get_data_quality_rule
+  - list_data_quality_rules
+  - list_data_quality_monitors
+outputs:
+  - object
+  - symptom
+  - evidence
+  - recommendation

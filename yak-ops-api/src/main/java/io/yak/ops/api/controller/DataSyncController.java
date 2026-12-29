@@ -18,6 +18,7 @@ import io.yak.ops.api.vo.DataSyncExecutionStatsVO;
 import io.yak.ops.api.vo.DataSyncInstanceActionResultVO;
 import io.yak.ops.api.vo.DataSyncInstanceVO;
 import io.yak.ops.api.vo.DataSyncOverviewVO;
+import io.yak.ops.api.vo.DataSyncPreflightVO;
 import io.yak.ops.api.vo.DataSyncTaskExecutionStateVO;
 import io.yak.ops.api.vo.DataSyncTaskVO;
 import io.yak.ops.api.vo.DataSyncTaskVersionVO;
@@ -113,6 +114,14 @@ public class DataSyncController extends BaseController {
                                   @PathVariable long projectCode,
                                   @RequestBody DataSyncTaskRequest request) {
         return Result.success(definitionService.preview(user, projectCode, request));
+    }
+
+    @PostMapping("/tasks/preflight")
+    @Operation(summary = "preflightDataSyncTask", description = "Check target tables before publishing")
+    public Result<DataSyncPreflightVO> preflight(@RequestAttribute(Constants.SESSION_USER) User user,
+                                                 @PathVariable long projectCode,
+                                                 @RequestBody DataSyncTaskRequest request) {
+        return Result.success(definitionService.preflight(user, projectCode, request));
     }
 
     @PostMapping("/tasks")

@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "@yak-ops/yak-ui";
 import { Layers3 } from "lucide-react";
 
+import { PageAssistant } from "@/app/data-agent/page-assistant";
+import type { AgentPageContext } from "@/service/data-agent";
 import {
   dimensionModelingApi,
   type DimensionTableRecord,
@@ -19,6 +22,9 @@ type Props = {
 
 export function DimensionModelingWorkbench({ projectCode }: Props) {
   const tree = useDimensionTree(projectCode);
+  const [searchParams] = useSearchParams();
+  const modelIdParam = searchParams.get("modelId") || "";
+  const openedModelRef = useRef("");
   const [tabs, setTabs] = useState<DimensionTab[]>([]);
   const [activeTabKey, setActiveTabKey] = useState("");
   const [selectedTreeKey, setSelectedTreeKey] = useState("");
@@ -44,21 +50,39 @@ export function DimensionModelingWorkbench({ projectCode }: Props) {
     }
 
     const key = "dimension-" + mode + "-" + String(Date.now());
-    const label = mode === "create"
-      ? DIMENSION_CREATE_OPTIONS.find((option) => option.type === createType)?.label || "新建模型"
-      : mode === "list"
-        ? "模型列表"
-        : String(record?.cnName || record?.enShortName || record?.tableName || "维度表");
+    const label =
+      mode === "create"
+        ? DIMENSION_CREATE_OPTIONS.find((option) => option.type === createType)?.label || "新建模型"
+        : mode === "list"
+          ? "模型列表"
+          : String(record?.cnName || record?.enShortName || record?.tableName || "维度表");
     const nextTab: DimensionTab = { key, mode, dwType: tabDwType, createType, label, record };
     setTabs((current) => [...current, nextTab]);
     setActiveTabKey(key);
   };
 
+  useEffect(() => {
+    if (!modelIdParam) return;
+    const key = projectCode + "|" + modelIdParam;
+    if (openedModelRef.current === key) return;
+    let active = true;
+    void dimensionModelingApi
+      .getById(projectCode, modelIdParam)
+      .then((record) => {
+        if (!active) return;
+        openedModelRef.current = key;
+        openTab("edit", record, tree.dwType);
+      })
+      .catch(() => {
+        if (active) toast.warning("获取维度表详情失败，请刷新目录后重试");
+      });
+    return () => {
+      active = false;
+    };
+  }, [modelIdParam, projectCode, tree.dwType]);
+
   const openEdit = async (node: DimensionTreeNode) => {
-    const legacyId = node.key.replace(
-      /-(DIM|SOURCE|DIMENSION|DETAIL|SUMMARY|APPLICATION)$/,
-      "",
-    );
+    const legacyId = node.key.replace(/-(DIM|SOURCE|DIMENSION|DETAIL|SUMMARY|APPLICATION)$/, "");
     const id = String(node.modelId || legacyId);
     if (!id || id === "DimensionTable_ROOT") return;
 
@@ -87,20 +111,44 @@ export function DimensionModelingWorkbench({ projectCode }: Props) {
   };
 
   const onSaved = (tabKey: string, record: DimensionTableRecord) => {
-    setTabs((current) => current.map((tab) => tab.key === tabKey
-      ? {
-          ...tab,
-          mode: "edit",
-          record,
-          label: String(record.cnName || record.enShortName || record.tableName || "维度表"),
-          dirty: false,
-        }
-      : tab));
+    setTabs((current) =>
+      current.map((tab) =>
+        tab.key === tabKey
+          ? {
+              ...tab,
+              mode: "edit",
+              record,
+              label: String(record.cnName || record.enShortName || record.tableName || "维度表"),
+              dirty: false,
+            }
+          : tab,
+      ),
+    );
   };
 
   const onDirtyChange = (tabKey: string, dirty: boolean) => {
-    setTabs((current) => current.map((tab) => tab.key === tabKey ? { ...tab, dirty } : tab));
+    setTabs((current) => current.map((tab) => (tab.key === tabKey ? { ...tab, dirty } : tab)));
   };
+
+  const activeTab = tabs.find((tab) => tab.key === activeTabKey);
+  const activeRecord = activeTab?.mode === "edit" ? activeTab.record : undefined;
+  const agentContext: AgentPageContext | null = activeRecord?.id
+    ? {
+        page: "modeling.dimension.workbench",
+        objectType: "dimension-model",
+        objectId: String(activeRecord.id),
+        ...(String(
+          activeRecord.cnName || activeRecord.enShortName || activeRecord.tableName || "",
+        ).trim()
+          ? {
+              objectName: String(
+                activeRecord.cnName || activeRecord.enShortName || activeRecord.tableName,
+              ).trim(),
+            }
+          : {}),
+        tab: "editor",
+      }
+    : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--yak-color-hover)] text-[var(--yak-components-panel-text)]">
@@ -191,6 +239,7 @@ export function DimensionModelingWorkbench({ projectCode }: Props) {
           </div>
         </main>
       </div>
+      {agentContext ? <PageAssistant context={agentContext} /> : null}
     </div>
   );
 }

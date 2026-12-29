@@ -162,7 +162,11 @@ def build_agent(
         # after the first tool call. Once the budget is exhausted the agent
         # wraps up without further tool calls.
         CacheAwareReplyBudgetControlMiddleware(
-            token_budget=settings.reply_token_budget,
+            token_budget=(
+                settings.planning_reply_token_budget
+                if surface.profile == "planning" and page_spec is None
+                else settings.reply_token_budget
+            ),
             input_token_weight=1.0,
             output_token_weight=2.0,
         ),

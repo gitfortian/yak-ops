@@ -51,9 +51,6 @@ test("applies allowlisted v2 scalar and optional leaf patches immutably", () => 
       { path: "/sink/datasourceId", value: "22" },
       { path: "/tables/0/target", value: "dwd.orders" },
       { path: "/tables/0/chunkKey", value: "id" },
-      { path: "/tables/0/projection", value: "*" },
-      { path: "/tables/0/filter", value: "id > 0" },
-      { path: "/tables/0/primary-keys", value: "id" },
       { path: "/execution/parallelism", value: 4 },
       { path: "/execution/timeZone", value: "Asia/Shanghai" },
     ]),
@@ -65,7 +62,6 @@ test("applies allowlisted v2 scalar and optional leaf patches immutably", () => 
   assert.equal(result.sink.datasourceId, "22");
   assert.equal(result.tables[0].target, "dwd.orders");
   assert.equal(result.tables[0].chunkKey, "id");
-  assert.equal(result.tables[0]["primary-keys"], "id");
   assert.equal(result.execution.parallelism, 4);
   assert.equal(result.execution.timeZone, "Asia/Shanghai");
 

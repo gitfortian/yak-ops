@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "@yak-ops/yak-ui";
 import { listQueryKeys } from "../../list/query-keys";
 import { detailQueryKeys } from "../../detail/query-keys";
-import { clearNativeDraft } from "@/service/data-sync/native-draft";
 import {
   createNativeTask,
   updateNativeTask,
@@ -18,7 +17,6 @@ import type { AuthoredTask } from "./editor-types";
 export function useEditorSubmit(
   initialTask: TaskDefinitionRecord | undefined,
   authored: AuthoredTask,
-  draftKey: string,
   userId: string,
   projectId: string,
 ) {
@@ -34,6 +32,14 @@ export function useEditorSubmit(
   const [task, setTask] = useState(initialTask);
   const [baseline, setBaseline] = useState(authored);
   const [saving, setSaving] = useState(false);
+  const [createdTaskId, setCreatedTaskId] = useState<string>();
+  useEffect(() => {
+    if (!createdTaskId) return;
+    navigate("/data-sync/" + createdTaskId + "/edit", {
+      replace: true,
+      state: { createdTaskId },
+    });
+  }, [createdTaskId, navigate]);
   const definitionDirty =
     pipelineFingerprint(authored.definition) !== pipelineFingerprint(baseline.definition);
   const dirty =
@@ -41,7 +47,11 @@ export function useEditorSubmit(
     definitionDirty ||
     authored.name !== baseline.name ||
     authored.remark !== baseline.remark;
-  const save = async (value: NativeTaskWrite, publish: boolean) => {
+  const save = async (
+    value: NativeTaskWrite,
+    publish: boolean,
+    acknowledgedWarningCodes: string[] = [],
+  ) => {
     setSaving(true);
     let saved: TaskDefinitionRecord | undefined;
     try {
@@ -53,10 +63,16 @@ export function useEditorSubmit(
       if (!mounted.current) return;
       setTask(saved);
       setBaseline(authored);
-      if (!initialTask) clearNativeDraft(draftKey);
       if (publish) {
         try {
-          setTask(await publishNativeTask(saved.id, saved.definitionVersion, saved.revision));
+          setTask(
+            await publishNativeTask(
+              saved.id,
+              saved.definitionVersion,
+              saved.revision,
+              acknowledgedWarningCodes,
+            ),
+          );
         } catch (error) {
           const message =
             "任务已保存，发布失败：" + (error instanceof Error ? error.message : "请稍后重试");
@@ -76,8 +92,7 @@ export function useEditorSubmit(
         ]) {
           void queryClient.invalidateQueries({ queryKey });
         }
-        if (!initialTask && mounted.current)
-          navigate("/data-sync/" + saved.id + "/edit", { replace: true });
+        if (!initialTask && mounted.current) setCreatedTaskId(saved.id);
       }
     }
   };

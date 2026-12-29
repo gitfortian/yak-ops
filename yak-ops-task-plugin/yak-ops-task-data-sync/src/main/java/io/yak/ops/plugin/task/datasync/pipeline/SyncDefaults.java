@@ -20,8 +20,18 @@ public final class SyncDefaults {
     public static final List<String> EXCLUDED_EVENTS = List.of(
             SchemaChangeEventType.DROP_COLUMN.getTag(), SchemaChangeEventType.TRUNCATE_TABLE.getTag(),
             SchemaChangeEventType.DROP_TABLE.getTag());
+    public static final String TRANSFORM_SUPPORTED_PROPERTY = "yak.ops.data-sync.transform-supported";
+    public static final List<String> TRANSFORM_KEYS = List.of("projection", "filter", "primary-keys");
 
     private SyncDefaults() {
+    }
+
+    public static boolean transformSupported() {
+        return Boolean.parseBoolean(System.getProperty(TRANSFORM_SUPPORTED_PROPERTY, "false"));
+    }
+
+    public static List<String> supportedTransformKeys() {
+        return transformSupported() ? TRANSFORM_KEYS : List.of();
     }
 
     public static Map<String, Object> editor() {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -19,6 +20,9 @@ import io.yak.ops.api.enums.Status;
 import io.yak.ops.api.exceptions.ServiceException;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.DataSyncOverviewVO;
+import io.yak.ops.api.vo.DataSyncPreflightVO;
+import io.yak.ops.api.vo.DataSyncPreflightVO.Issue;
+import io.yak.ops.api.vo.DataSyncPreflightVO.Level;
 import io.yak.ops.api.vo.DataSyncTaskVO;
 import io.yak.ops.common.enums.Flag;
 import io.yak.ops.common.enums.ReleaseState;
@@ -450,6 +454,71 @@ class DataSyncDefinitionServiceImplTest extends AbstractDataSyncServiceTest {
         when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
         definitionService.publish(testUser(), PROJECT_CODE, 99L, publication(4));
         verify(workflowDefinitionService).onlineWorkflowDefinition(any(), eq(PROJECT_CODE), eq(101L));
+    }
+
+    @Test
+    void publishRejectsUnacknowledgedPreflightWarnings() {
+        TaskDefinition task = taskDefinition(99L);
+        task.setVersion(4);
+        task.setName("order_sync");
+        task.setTaskParams(JSONUtils.toJsonString(validParameters()));
+        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
+        DataSource mysql = new DataSource();
+        mysql.setType(DbType.MYSQL);
+        when(dataSourceDao.queryByIdAndProjectCode(1, PROJECT_CODE)).thenReturn(mysql);
+        when(dataSourceDao.queryByIdAndProjectCode(2, PROJECT_CODE)).thenReturn(mysql);
+        when(preflightService.check(any(), anyLong(), any())).thenReturn(preflightWarning("TARGET_TABLE_EXISTS"));
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> definitionService.publish(testUser(), PROJECT_CODE, 99L, publication(4)));
+
+        assertEquals(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(), error.getCode());
+        assertTrue(error.getMessage().contains("TARGET_TABLE_EXISTS"));
+        verifyNoInteractions(workflowDefinitionService);
+    }
+
+    @Test
+    void publishAcceptsAcknowledgedPreflightWarnings() {
+        TaskDefinition task = prepareDataSyncTask(ReleaseState.OFFLINE);
+        when(taskDefinitionDao.queryByCode(99L)).thenReturn(task);
+        when(preflightService.check(any(), anyLong(), any())).thenReturn(preflightWarning("TARGET_TABLE_EXISTS"));
+        DataSyncPublishRequest request = publication(4);
+        request.setAcknowledgedWarningCodes(Collections.singletonList("TARGET_TABLE_EXISTS"));
+
+        definitionService.publish(testUser(), PROJECT_CODE, 99L, request);
+
+        verify(workflowDefinitionService).onlineWorkflowDefinition(any(), eq(PROJECT_CODE), eq(101L));
+    }
+
+    @Test
+    void preflightUsesCompiledParameters() {
+        DataSyncTaskRequest request = new DataSyncTaskRequest();
+        request.setName("order_sync");
+        request.setParameters(JSONUtils.parseObject(validParameters().toString(), SyncDefinition.class));
+        DataSource mysql = new DataSource();
+        mysql.setType(DbType.MYSQL);
+        when(dataSourceDao.queryByIdAndProjectCode(1, PROJECT_CODE)).thenReturn(mysql);
+        when(dataSourceDao.queryByIdAndProjectCode(2, PROJECT_CODE)).thenReturn(mysql);
+        DataSyncPreflightVO expected = DataSyncPreflightVO.builder()
+                .errors(Collections.emptyList())
+                .warnings(Collections.emptyList())
+                .targets(Collections.emptyList())
+                .build();
+        when(preflightService.check(any(), anyLong(), any())).thenReturn(expected);
+
+        assertEquals(expected, definitionService.preflight(testUser(), PROJECT_CODE, request));
+    }
+
+    private static DataSyncPreflightVO preflightWarning(String code) {
+        return DataSyncPreflightVO.builder()
+                .errors(Collections.emptyList())
+                .warnings(Collections.singletonList(Issue.builder()
+                        .code(code)
+                        .level(Level.WARNING)
+                        .message("目标表已存在")
+                        .build()))
+                .targets(Collections.emptyList())
+                .build();
     }
 
     @Test

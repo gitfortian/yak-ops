@@ -1,7 +1,7 @@
 import HttpUtils from "@/service/http/HttpUtils";
 import { YAK_OPS_API_PREFIX } from "@/config/api";
 import { requireActiveProjectCode } from "@/service/workspace/project-scope";
-import type { DataSyncScope, TaskDefinitionRecord } from "./types";
+import type { DataSyncPreflight, DataSyncScope, TaskDefinitionRecord } from "./types";
 import type { SyncForm } from "./sync-form";
 import { createTaskRequest, updateTaskRequest, publishTaskRequest } from "./sync-form";
 
@@ -22,6 +22,14 @@ export interface NativeTaskWrite {
 export function previewNativeTask(value: NativeTaskWrite, signal?: AbortSignal) {
   return HttpUtils.postData<string>(
     url("/preview"),
+    createTaskRequest(value.name, value.remark || "", value.definition, value.scope),
+    { signal },
+  );
+}
+
+export function preflightNativeTask(value: NativeTaskWrite, signal?: AbortSignal) {
+  return HttpUtils.postData<DataSyncPreflight>(
+    url("/preflight"),
     createTaskRequest(value.name, value.remark || "", value.definition, value.scope),
     { signal },
   );
@@ -60,11 +68,12 @@ export function publishNativeTask(
   taskCode: string,
   version: number,
   expectedRevision: number,
+  acknowledgedWarningCodes: string[] = [],
   signal?: AbortSignal,
 ) {
   return HttpUtils.postData<TaskDefinitionRecord>(
     url("/" + encodeURIComponent(taskCode) + "/publish"),
-    publishTaskRequest(version, expectedRevision),
+    publishTaskRequest(version, expectedRevision, acknowledgedWarningCodes),
     { signal },
   );
 }

@@ -1,0 +1,26 @@
+name: data-quality-action
+display_name: 数据质量处置
+version: 1.0.0
+group: basic
+triggers:
+  - 运行质量监控
+  - 重新运行质量监控
+  - 记录质量问题处理
+  - 处理质量问题
+  - 填写处理意见
+required_tools:
+  - get_current_time
+  - list_data_quality_monitors
+  - get_data_quality_monitor
+  - list_data_quality_rule_executions
+  - list_data_quality_executions
+  - get_data_quality_execution
+  - list_data_quality_issue_handling
+  - run_data_quality_monitor
+  - handle_data_quality_issue
+outputs:
+  - action
+  - target
+  - impact
+  - confirmation
+  - result

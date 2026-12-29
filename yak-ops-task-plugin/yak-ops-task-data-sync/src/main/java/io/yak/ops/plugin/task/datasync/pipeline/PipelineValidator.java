@@ -241,6 +241,12 @@ public final class PipelineValidator {
                                 "transform[" + index + "]." + field.getKey() + ": unsupported setting");
                     }
                     if (!"source-table".equals(field.getKey())
+                            && !SyncDefaults.supportedTransformKeys().contains(field.getKey())) {
+                        throw new IllegalArgumentException(
+                                "transform[" + index + "]." + field.getKey()
+                                        + ": not supported by current runtime");
+                    }
+                    if (!"source-table".equals(field.getKey())
                             && (!field.getValue().isTextual()
                                     || field.getValue().asText().trim().isEmpty())) {
                         throw new IllegalArgumentException(

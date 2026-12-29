@@ -1,8 +1,10 @@
 package io.yak.ops.modeling.application.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
@@ -36,6 +38,7 @@ import io.yak.ops.dao.repository.modeling.SubjectDomainDao;
 import io.yak.ops.dao.repository.modeling.UnitStandardDao;
 import io.yak.ops.dao.repository.modeling.VersionManagementDao;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableDTO;
+import io.yak.ops.modeling.api.dto.dimension.DimensionTableDraftCreateRequest;
 import io.yak.ops.modeling.api.dto.dimension.DimensionTableFieldDTO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionTableVO;
 import io.yak.ops.modeling.api.vo.dimension.DimensionTableFieldVO;
@@ -45,6 +48,7 @@ import io.yak.ops.modeling.application.service.DwLayerService;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -215,6 +219,125 @@ class DimensionModelingServiceImplTest {
 
         assertEquals(DimensionTableTypeEnum.DIMENSION, result.getTableType());
         verify(dimensionTableDao).insert(any());
+    }
+
+    @Test
+    void shouldCreateDraftWithFields() {
+        DwLayerVO layer = layer(DwTypeEnum.PUBLIC_LAYER, DwModelEnum.DIMENSION_DIM);
+        when(dwLayerService.selectById(LAYER_ID)).thenReturn(layer);
+        AtomicReference<DimensionTablePO> saved = new AtomicReference<>();
+        when(dimensionTableDao.insert(any())).thenAnswer(invocation -> {
+            saved.set(invocation.getArgument(0));
+            return 1;
+        });
+        when(dimensionTableDao.queryById(any())).thenAnswer(invocation -> saved.get());
+        when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.emptyList());
+
+        DimensionTableFieldDTO field = new DimensionTableFieldDTO();
+        field.setFieldName("order_id");
+        field.setCnName("订单ID");
+        field.setDataType(DimensionDataTypeEnum.BIGINT);
+        field.setPrimaryFlag(true);
+        field.setNotNull(true);
+        DimensionTableDraftCreateRequest request = new DimensionTableDraftCreateRequest();
+        request.setTable(dimensionDto(DimensionTableTypeEnum.DIMENSION));
+        request.setFields(Collections.singletonList(field));
+        request.setDesignId("design-001");
+
+        DimensionTableVO created = service.createDraft(request, "alice");
+
+        assertEquals(DimensionTableTypeEnum.DIMENSION, created.getTableType());
+        assertFalse(saved.get().getSubmit());
+        assertEquals("智能建模设计 design-001", saved.get().getRemark());
+        ArgumentCaptor<DimensionTableFieldPO> insertedField = ArgumentCaptor.forClass(DimensionTableFieldPO.class);
+        verify(dimensionTableFieldDao).insert(insertedField.capture());
+        assertTrue(insertedField.getValue().getPrimaryFlag());
+        assertFalse(insertedField.getValue().getCanNull());
+    }
+
+    @Test
+    void shouldRejectDraftWithoutValidFields() {
+        DimensionTableDraftCreateRequest empty = new DimensionTableDraftCreateRequest();
+        empty.setTable(dimensionDto(DimensionTableTypeEnum.DIMENSION));
+        empty.setFields(Collections.emptyList());
+        assertEquals(
+                "模型草稿至少需要一个字段",
+                assertThrows(IllegalArgumentException.class,
+                        () -> service.createDraft(empty, "alice")).getMessage());
+
+        DimensionTableFieldDTO first = new DimensionTableFieldDTO();
+        first.setFieldName("order_id");
+        first.setDataType(DimensionDataTypeEnum.BIGINT);
+        DimensionTableFieldDTO duplicate = new DimensionTableFieldDTO();
+        duplicate.setFieldName("ORDER_ID");
+        duplicate.setDataType(DimensionDataTypeEnum.BIGINT);
+        DimensionTableDraftCreateRequest duplicated = new DimensionTableDraftCreateRequest();
+        duplicated.setTable(dimensionDto(DimensionTableTypeEnum.DIMENSION));
+        duplicated.setFields(java.util.Arrays.asList(first, duplicate));
+        assertEquals(
+                "字段英文名称重复: ORDER_ID",
+                assertThrows(IllegalArgumentException.class,
+                        () -> service.createDraft(duplicated, "alice")).getMessage());
+
+        DimensionTableFieldDTO missingType = new DimensionTableFieldDTO();
+        missingType.setFieldName("amount");
+        DimensionTableDraftCreateRequest invalid = new DimensionTableDraftCreateRequest();
+        invalid.setTable(dimensionDto(DimensionTableTypeEnum.DIMENSION));
+        invalid.setFields(Collections.singletonList(missingType));
+        assertEquals(
+                "字段类型不能为空: amount",
+                assertThrows(IllegalArgumentException.class,
+                        () -> service.createDraft(invalid, "alice")).getMessage());
+        verify(dimensionTableDao, never()).insert(any());
+    }
+
+    @Test
+    void shouldRejectDraftWithDuplicateModelName() {
+        DwLayerVO layer = layer(DwTypeEnum.PUBLIC_LAYER, DwModelEnum.DIMENSION_DIM);
+        when(dwLayerService.selectById(LAYER_ID)).thenReturn(layer);
+        when(dimensionTableDao.queryCount(any())).thenReturn(1L);
+
+        DimensionTableFieldDTO field = new DimensionTableFieldDTO();
+        field.setFieldName("order_id");
+        field.setDataType(DimensionDataTypeEnum.BIGINT);
+        DimensionTableDraftCreateRequest request = new DimensionTableDraftCreateRequest();
+        request.setTable(dimensionDto(DimensionTableTypeEnum.DIMENSION));
+        request.setFields(Collections.singletonList(field));
+
+        assertEquals(
+                "英文表名已存在：sample_dimension",
+                assertThrows(IllegalArgumentException.class,
+                        () -> service.createDraft(request, "alice")).getMessage());
+        verify(dimensionTableDao, never()).insert(any());
+        verify(dimensionTableFieldDao, never()).insert(any());
+    }
+
+    @Test
+    void shouldRejectDraftFieldWithMissingStandardReference() {
+        DwLayerVO layer = layer(DwTypeEnum.PUBLIC_LAYER, DwModelEnum.DIMENSION_DIM);
+        when(dwLayerService.selectById(LAYER_ID)).thenReturn(layer);
+        AtomicReference<DimensionTablePO> saved = new AtomicReference<>();
+        when(dimensionTableDao.insert(any())).thenAnswer(invocation -> {
+            saved.set(invocation.getArgument(0));
+            return 1;
+        });
+        when(dimensionTableDao.queryById(any())).thenAnswer(invocation -> saved.get());
+        when(dimensionTableFieldDao.queryList(any())).thenReturn(Collections.emptyList());
+        when(fieldStandardDao.queryById("missing-standard")).thenReturn(null);
+
+        DimensionTableFieldDTO field = new DimensionTableFieldDTO();
+        field.setFieldName("order_id");
+        field.setDataType(DimensionDataTypeEnum.BIGINT);
+        field.setFieldStdId("missing-standard");
+        DimensionTableDraftCreateRequest request = new DimensionTableDraftCreateRequest();
+        request.setTable(dimensionDto(DimensionTableTypeEnum.DIMENSION));
+        request.setFields(Collections.singletonList(field));
+
+        assertEquals(
+                "关联字段标准不存在或不属于当前项目",
+                assertThrows(IllegalArgumentException.class,
+                        () -> service.createDraft(request, "alice")).getMessage());
+        verify(dimensionTableFieldDao, never()).insert(any());
     }
 
     @Test

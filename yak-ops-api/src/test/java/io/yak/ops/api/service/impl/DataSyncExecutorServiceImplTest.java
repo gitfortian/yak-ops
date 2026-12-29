@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -74,7 +75,7 @@ class DataSyncExecutorServiceImplTest {
                         DataSyncInstanceAction.RERUN, false));
 
         assertEquals(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(), error.getCode());
-        verify(executorService, never()).controlWorkflowInstance(any(), anyInt(), any());
+        verify(executorService, never()).controlWorkflowInstance(any(), anyLong(), anyInt(), any());
     }
 
     @Test
@@ -84,7 +85,7 @@ class DataSyncExecutorServiceImplTest {
                         DataSyncInstanceAction.RESUME, false));
 
         assertEquals(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(), error.getCode());
-        verify(executorService, never()).controlWorkflowInstance(any(), anyInt(), any());
+        verify(executorService, never()).controlWorkflowInstance(any(), anyLong(), anyInt(), any());
     }
 
     @Test
@@ -94,7 +95,7 @@ class DataSyncExecutorServiceImplTest {
                         DataSyncInstanceAction.RECOVER_FAILURE, false));
 
         assertEquals(Status.REQUEST_PARAMS_NOT_VALID_ERROR.getCode(), error.getCode());
-        verify(executorService, never()).controlWorkflowInstance(any(), anyInt(), any());
+        verify(executorService, never()).controlWorkflowInstance(any(), anyLong(), anyInt(), any());
     }
 
     @Test
@@ -109,12 +110,13 @@ class DataSyncExecutorServiceImplTest {
         executor.execute(user, taskInstance, sourceWorkflow, null, null,
                 DataSyncInstanceAction.RERUN, false);
 
-        verify(executorService).controlWorkflowInstance(user, 34, ExecuteType.REPEAT_RUNNING);
+        verify(executorService).controlWorkflowInstance(user, 100L, 34, ExecuteType.REPEAT_RUNNING);
     }
 
     private static TaskInstance offlineInstance() {
         TaskInstance instance = new TaskInstance();
         instance.setId(42);
+        instance.setProjectCode(100L);
         instance.setTaskExecuteType(TaskExecuteType.BATCH);
         return instance;
     }

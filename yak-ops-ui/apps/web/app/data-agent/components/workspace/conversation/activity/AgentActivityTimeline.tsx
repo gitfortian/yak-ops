@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useAgentCatalog } from "@/hooks/useAgentCatalog";
 import type { AgentActivity } from "../../../../model/types";
 import { AgentActivityItem } from "./AgentActivityItem";
 import { AgentActivityGroup as AgentActivityGroupView } from "./AgentActivityGroup";
@@ -18,10 +19,9 @@ export function AgentActivityTimeline({
   selectedActivityId,
   onSelectActivity,
 }: AgentActivityTimelineProps) {
-  const [expandedOverrides, setExpandedOverrides] = useState<
-    Record<string, boolean>
-  >({});
-  const entries = buildActivityTimeline(activities);
+  const catalog = useAgentCatalog();
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
+  const entries = buildActivityTimeline(activities, catalog);
 
   return (
     <div className="my-2 flex min-w-0 flex-col gap-1">
@@ -43,9 +43,7 @@ export function AgentActivityTimeline({
           (activity) => activity.id === selectedActivityId,
         );
         const defaultExpanded =
-          group.hasRunning ||
-          group.requiresAttention ||
-          containsSelectedActivity;
+          group.hasRunning || group.requiresAttention || containsSelectedActivity;
         const expanded = expandedOverrides[group.id] ?? defaultExpanded;
 
         return (
