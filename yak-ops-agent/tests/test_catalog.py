@@ -31,7 +31,7 @@ class CatalogTests(unittest.TestCase):
 
         self.assertEqual(
             set(profiles),
-            {"data-sync", "schedule", "data-quality", "general", "planning"},
+            {"data-sync", "schedule", "data-quality", "data-service", "general", "planning"},
         )
         self.assertEqual(catalog["defaultProfile"], "planning")
         self.assertTrue(profiles["planning"]["default"])
@@ -43,6 +43,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(profiles["data-quality"]["label"], "数据质量")
         self.assertIn("质量", profiles["data-quality"]["description"])
         self.assertFalse(profiles["data-quality"]["builtin"])
+        self.assertEqual(profiles["data-service"]["label"], "数据服务")
+        self.assertIn("调用日志", profiles["data-service"]["description"])
+        self.assertFalse(profiles["data-service"]["builtin"])
 
     def test_operation_metadata_is_derived_from_the_registry(self) -> None:
         tools = build_catalog(_settings())["tools"]
@@ -67,6 +70,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(quality["label"], "获取数据质量概览")
         self.assertEqual(quality["category"], "exploring")
         self.assertEqual(quality["domain"], "data-quality")
+
+        service = tools["get_data_service_overview"]
+        self.assertEqual(service["label"], "获取数据服务调用概览")
+        self.assertEqual(service["category"], "exploring")
+        self.assertEqual(service["domain"], "data-service")
 
     def test_host_tools_are_catalogued_but_sdk_only_tools_are_not(self) -> None:
         tools = build_catalog(_settings())["tools"]

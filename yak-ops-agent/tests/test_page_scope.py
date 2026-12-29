@@ -36,6 +36,17 @@ def _fake_execute(op, auth, values, project_code, **kwargs):
     if op["id"] == "get_sync_instance_detail":
         instance_id = int(values["instance_id"])
         return json.dumps({"definitionId": "42" if instance_id == 7 else "99"})
+    if op["id"] == "get_data_quality_execution":
+        return json.dumps(
+            {
+                "executionNo": "QE-1",
+                "monitorId": 5,
+                "rules": [
+                    {"id": 11, "ruleId": 101},
+                    {"id": 12, "ruleId": 102},
+                ],
+            }
+        )
     raise AssertionError(f"unexpected operation {op['id']}")
 
 
@@ -231,6 +242,77 @@ class PageScopeTests(unittest.TestCase):
         )
         with self.assertRaises(PageScopeViolation):
             self._validate(bad_tab, "get_atom_indicator", {})
+
+    def test_data_quality_overview_allows_read_tools_only(self) -> None:
+        guard = PageToolGuard(
+            PageContext(page="data-quality.overview", objectType="data-quality", tab="overview"),
+            _AUTH,
+            1,
+        )
+
+        for op_id in (
+            "get_data_quality_overview",
+            "list_data_quality_tables",
+            "list_data_quality_rules",
+            "get_data_quality_rule",
+            "list_data_quality_monitors",
+            "get_data_quality_monitor",
+            "list_data_quality_executions",
+            "get_data_quality_execution",
+            "list_data_quality_rule_executions",
+            "list_data_quality_issue_handling",
+        ):
+            self._validate(guard, op_id, {})
+        for op_id in ("run_data_quality_monitor", "handle_data_quality_issue", "get_sync_task"):
+            with self.assertRaises(PageScopeViolation):
+                self._validate(guard, op_id, {})
+
+    def test_data_quality_execution_detail_binds_execution_and_related_records(self) -> None:
+        guard = PageToolGuard(
+            PageContext(
+                page="data-quality.execution.detail",
+                objectType="data-quality-execution",
+                objectId="QE-1",
+                tab="current",
+            ),
+            _AUTH,
+            1,
+        )
+
+        values = self._validate(guard, "get_data_quality_execution", {})
+        self.assertEqual(values["execution_no"], "QE-1")
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_data_quality_execution", {"execution_no": "QE-2"})
+
+        values = self._validate(guard, "get_data_quality_monitor", {})
+        self.assertEqual(values["monitor_id"], 5)
+        self._validate(guard, "get_data_quality_monitor", {"monitor_id": "5"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_data_quality_monitor", {"monitor_id": 6})
+
+        self._validate(guard, "get_data_quality_rule", {"rule_id": 101})
+        self._validate(guard, "get_data_quality_rule", {"rule_id": "102"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_data_quality_rule", {"rule_id": 103})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "get_data_quality_rule", {})
+
+        self._validate(guard, "list_data_quality_issue_handling", {"rule_execution_id": 11})
+        self._validate(guard, "list_data_quality_issue_handling", {"rule_execution_id": "12"})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "list_data_quality_issue_handling", {"rule_execution_id": 13})
+        with self.assertRaises(PageScopeViolation):
+            self._validate(guard, "list_data_quality_issue_handling", {})
+
+        for op_id in (
+            "run_data_quality_monitor",
+            "handle_data_quality_issue",
+            "list_data_quality_executions",
+            "list_data_quality_monitors",
+            "get_sync_task",
+        ):
+            with self.assertRaises(PageScopeViolation):
+                self._validate(guard, op_id, {})
 
     def test_operation_tool_is_wrapped_by_the_guard(self) -> None:
         page = get_page_registry().require("data-sync.task.detail")

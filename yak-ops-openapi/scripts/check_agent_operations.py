@@ -40,19 +40,41 @@ def normalize_path(path: str) -> str:
     return _VAR.sub("{}", path)
 
 
+def _schema_query_names(schema: dict | None, schemas: dict[str, dict]) -> set[str]:
+    """Expand an object query schema (`$ref` or inline) into query parameter names."""
+    if not isinstance(schema, dict):
+        return set()
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+        target = schemas.get(ref.rsplit("/", 1)[-1]) or {}
+        return set((target.get("properties") or {}).keys())
+    return set((schema.get("properties") or {}).keys())
+
+
 def load_contract(path: Path) -> tuple[dict[str, dict], dict[tuple[str, str], dict]]:
     doc = json.loads(path.read_text(encoding="utf-8"))
+    schemas = (doc.get("components") or {}).get("schemas") or {}
     by_id: dict[str, dict] = {}
     by_route: dict[tuple[str, str], dict] = {}
     for route, methods in (doc.get("paths") or {}).items():
         for method, op in methods.items():
             if not isinstance(op, dict) or "responses" not in op:
                 continue
+            params = op.get("parameters") or []
+            query_names: set[str] = set()
+            for param in params:
+                if param.get("in") != "query":
+                    continue
+                name = param.get("name")
+                if name:
+                    query_names.add(name)
+                query_names |= _schema_query_names(param.get("schema"), schemas)
             entry = {
                 "operationId": op.get("operationId"),
                 "method": method.upper(),
                 "path": route,
-                "params": op.get("parameters") or [],
+                "params": params,
+                "query_names": query_names,
             }
             if entry["operationId"]:
                 by_id[entry["operationId"]] = entry
@@ -108,9 +130,7 @@ def main() -> int:
         if op.get("risk") != entry.get("risk"):
             problems.append(f"'{tool}': risk {op.get('risk')} != allowlist {entry.get('risk')}")
 
-        contract_query = {
-            p.get("name") for p in contract_op["params"] if p.get("in") == "query"
-        }
+        contract_query = contract_op["query_names"]
         for param in op.get("params") or []:
             if param.get("location") != "query":
                 continue

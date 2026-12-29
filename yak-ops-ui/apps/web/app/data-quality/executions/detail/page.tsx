@@ -25,6 +25,8 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { PageAssistant } from "@/app/data-agent/page-assistant";
+import type { AgentPageContext } from "@/service/data-agent";
 import {
   getQualityExecution,
   handleQualityIssue,
@@ -365,6 +367,14 @@ export function DataQualityExecutionDetailPage() {
     if (rule.ruleId) next.set("ruleId", String(rule.ruleId));
     else next.delete("ruleId");
     setSearch(next, { replace: true });
+  };
+
+  const agentContext: AgentPageContext = {
+    page: "data-quality.execution.detail",
+    objectType: "data-quality-execution",
+    objectId: execution.executionNo,
+    ...(execution.monitorName ? { objectName: execution.monitorName } : {}),
+    tab: detailTab,
   };
 
   return (
@@ -899,6 +909,7 @@ export function DataQualityExecutionDetailPage() {
           )}
         </div>
       </div>
+      <PageAssistant context={agentContext} />
     </QualityPageShell>
   );
 }

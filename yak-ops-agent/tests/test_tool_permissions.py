@@ -60,7 +60,14 @@ class BuiltToolPermissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.tools = {}
-        for profile in ("data-sync", "schedule", "data-quality", "planning", "general"):
+        for profile in (
+            "data-sync",
+            "schedule",
+            "data-quality",
+            "data-service",
+            "planning",
+            "general",
+        ):
             cls.tools.update(
                 {
                     tool.name: tool

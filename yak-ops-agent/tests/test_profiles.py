@@ -84,6 +84,8 @@ _PLANNING_BASIC = _TASK_TOOLS | {
     "get_composite_indicator",
     "get_data_quality_overview",
     "list_data_quality_tables",
+    "get_data_service_overview",
+    "list_data_services",
     "audit_dimension_standards",
 }
 
@@ -102,6 +104,12 @@ _GENERAL_BASIC = _PLANNING_BASIC | {
     "get_data_quality_execution",
     "list_data_quality_rule_executions",
     "list_data_quality_issue_handling",
+    "get_data_service",
+    "get_data_service_metrics",
+    "list_data_service_logs",
+    "list_data_service_alert_events",
+    "get_data_service_alert_unread_count",
+    "list_data_service_alert_rules",
     "get_dimension_versions",
     "get_dimension_publish_history",
     "get_atom_indicator_versions",
@@ -170,6 +178,7 @@ class PlanningProfileTests(unittest.TestCase):
             [skill.name for skill in self.surface.skills],
             [
                 "data-quality-overview",
+                "data-service-overview",
                 "modeling-standard-check",
                 "current-time",
                 "schedule-overview",
@@ -234,6 +243,8 @@ class GeneralProfileTests(unittest.TestCase):
             [
                 "data-quality-overview",
                 "data-quality-troubleshooting",
+                "data-service-overview",
+                "data-service-troubleshooting",
                 "data-sync-overview",
                 "data-sync-troubleshooting",
                 "data-sync-verify-change",
@@ -280,6 +291,39 @@ class DataQualityProfileTests(unittest.TestCase):
                 "data-quality-action",
                 "data-quality-overview",
                 "data-quality-troubleshooting",
+                "current-time",
+            ],
+        )
+
+
+class DataServiceProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.surface = _surface(_settings("data-service"))
+
+    def test_data_service_profile_sees_read_only_service_tools(self) -> None:
+        names = {tool.name for tool in self.surface.basic}
+        for expected in (
+            "get_data_service_overview",
+            "list_data_services",
+            "get_data_service",
+            "get_data_service_metrics",
+            "list_data_service_logs",
+            "list_data_service_alert_events",
+            "get_data_service_alert_unread_count",
+            "list_data_service_alert_rules",
+        ):
+            with self.subTest(tool=expected):
+                self.assertIn(expected, names)
+        for hidden in ("create_sync_task", "control_workflow_instance"):
+            with self.subTest(tool=hidden):
+                self.assertNotIn(hidden, names)
+
+    def test_data_service_loads_its_own_skills(self) -> None:
+        self.assertEqual(
+            [skill.name for skill in self.surface.skills],
+            [
+                "data-service-overview",
+                "data-service-troubleshooting",
                 "current-time",
             ],
         )

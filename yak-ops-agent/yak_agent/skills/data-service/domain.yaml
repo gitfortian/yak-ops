@@ -1,0 +1,13 @@
+name: data-service
+display_name: 数据服务
+description: API 运行概览、服务列表、调用日志、调用指标与告警事件诊断
+prompt: data-service
+scenarios:
+  - overview
+  - troubleshooting
+tool_domains:
+  - data-service
+inventory_tools:
+  - get_data_service_overview
+  - list_data_services
+evals: evals/golden.yaml

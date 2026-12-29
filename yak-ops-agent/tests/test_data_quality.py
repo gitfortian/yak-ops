@@ -6,6 +6,8 @@ import unittest
 
 from yak_agent.config import Settings
 from yak_agent.tools.builder import build_tools
+from yak_agent.tools.registry import load_operations
+from yak_agent.tools.runtime import render_path
 from yak_agent.yak_client import YakAuth
 
 _QUALITY_READ = {
@@ -70,6 +72,14 @@ class DataQualitySurfaceTests(unittest.TestCase):
         self.assertTrue(_QUALITY_READ.isdisjoint(_tools("schedule")))
         self.assertTrue(_QUALITY_WRITE.isdisjoint(_tools("data-sync")))
         self.assertTrue(_QUALITY_WRITE.isdisjoint(_tools("schedule")))
+
+    def test_rule_detail_path_renders_rule_id(self) -> None:
+        op = next(item for item in load_operations() if item["id"] == "get_data_quality_rule")
+
+        self.assertEqual(
+            render_path(op, 7, {"rule_id": 12}),
+            "/projects/7/data-quality/rules/12",
+        )
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ Last updated: 2026-12-29
 
 ## 文档列表
 
-- [Agent 第四阶段实施方案：治理落标与指标闭环](agent-next-phase4-implementation-plan.md)（M11 已实施，M12+ 待启动）
+- [Agent 第四阶段实施方案：治理落标与指标闭环](agent-next-phase4-implementation-plan.md)（M11–M14 已实施）
 - [Agent 第三阶段实施方案：数据质量域接入与建模落地闭环](agent-next-phase3-implementation-plan.md)（M7/M9/M8/M10 已实施）
 - [Agent 第二阶段实施方案：跨域计划闭环、调度处置与智能建模深化](agent-next-phase2-implementation-plan.md)（M4/M5/M6 已完成）
 - [Agent 第一阶段实施方案：页面助手加固、统一提案框架与智能建模落地](agent-next-phase-implementation-plan.md)（M1–M3 已完成）

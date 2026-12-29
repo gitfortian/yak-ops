@@ -97,7 +97,14 @@ class PtcAllowlistCoverageTests(unittest.TestCase):
     def test_every_allowlisted_tool_name_is_accounted_for(self) -> None:
         names = {
             tool.name
-            for profile in ("data-sync", "schedule", "data-quality", "planning", "general")
+            for profile in (
+                "data-sync",
+                "schedule",
+                "data-quality",
+                "data-service",
+                "planning",
+                "general",
+            )
             for tool in _tools(_settings(ptc_enabled=True, profile=profile))
         }
         non_model_tools = {

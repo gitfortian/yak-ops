@@ -20,6 +20,30 @@ class PageScopeViolation(Exception):
     """A page tool tried to read an object outside the page context."""
 
 
+_QUALITY_READ_OPS = frozenset(
+    {
+        "get_data_quality_overview",
+        "list_data_quality_tables",
+        "list_data_quality_rules",
+        "get_data_quality_rule",
+        "list_data_quality_monitors",
+        "get_data_quality_monitor",
+        "list_data_quality_executions",
+        "get_data_quality_execution",
+        "list_data_quality_rule_executions",
+        "list_data_quality_issue_handling",
+    }
+)
+_QUALITY_EXECUTION_DETAIL_OPS = frozenset(
+    {
+        "get_data_quality_execution",
+        "get_data_quality_monitor",
+        "get_data_quality_rule",
+        "list_data_quality_issue_handling",
+    }
+)
+
+
 class PageToolGuard:
     """Validate page/object bindings before an operation is executed."""
 
@@ -29,6 +53,7 @@ class PageToolGuard:
         self._project_code = project_code
         self._operations = {str(op.get("id", "")): op for op in load_operations()}
         self._instance_ok: dict[str, bool] = {}
+        self._quality_execution: dict[str, Any] | None = None
 
     async def validate(self, op_id: str, values: dict[str, Any]) -> dict[str, Any]:
         validators = {
@@ -38,6 +63,8 @@ class PageToolGuard:
             "data-sync.task.editor": self._task_detail,
             "modeling.dimension.workbench": self._dimension_workbench,
             "modeling.indicator.workbench": self._indicator_workbench,
+            "data-quality.overview": self._quality_overview,
+            "data-quality.execution.detail": self._quality_execution_detail,
         }
         validator = validators.get(self._context.page)
         if validator is None:
@@ -110,6 +137,52 @@ class PageToolGuard:
         if str(actual) != expected:
             raise PageScopeViolation(f"page is scoped to indicator {expected}, refusing {actual!r}")
 
+    @staticmethod
+    def _quality_overview(op_id: str, _values: dict[str, Any]) -> None:
+        if op_id not in _QUALITY_READ_OPS:
+            raise PageScopeViolation(f"operation {op_id!r} is not scoped for this page")
+
+    async def _quality_execution_detail(self, op_id: str, values: dict[str, Any]) -> None:
+        if op_id not in _QUALITY_EXECUTION_DETAIL_OPS:
+            raise PageScopeViolation(f"operation {op_id!r} is not scoped for this page")
+        expected = str(self._context.object_id or "")
+        if not expected:
+            raise PageScopeViolation("page objectId is required for quality execution scope")
+        if op_id == "get_data_quality_execution":
+            self._bind(values, "execution_no", expected)
+            return
+        execution = await self._load_quality_execution(expected)
+        rules = [rule for rule in (execution.get("rules") or []) if isinstance(rule, dict)]
+        if op_id == "get_data_quality_monitor":
+            monitor_id = execution.get("monitorId")
+            if monitor_id is None:
+                raise PageScopeViolation(f"execution {expected} has no monitorId")
+            self._bind(values, "monitor_id", monitor_id)
+            return
+        if op_id == "get_data_quality_rule":
+            allowed = {str(rule.get("ruleId")) for rule in rules if rule.get("ruleId") is not None}
+            actual = values.get("rule_id")
+            if actual is None:
+                raise PageScopeViolation("missing rule_id")
+            if str(actual) not in allowed:
+                raise PageScopeViolation(f"rule {actual!r} is not part of execution {expected}")
+            return
+        allowed = {str(rule.get("id")) for rule in rules if rule.get("id") is not None}
+        actual = values.get("rule_execution_id")
+        if actual is None:
+            raise PageScopeViolation("missing rule_execution_id")
+        if str(actual) not in allowed:
+            raise PageScopeViolation(
+                f"rule execution {actual!r} is not part of execution {expected}"
+            )
+
+    async def _load_quality_execution(self, execution_no: str) -> dict[str, Any]:
+        if self._quality_execution is None:
+            self._quality_execution = await self._execute(
+                "get_data_quality_execution", {"execution_no": execution_no}
+            )
+        return self._quality_execution
+
     async def _task_detail(self, op_id: str, values: dict[str, Any]) -> None:
         task_code = self._task_code()
         if op_id == "get_sync_task":
@@ -133,7 +206,7 @@ class PageToolGuard:
         raise PageScopeViolation(f"operation {op_id!r} is not scoped for this page")
 
     @staticmethod
-    def _bind(values: dict[str, Any], key: str, expected: int) -> None:
+    def _bind(values: dict[str, Any], key: str, expected: Any) -> None:
         actual = values.get(key)
         if actual is None:
             values[key] = expected

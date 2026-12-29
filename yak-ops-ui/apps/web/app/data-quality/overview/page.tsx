@@ -21,6 +21,8 @@ import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { PageAssistant } from "@/app/data-agent/page-assistant";
+import type { AgentPageContext } from "@/service/data-agent";
 import { getQualityOverview } from "@/service/data-quality";
 import { QualityLoadError } from "../components/quality-page-state";
 import { useQualitySourceFilter, type QualityListPath } from "../published-sources";
@@ -37,6 +39,12 @@ const RANGE_OPTIONS: Array<[RangePreset, string]> = [
   ["7d", "近 7 天"],
   ["custom", "自定义"],
 ];
+
+const QUALITY_OVERVIEW_AGENT_CONTEXT: AgentPageContext = {
+  page: "data-quality.overview",
+  objectType: "data-quality",
+  tab: "overview",
+};
 
 function localDateString(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -355,6 +363,7 @@ export function DataQualityOverviewPage() {
           </>
         )}
       </div>
+      <PageAssistant context={QUALITY_OVERVIEW_AGENT_CONTEXT} />
     </div>
   );
 }

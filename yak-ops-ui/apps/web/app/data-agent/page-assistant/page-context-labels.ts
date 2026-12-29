@@ -7,6 +7,8 @@ const PAGE_TITLES: Record<AgentPage, string> = {
   "data-sync.task.editor": "同步任务编辑",
   "modeling.dimension.workbench": "维度模型工作台",
   "modeling.indicator.workbench": "指标工作台",
+  "data-quality.overview": "数据质量概览",
+  "data-quality.execution.detail": "数据质量运行详情",
 };
 
 const TAB_LABELS: Record<string, string> = {
@@ -27,6 +29,10 @@ const TAB_LABELS: Record<string, string> = {
   atom: "原子指标",
   derived: "派生指标",
   composite: "复合指标",
+  current: "本次运行记录",
+  history: "历史运行记录",
+  handling: "问题处理",
+  log: "原始日志",
 };
 
 const DEFAULT_PROMPTS: Record<AgentPage, string[]> = {
@@ -41,6 +47,16 @@ const DEFAULT_PROMPTS: Record<AgentPage, string[]> = {
   "modeling.indicator.workbench": [
     "检查当前指标发布前的完整性和阻塞项",
     "当前指标有版本历史吗？提交状态怎么样？",
+  ],
+  "data-quality.overview": [
+    "总结当前项目的数据质量现状和主要风险",
+    "哪些已发布模型表缺少质量规则或监控？",
+    "最近有哪些质量问题需要优先处理？",
+  ],
+  "data-quality.execution.detail": [
+    "解释当前运行的结果和失败原因",
+    "哪些规则存在问题或尚未处理？",
+    "针对当前运行给出排查和修复建议",
   ],
 };
 

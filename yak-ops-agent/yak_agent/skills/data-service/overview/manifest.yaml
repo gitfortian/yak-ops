@@ -1,0 +1,18 @@
+name: data-service-overview
+display_name: 数据服务概览
+version: 1.0.0
+group: basic
+triggers:
+  - 数据服务
+  - API 概览
+  - 调用量
+  - 成功率
+  - API 列表
+required_tools:
+  - get_current_time
+  - get_data_service_overview
+  - list_data_services
+outputs:
+  - window
+  - overview
+  - apiInventory

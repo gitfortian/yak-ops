@@ -43,6 +43,8 @@ class InstalledPackageTests(unittest.TestCase):
                 "data-quality-action",
                 "data-quality-overview",
                 "data-quality-troubleshooting",
+                "data-service-overview",
+                "data-service-troubleshooting",
                 "data-sync-create-task",
                 "data-sync-change-task",
                 "data-sync-troubleshooting",

@@ -9,13 +9,17 @@ export type AgentPage =
   | "data-sync.task.detail"
   | "data-sync.task.editor"
   | "modeling.dimension.workbench"
-  | "modeling.indicator.workbench";
+  | "modeling.indicator.workbench"
+  | "data-quality.overview"
+  | "data-quality.execution.detail";
 
 export type AgentPageObjectType =
   | "datasource"
   | "data-sync-task"
   | "dimension-model"
-  | "indicator-model";
+  | "indicator-model"
+  | "data-quality"
+  | "data-quality-execution";
 
 export interface AgentPageContext {
   page: AgentPage;

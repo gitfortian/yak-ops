@@ -803,6 +803,138 @@ operations:
     params:
       - { name: indicator_id, type: string, required: true, description: 复合指标 ID，来自 list_composite_indicators, location: path }
 
+  # ---------------- data service (read) ----------------
+  # 数据服务只读诊断：概览/服务列表、配置详情、调用日志、告警事件。
+  # 所有操作只读；创建、修改、发布、下线、删除、确认告警、测试调用均未接入。
+
+  - id: get_data_service_overview
+    domain: data-service
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/overview
+    summary: 获取数据服务调用概览
+    description: |
+      获取项目数据服务整体调用概览（指定 range 内的 API 总数、运行/停用数量、总调用量/成功/失败、
+      成功率、平均耗时、返回行数、调用趋势、热门 API 与最近失败摘要）。只读。
+      range 支持 24h、7d、30d；不传由服务端默认 24h；需要其他时间范围时优先使用该枚举。
+    params:
+      - { name: range, type: string, required: false, description: 统计范围：24h、7d 或 30d, location: query, enum: [24h, 7d, 30d], default: 24h }
+
+  - id: list_data_services
+    domain: data-service
+    surface: inventory
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service
+    summary: 分页查询数据服务 API 列表
+    description: |
+      分页查询项目内数据服务 API（id、名称、path/runtimePath、数据源、启停状态、发布版本号、
+      草稿状态、认证方式、owner、目录等）。支持 keyword/enabled/auth_mode/directory 过滤；只读。
+      单页默认 20、最多 100；先看 total，不逐页枚举全量。
+    params:
+      - { name: keyword, type: string, required: false, description: API 名称/路径关键字, location: query }
+      - { name: enabled, type: boolean, required: false, description: 是否启用, location: query }
+      - { name: auth_mode, type: string, required: false, description: 认证方式：NONE 或 API_KEY, location: query, as: authMode, enum: [NONE, API_KEY] }
+      - { name: directory, type: string, required: false, description: API 目录, location: query }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-100（默认 20）, location: query, as: pageSize, min: 1, max: 100, default: 20 }
+
+  - id: get_data_service
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/{api_id}
+    summary: 获取数据服务详情
+    description: |
+      读取单个数据服务 API 配置详情（path/runtimePath、数据源、SQL、参数名、最大行数/超时、
+      分页开关、启停与发布版本/草稿状态、认证方式、缓存/熔断配置、owner、目录、标签等）。只读。
+      api_id 来自 list_data_services。
+    params:
+      - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
+
+  - id: get_data_service_metrics
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/{api_id}/metrics
+    summary: 获取单个数据服务调用指标
+    description: |
+      读取单个数据服务 API 在指定 range（24h/7d/30d）内的调用量、成功率、平均耗时、趋势、
+      状态/错误分布与最近失败摘要；只读。api_id 来自 list_data_services。
+    params:
+      - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
+      - { name: range, type: string, required: false, description: 统计范围：24h、7d 或 30d, location: query, enum: [24h, 7d, 30d], default: 24h }
+
+  - id: list_data_service_logs
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/logs
+    summary: 分页查询数据服务调用日志
+    description: |
+      分页查询数据服务 API 调用日志（requestId、服务名称/路径、callerType、API Key 名称/前缀、
+      consumerId、clientIp、paramsJson、success、httpStatus、errorCode、durationMs、rowCount、
+      errorMessage、createTime）。可按 api_id、consumer_id、caller_type、success、keyword、
+      min_duration_ms、start_date、end_date 过滤；只读。
+      start_date/end_date 格式 yyyy-MM-dd；单页默认 20、最多 100，先看 total，不逐页枚举全量。
+    params:
+      - { name: api_id, type: integer, required: false, description: 数据服务 API ID, location: query, as: apiId }
+      - { name: consumer_id, type: integer, required: false, description: 调用方（consumer）ID, location: query, as: consumerId }
+      - { name: caller_type, type: string, required: false, description: 调用方类型, location: query, as: callerType }
+      - { name: success, type: boolean, required: false, description: 调用是否成功, location: query }
+      - { name: keyword, type: string, required: false, description: 请求 ID/服务名/错误信息关键字, location: query }
+      - { name: min_duration_ms, type: integer, required: false, description: 最小耗时（毫秒）, location: query, as: minDurationMs, min: 0 }
+      - { name: start_date, type: string, required: false, description: 起始日期 yyyy-MM-dd, location: query, as: startDate }
+      - { name: end_date, type: string, required: false, description: 结束日期 yyyy-MM-dd, location: query, as: endDate }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-100（默认 20）, location: query, as: pageSize, min: 1, max: 100, default: 20 }
+
+  - id: list_data_service_alert_events
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/alert-events
+    summary: 分页查询数据服务告警事件
+    description: |
+      分页查询项目内数据服务告警事件（apiId/apiName、ruleId/ruleName、metric、thresholdValue、
+      observedValue、windowMinutes、message、webhookStatus、acknowledged、acknowledgedAt、createTime）。
+      可按 api_id、acknowledged 是否已读过滤；只读。单页默认 20、最多 100，先看 total。
+    params:
+      - { name: api_id, type: integer, required: false, description: 数据服务 API ID, location: query, as: apiId }
+      - { name: acknowledged, type: boolean, required: false, description: 是否已确认（已读）, location: query }
+      - { name: page_no, type: integer, required: false, description: 页码，从 1 开始, location: query, as: pageNo, min: 1, default: 1 }
+      - { name: page_size, type: integer, required: false, description: 每页条数，1-100（默认 20）, location: query, as: pageSize, min: 1, max: 100, default: 20 }
+
+  - id: get_data_service_alert_unread_count
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/alert-events/unread-count
+    summary: 获取数据服务未读告警数量
+    description: |
+      统计项目内未确认（未读）的数据服务告警事件数量；可按 api_id 过滤。只读。
+    params:
+      - { name: api_id, type: integer, required: false, description: 数据服务 API ID, location: query, as: apiId }
+
+  - id: list_data_service_alert_rules
+    domain: data-service
+    surface: domain
+    risk: readonly
+    method: GET
+    path: /projects/{project_code}/data-service/{api_id}/alert-rules
+    summary: 获取数据服务告警规则列表
+    description: |
+      读取单个数据服务 API 配置的告警规则列表（规则 id、名称、监控指标、阈值、窗口、webhook 配置等）。
+      只读；api_id 来自 list_data_services 或告警事件。
+    params:
+      - { name: api_id, type: integer, required: true, description: 数据服务 API ID，来自 list_data_services, location: path }
+
   # ---------------- data quality (read) ----------------
   # 数据质量只读诊断：先看概览/表覆盖，再下钻规则/监控/执行/问题。
   # 所有操作只读，不创建/修改/删除规则、监控、标签。
@@ -877,12 +1009,12 @@ operations:
     surface: domain
     risk: readonly
     method: GET
-    path: /projects/{project_code}/data-quality/rules/{id}
+    path: /projects/{project_code}/data-quality/rules/{rule_id}
     summary: 获取数据质量规则详情
     description: |
       读取单条质量规则详情（配置、阈值、关联监控等）；rule_id 来自 list_data_quality_rules。只读。
     params:
-      - { name: rule_id, type: integer, required: true, description: 质量规则 ID，来自 list_data_quality_rules, location: path, as: id }
+      - { name: rule_id, type: integer, required: true, description: 质量规则 ID，来自 list_data_quality_rules, location: path }
 
   - id: list_data_quality_monitors
     domain: data-quality

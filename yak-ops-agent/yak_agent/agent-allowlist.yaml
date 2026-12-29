@@ -410,6 +410,63 @@ entries:
     risk: readonly
     note: 复合指标版本历史
 
+  # ---------------- data service (read) ----------------
+  - operationId: overview_1
+    tool: get_data_service_overview
+    domain: data-service
+    surface: inventory
+    risk: readonly
+    note: 数据服务调用概览
+
+  - operationId: listApis
+    tool: list_data_services
+    domain: data-service
+    surface: inventory
+    risk: readonly
+    note: 数据服务 API 列表
+
+  - operationId: getApi
+    tool: get_data_service
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 数据服务 API 详情
+
+  - operationId: apiMetrics
+    tool: get_data_service_metrics
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 单个数据服务调用指标
+
+  - operationId: pageLogs
+    tool: list_data_service_logs
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 数据服务调用日志
+
+  - operationId: pageEvents
+    tool: list_data_service_alert_events
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 数据服务告警事件
+
+  - operationId: unreadCount
+    tool: get_data_service_alert_unread_count
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 数据服务未读告警数量
+
+  - operationId: listRules
+    tool: list_data_service_alert_rules
+    domain: data-service
+    surface: domain
+    risk: readonly
+    note: 数据服务告警规则列表
+
   # ---------------- data quality (read) ----------------
   - operationId: overview_2
     tool: get_data_quality_overview

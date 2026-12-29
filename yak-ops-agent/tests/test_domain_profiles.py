@@ -48,7 +48,7 @@ class InstalledProfileTests(unittest.TestCase):
         profiles = load_domain_profiles()
         by_name = {profile.name: profile for profile in profiles}
 
-        self.assertEqual(set(by_name), {"data-sync", "schedule", "data-quality"})
+        self.assertEqual(set(by_name), {"data-sync", "schedule", "data-quality", "data-service"})
         data_sync = by_name["data-sync"]
         self.assertEqual(data_sync.prompt, "data-sync")
         self.assertEqual(
@@ -63,6 +63,13 @@ class InstalledProfileTests(unittest.TestCase):
         self.assertEqual(
             data_quality.inventory_tools,
             ("get_data_quality_overview", "list_data_quality_tables"),
+        )
+        data_service = by_name["data-service"]
+        self.assertEqual(data_service.prompt, "data-service")
+        self.assertEqual(data_service.display_name, "数据服务")
+        self.assertEqual(
+            data_service.inventory_tools,
+            ("get_data_service_overview", "list_data_services"),
         )
         validate_domain_profiles(profiles, load_operations(), load_allowlist_entries())
 

@@ -154,6 +154,67 @@ class PageAgentTests(unittest.TestCase):
         self.assertNotIn("submit", names)
         self.assertIn("指标工作台", prompt)
 
+    def test_data_quality_overview_page_is_read_only(self) -> None:
+        agent = self._build(
+            PageContext(
+                page="data-quality.overview",
+                objectType="data-quality",
+                tab="overview",
+            )
+        )
+
+        schemas = asyncio.run(agent._prepare_model_input())["tools"]
+        names = {schema["function"]["name"] for schema in schemas}
+        prompt = asyncio.run(agent._get_system_prompt())
+
+        self.assertTrue(
+            {
+                "get_data_quality_overview",
+                "list_data_quality_tables",
+                "list_data_quality_executions",
+                "get_data_quality_execution",
+                "list_data_quality_rule_executions",
+            }
+            <= names
+        )
+        self.assertTrue(_WRITE_TOOLS.isdisjoint(names))
+        self.assertNotIn("run_data_quality_monitor", names)
+        self.assertNotIn("handle_data_quality_issue", names)
+        self.assertNotIn("Skill", names)
+        self.assertIn("数据质量概览页助手", prompt)
+        self.assertNotIn("数据质量领域", prompt)
+
+    def test_data_quality_execution_detail_page_is_read_only(self) -> None:
+        agent = self._build(
+            PageContext(
+                page="data-quality.execution.detail",
+                objectType="data-quality-execution",
+                objectId="QE-1",
+                objectName="ods_products_质量监控",
+                tab="handling",
+            )
+        )
+
+        schemas = asyncio.run(agent._prepare_model_input())["tools"]
+        names = {schema["function"]["name"] for schema in schemas}
+        prompt = asyncio.run(agent._get_system_prompt())
+
+        self.assertTrue(
+            {
+                "get_data_quality_execution",
+                "get_data_quality_monitor",
+                "get_data_quality_rule",
+                "list_data_quality_issue_handling",
+            }
+            <= names
+        )
+        self.assertNotIn("list_data_quality_executions", names)
+        self.assertNotIn("run_data_quality_monitor", names)
+        self.assertNotIn("handle_data_quality_issue", names)
+        self.assertTrue(_WRITE_TOOLS.isdisjoint(names))
+        self.assertIn("数据质量运行详情页助手", prompt)
+        self.assertIn('"objectId":"QE-1"', prompt)
+
     def test_page_agent_disables_workspace_memory(self) -> None:
         class FakeMemory:
             def profile(self) -> str:

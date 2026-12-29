@@ -108,3 +108,35 @@ pages:
       - get_derived_indicator_versions
       - get_composite_indicator
       - get_composite_indicator_versions
+
+  # Data quality overview: read-only project-level quality diagnosis.
+  - id: data-quality.overview
+    title: 数据质量概览
+    object_types: [data-quality]
+    object_id_required: false
+    tabs: [overview]
+    prompt: data-quality-overview
+    tools:
+      - get_data_quality_overview
+      - list_data_quality_tables
+      - list_data_quality_rules
+      - get_data_quality_rule
+      - list_data_quality_monitors
+      - get_data_quality_monitor
+      - list_data_quality_executions
+      - get_data_quality_execution
+      - list_data_quality_rule_executions
+      - list_data_quality_issue_handling
+
+  # Data quality execution detail: read-only diagnosis of one execution.
+  - id: data-quality.execution.detail
+    title: 数据质量运行详情
+    object_types: [data-quality-execution]
+    object_id_required: true
+    tabs: [current, history, handling, log]
+    prompt: data-quality-execution-detail
+    tools:
+      - get_data_quality_execution
+      - get_data_quality_monitor
+      - get_data_quality_rule
+      - list_data_quality_issue_handling

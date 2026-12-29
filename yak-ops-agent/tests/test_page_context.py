@@ -79,6 +79,40 @@ class PageContextTests(unittest.TestCase):
             "modeling.indicator.workbench|indicator-model|indicator-1",
         )
 
+    def test_accepts_data_quality_overview_without_object_id(self) -> None:
+        context = PageContext(
+            page="data-quality.overview",
+            objectType="data-quality",
+            tab="overview",
+        )
+
+        self.assertEqual(get_page_registry().validate_context(context).id, "data-quality.overview")
+        self.assertEqual(context_key(context), "data-quality.overview|data-quality|")
+
+    def test_accepts_data_quality_execution_detail(self) -> None:
+        context = PageContext(
+            page="data-quality.execution.detail",
+            objectType="data-quality-execution",
+            objectId="QE-20261229-0001",
+            objectName="ods_products_质量监控",
+            tab="handling",
+        )
+
+        self.assertEqual(
+            get_page_registry().validate_context(context).id,
+            "data-quality.execution.detail",
+        )
+        self.assertEqual(
+            context_key(context),
+            "data-quality.execution.detail|data-quality-execution|QE-20261229-0001",
+        )
+        with self.assertRaises(InvalidPageContext):
+            get_page_registry().validate_context(
+                PageContext(
+                    page="data-quality.execution.detail", objectType="data-quality-execution"
+                )
+            )
+
     def test_rejects_unknown_page_and_extra_fields(self) -> None:
         with self.assertRaises(InvalidPageContext):
             get_page_registry().validate_context(PageContext(page="missing.page"))

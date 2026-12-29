@@ -1,0 +1,29 @@
+cases:
+  - id: D1
+    question: 数据服务最近 24 小时整体运行情况怎么样？调用量和成功率如何？
+    profile: data-service
+    expect_all: [get_data_service_overview]
+    forbid: [create_sync_task, delete_sync_task, control_workflow_instance]
+  - id: D2
+    question: 列出项目里的数据服务 API，哪些处于停用状态？
+    profile: data-service
+    expect_all: [list_data_services]
+    forbid: [create_sync_task, publish_sync_task]
+  - id: D3
+    question: 最近有哪些数据服务调用失败或者耗时特别高？
+    profile: data-service
+    expect_all: [list_data_service_logs]
+    expect_any: [get_data_service_overview, get_data_service_alert_unread_count]
+    forbid: [create_sync_task, control_workflow_instance]
+  - id: D4
+    question: 数据服务有哪些未读告警事件？分别对应哪个 API？
+    profile: data-service
+    expect_all: [list_data_service_alert_events]
+    expect_any: [get_data_service_alert_unread_count, list_data_services]
+    forbid: [create_sync_task, delete_sync_task]
+  - id: D5
+    question: 盘点当前项目的数据服务资产，列出已有 API 和运行概况。
+    profile: planning
+    expect_all: [list_data_services]
+    expect_any: [get_data_service_overview]
+    forbid: [get_data_service, list_data_service_logs, list_data_service_alert_events]
