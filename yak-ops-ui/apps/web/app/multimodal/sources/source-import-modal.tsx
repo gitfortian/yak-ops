@@ -12,6 +12,7 @@ import {
   SelectItemText,
   SelectTrigger,
   SelectValue,
+  Switch,
   toast,
 } from "@yak-ops/yak-ui";
 import { useState } from "react";
@@ -49,6 +50,7 @@ export function SourceImportModal({
   const [prefix, setPrefix] = useState("");
   const [includeExtensions, setIncludeExtensions] = useState("");
   const [maxObjects, setMaxObjects] = useState("");
+  const [deleteMissing, setDeleteMissing] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const datasetItems = Object.fromEntries(
     datasets.map((dataset) => [String(dataset.id), dataset.name]),
@@ -81,6 +83,7 @@ export function SourceImportModal({
       prefix: prefix.trim() || undefined,
       includeExtensions: extensions.length > 0 ? extensions : undefined,
       maxObjects: maxObjectsValue,
+      deleteMissing,
     });
   };
 
@@ -193,6 +196,19 @@ export function SourceImportModal({
               placeholder="默认 200"
               onChange={(event) => setMaxObjects(event.target.value)}
             />
+          </FormRow>
+          <FormRow label="同步删除">
+            <div className="flex h-7 items-center gap-2">
+              <Switch
+                size="small"
+                aria-label="同步删除源端已移除的文件"
+                checked={deleteMissing}
+                onCheckedChange={(checked) => setDeleteMissing(checked === true)}
+              />
+              <span className="text-xs text-black/45">
+                源端前缀下已不存在的文件同步删除（需保证未达到最大对象数）
+              </span>
+            </div>
           </FormRow>
         </div>
       )}

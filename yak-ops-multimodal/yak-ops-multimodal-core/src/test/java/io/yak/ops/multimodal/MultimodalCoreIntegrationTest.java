@@ -1,6 +1,7 @@
 package io.yak.ops.multimodal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -28,6 +29,7 @@ import io.yak.ops.multimodal.api.vo.AssetVO;
 import io.yak.ops.multimodal.api.vo.DatasetStatsVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.ProviderVO;
+import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SearchResponse;
 import io.yak.ops.multimodal.api.vo.WorkerJobVO;
 import io.yak.ops.multimodal.config.MultimodalConfiguration;
@@ -257,6 +259,56 @@ class MultimodalCoreIntegrationTest {
                 cleanupJob.getAssetId());
         jobService.completeCoordinatorJob(cleanupJob, "cleanup-test", new HashMap<>());
         assertNull(assetDao.queryAssetByIdAndProject(asset.getId(), projectCode));
+    }
+
+    @Test
+    void retriesFailedJobsAndBatchOperations() {
+        long projectCode = 93002L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-retry-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+        DatasetRequest request = new DatasetRequest();
+        request.setName("retry-dataset");
+        request.setVisibility("PROJECT");
+        request.setIndexDataSourceId(dataSource.getId().longValue());
+        DatasetVO dataset = datasetService.createDataset(projectCode, request, "owner");
+
+        MockMultipartFile file = new MockMultipartFile("file", "retry.txt", "text/plain",
+                "retry content".getBytes(StandardCharsets.UTF_8));
+        AssetVO asset = assetService.upload(projectCode, dataset.getId(), file, "owner");
+        WorkerJobVO first = jobService.claimWorkerJob("retry-worker");
+        assertNotNull(first);
+        jobService.failWorkerJob(first.getId(), "retry-worker", "first failure");
+        WorkerJobVO second = jobService.claimWorkerJob("retry-worker");
+        assertNotNull(second);
+        jobService.failWorkerJob(second.getId(), "retry-worker", "second failure");
+        WorkerJobVO third = jobService.claimWorkerJob("retry-worker");
+        assertNotNull(third);
+        jobService.failWorkerJob(third.getId(), "retry-worker", "third failure");
+        assertEquals(MultimodalConstants.STATUS_FAILED,
+                assetDao.queryAssetByIdAndProject(asset.getId(), projectCode).getStatus());
+
+        RunVO retried = jobService.retryFailedJobs(projectCode, first.getRunId(), "owner", false, "owner");
+        assertNotEquals(first.getRunId(), retried.getId());
+        assertEquals(1, jobService.listJobs(projectCode, retried.getId(), "owner", false).size());
+        assertEquals(MultimodalConstants.STATUS_PROCESSING,
+                assetDao.queryAssetByIdAndProject(asset.getId(), projectCode).getStatus());
+
+        Map<String, Object> batchResult = assetService.batchReprocess(
+                projectCode, Arrays.asList(asset.getId(), 999999L), "owner");
+        assertEquals(1, batchResult.get("submitted"));
+        assertEquals(1, batchResult.get("skipped"));
+        Map<String, Object> deleteResult = assetService.batchDelete(
+                projectCode, Collections.singletonList(asset.getId()), "owner");
+        assertEquals(1, deleteResult.get("submitted"));
+        assertEquals(MultimodalConstants.STATUS_DELETING,
+                assetDao.queryAssetByIdAndProject(asset.getId(), projectCode).getStatus());
     }
 
     private AssetPOStatus status(long projectCode, long assetId) {

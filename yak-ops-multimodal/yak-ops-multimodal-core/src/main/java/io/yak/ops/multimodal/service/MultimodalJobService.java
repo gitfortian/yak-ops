@@ -50,4 +50,7 @@ public interface MultimodalJobService {
                           int pageNo, int pageSize);
 
     List<JobVO> listJobs(long projectCode, long runId, String viewer, boolean includePrivate);
+
+    RunVO retryFailedJobs(long projectCode, long runId, String viewer, boolean includePrivate,
+                          String userName);
 }

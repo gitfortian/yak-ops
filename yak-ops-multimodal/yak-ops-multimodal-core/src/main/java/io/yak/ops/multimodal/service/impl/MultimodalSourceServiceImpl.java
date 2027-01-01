@@ -158,12 +158,17 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                 : Math.max(1, request.getMaxObjects());
         String prefix = joinPrefix(source.getBasePrefix(), request.getPrefix());
         List<RemoteObject> objects = connector.list(source, prefix, maxObjects);
+        if (Boolean.TRUE.equals(request.getDeleteMissing()) && objects.size() >= maxObjects) {
+            throw new IllegalArgumentException("对象数量达到最大扫描数量，无法确认全量列表，不能执行删除同步");
+        }
+        Set<String> listedKeys = objects.stream().map(RemoteObject::getKey).collect(Collectors.toSet());
         Set<String> extensions = includeExtensions(request.getIncludeExtensions());
         Set<String> excluded = normalizeExtensions(request.getExcludeExtensions());
         MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), "IMPORT", userName);
         int imported = 0;
         int skipped = 0;
         int failed = 0;
+        int deleted = 0;
         for (RemoteObject object : objects) {
             String extension = MultimodalConstants.extension(object.getKey());
             if (!extensions.contains(extension) || excluded.contains(extension)) {
@@ -189,12 +194,36 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                         exception.getMessage());
             }
         }
+        if (Boolean.TRUE.equals(request.getDeleteMissing())) {
+            List<MultimodalAssetPO> assets = assetDao.listAssetsByDataset(projectCode, dataset.getId());
+            for (MultimodalAssetPO asset : assets) {
+                if (!"SOURCE".equalsIgnoreCase(asset.getSourceType())
+                        || asset.getSourceId() == null || !asset.getSourceId().equals(source.getId())
+                        || StringUtils.isBlank(asset.getSourcePath())
+                        || !asset.getSourcePath().startsWith(prefix)
+                        || listedKeys.contains(asset.getSourcePath())
+                        || MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
+                        || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
+                    continue;
+                }
+                jobService.cancelJobsForAsset(projectCode, asset.getId());
+                asset.setStatus(MultimodalConstants.STATUS_DELETING);
+                asset.setUpdateTime(new Date());
+                assetDao.updateById(asset);
+                Map<String, Object> cleanupPayload = new HashMap<>();
+                cleanupPayload.put("assetId", asset.getId());
+                jobService.enqueue(projectCode, dataset.getId(), run.getId(), asset.getId(),
+                        asset.getCurrentVersionId(), MultimodalConstants.JOB_CLEANUP, cleanupPayload);
+                deleted++;
+            }
+        }
         jobService.refreshRun(run.getId());
         Map<String, Object> counters = new HashMap<>();
         counters.put("objects", objects.size());
         counters.put("imported", imported);
         counters.put("skipped", skipped);
         counters.put("failed", failed);
+        counters.put("deleted", deleted);
         jobService.mergeRunCounters(run.getId(), counters);
         return jobService.getRun(projectCode, run.getId());
     }

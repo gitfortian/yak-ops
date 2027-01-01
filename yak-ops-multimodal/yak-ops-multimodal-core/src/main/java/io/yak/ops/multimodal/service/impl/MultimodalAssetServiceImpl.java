@@ -39,8 +39,10 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -338,6 +340,65 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         jobService.enqueue(projectCode, asset.getDatasetId(), run.getId(), assetId, asset.getCurrentVersionId(),
                 MultimodalConstants.JOB_CLEANUP, payload);
         jobService.refreshRun(run.getId());
+    }
+
+    @Override
+    public Map<String, Object> batchReprocess(long projectCode, List<Long> assetIds, String userName) {
+        return runBatch(projectCode, assetIds, userName, true);
+    }
+
+    @Override
+    public Map<String, Object> batchDelete(long projectCode, List<Long> assetIds, String userName) {
+        return runBatch(projectCode, assetIds, userName, false);
+    }
+
+    private Map<String, Object> runBatch(long projectCode, List<Long> assetIds, String userName,
+                                         boolean reprocess) {
+        if (assetIds == null || assetIds.isEmpty()) {
+            throw new IllegalArgumentException("assetIds 不能为空");
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>();
+        for (Long assetId : assetIds) {
+            if (assetId != null && assetId > 0) {
+                uniqueIds.add(assetId);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            throw new IllegalArgumentException("assetIds 不能为空");
+        }
+        if (uniqueIds.size() > properties.getMaxBatchSize()) {
+            throw new IllegalArgumentException("单次批量操作数量不能超过 " + properties.getMaxBatchSize());
+        }
+        int submitted = 0;
+        int skipped = 0;
+        int failed = 0;
+        List<Map<String, Object>> errors = new ArrayList<>();
+        for (Long assetId : uniqueIds) {
+            try {
+                if (reprocess) {
+                    reprocess(projectCode, assetId, userName);
+                } else {
+                    delete(projectCode, assetId, userName);
+                }
+                submitted++;
+            } catch (MultimodalNotFoundException exception) {
+                skipped++;
+            } catch (RuntimeException exception) {
+                failed++;
+                if (errors.size() < 50) {
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("assetId", assetId);
+                    item.put("error", exception.getMessage());
+                    errors.add(item);
+                }
+            }
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("submitted", submitted);
+        result.put("skipped", skipped);
+        result.put("failed", failed);
+        result.put("errors", errors);
+        return result;
     }
 
     private void insertAssetVersionLineage(long projectCode, long assetId, long versionId, Date now) {

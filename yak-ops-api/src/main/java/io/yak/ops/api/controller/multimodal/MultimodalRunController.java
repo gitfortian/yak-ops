@@ -53,6 +53,19 @@ public class MultimodalRunController extends BaseController {
                 projectCode, datasetId, loginUser.getUserName(), includePrivate, pageNo, pageSize)));
     }
 
+    @Operation(summary = "retryMultimodalRunFailedJobs", description = "Retry failed jobs of a multimodal run")
+    @org.springframework.web.bind.annotation.PostMapping("/runs/{runId}/retry-failed")
+    @io.yak.ops.api.audit.OperatorLog(auditType = io.yak.ops.api.audit.enums.AuditType.MULTIMODAL_RUN_RETRY)
+    public Result<RunVO> retryFailedJobs(
+                                         @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                         @PathVariable("projectCode") long projectCode,
+                                         @PathVariable("runId") long runId) {
+        projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
+        boolean includePrivate = projectService.hasProjectWritePermission(loginUser, projectCode);
+        return Result.success(jobService.retryFailedJobs(
+                projectCode, runId, loginUser.getUserName(), includePrivate, loginUser.getUserName()));
+    }
+
     @Operation(summary = "listMultimodalRunJobs", description = "List jobs of a multimodal run")
     @GetMapping("/runs/{runId}/jobs")
     public Result<List<JobVO>> listJobs(

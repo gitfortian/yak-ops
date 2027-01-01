@@ -178,6 +178,14 @@ export interface ImportRequest {
   includeExtensions?: string[] | null;
   excludeExtensions?: string[] | null;
   maxObjects?: number | null;
+  deleteMissing?: boolean | null;
+}
+
+export interface BatchAssetResult {
+  submitted: number;
+  skipped: number;
+  failed: number;
+  errors?: Array<{ assetId?: number | null; error?: string | null }> | null;
 }
 
 export interface RunVO {

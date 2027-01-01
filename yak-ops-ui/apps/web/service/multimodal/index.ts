@@ -7,6 +7,7 @@ import { buildMultimodalPath, buildQueryString } from "./format";
 import type {
   AssetDetailVO,
   AssetVO,
+  BatchAssetResult,
   DatasetStatsVO,
   DatasetRequest,
   DatasetVO,
@@ -166,3 +167,12 @@ export const listRuns = (
 
 export const listRunJobs = (runId: number, signal?: AbortSignal): Promise<JobVO[]> =>
   HttpUtils.getData<JobVO[]>(apiUrl(`/runs/${runId}/jobs`), { signal });
+
+export const retryRunFailedJobs = (runId: number): Promise<RunVO> =>
+  HttpUtils.postData<RunVO>(apiUrl(`/runs/${runId}/retry-failed`), {});
+
+export const batchReprocessAssets = (assetIds: number[]): Promise<BatchAssetResult> =>
+  HttpUtils.postData<BatchAssetResult>(apiUrl("/assets/batch-reprocess"), { assetIds });
+
+export const batchDeleteAssets = (assetIds: number[]): Promise<BatchAssetResult> =>
+  HttpUtils.postData<BatchAssetResult>(apiUrl("/assets/batch-delete"), { assetIds });

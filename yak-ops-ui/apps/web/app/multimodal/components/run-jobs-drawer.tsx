@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Badge,
@@ -10,6 +10,7 @@ import {
   DrawerTitle,
   Spinner,
   Table,
+  toast,
   type TableColumns,
 } from "@yak-ops/yak-ui";
 
@@ -20,7 +21,7 @@ import {
   statusTone,
   triggerTypeLabel,
 } from "@/service/multimodal/format";
-import { listRunJobs, type JobVO, type RunVO } from "@/service/multimodal";
+import { listRunJobs, retryRunFailedJobs, type JobVO, type RunVO } from "@/service/multimodal";
 import { formatApiTime } from "@/utils/time";
 
 const jobColumns: TableColumns<JobVO> = [
@@ -87,6 +88,7 @@ export function RunJobsDrawer({
   scope: string;
   onClose: () => void;
 }) {
+  const queryClient = useQueryClient();
   const activeRunId = runId ?? run?.id;
   const query = useQuery({
     queryKey: ["multimodal", scope, "run-jobs", activeRunId],
@@ -104,6 +106,17 @@ export function RunJobsDrawer({
     },
   });
   const jobs = query.data ?? [];
+  const failedCount = jobs.filter(
+    (job) => (job.status ?? "").toUpperCase() === "FAILED",
+  ).length;
+  const retryMutation = useMutation({
+    mutationFn: () => retryRunFailedJobs(activeRunId as number),
+    onSuccess: async (newRun) => {
+      toast.success(`已创建重试运行 #${newRun.id}`);
+      await queryClient.invalidateQueries({ queryKey: ["multimodal", scope] });
+      onClose();
+    },
+  });
 
   return (
     <Drawer
@@ -127,9 +140,21 @@ export function RunJobsDrawer({
                 : "运行任务明细"}
             </DrawerDescription>
           </div>
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            关闭
-          </Button>
+          <div className="flex items-center gap-2">
+            {failedCount > 0 ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                isPending={retryMutation.isPending}
+                onClick={() => retryMutation.mutate()}
+              >
+                重试失败任务 ({failedCount})
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              关闭
+            </Button>
+          </div>
         </div>
         <DrawerBody className="flex flex-col gap-4">
           {run ? (

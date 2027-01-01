@@ -414,6 +414,65 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         return jobDao.listJobsByRun(runId).stream().map(viewFactory::toJobVO).collect(Collectors.toList());
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RunVO retryFailedJobs(long projectCode, long runId, String viewer, boolean includePrivate,
+                                 String userName) {
+        MultimodalRunPO run = jobDao.queryRunByIdAndProject(runId, projectCode);
+        if (run == null) {
+            throw new MultimodalNotFoundException("运行记录不存在: " + runId);
+        }
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(run.getDatasetId(), projectCode);
+        if (dataset == null || !MultimodalVisibility.isVisible(dataset, viewer, includePrivate)) {
+            throw new MultimodalNotFoundException("运行记录不存在: " + runId);
+        }
+        List<MultimodalJobPO> failedJobs = jobDao.listJobsByRun(runId).stream()
+                .filter(job -> MultimodalConstants.STATUS_FAILED.equals(job.getStatus()))
+                .collect(Collectors.toList());
+        if (failedJobs.isEmpty()) {
+            throw new IllegalArgumentException("当前运行没有失败的任务需要重试");
+        }
+        MultimodalRunPO newRun = createRun(projectCode, run.getDatasetId(), "RETRY", userName);
+        Date now = new Date();
+        for (MultimodalJobPO job : failedJobs) {
+            resetFailedAsset(projectCode, job, now);
+            Map<String, Object> payload = viewFactory.parseMap(job.getPayloadJson());
+            enqueue(projectCode, run.getDatasetId(), newRun.getId(), job.getAssetId(), job.getVersionId(),
+                    job.getJobType(), payload);
+        }
+        refreshRun(newRun.getId());
+        return getRun(projectCode, newRun.getId());
+    }
+
+    private void resetFailedAsset(long projectCode, MultimodalJobPO job, Date now) {
+        if (job.getAssetId() == null
+                || MultimodalConstants.JOB_CLEANUP.equals(job.getJobType())) {
+            return;
+        }
+        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(job.getAssetId(), projectCode);
+        if (asset == null
+                || MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
+                || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
+            return;
+        }
+        String assetStatus = MultimodalConstants.JOB_ENRICH_INDEX.equals(job.getJobType())
+                ? MultimodalConstants.STATUS_INDEXING
+                : MultimodalConstants.STATUS_PROCESSING;
+        asset.setStatus(assetStatus);
+        asset.setLastError(null);
+        asset.setUpdateTime(now);
+        assetDao.updateById(asset);
+        if (job.getVersionId() != null) {
+            MultimodalAssetVersionPO version = assetDao.queryVersionById(job.getVersionId());
+            if (version != null) {
+                version.setStatus(assetStatus);
+                version.setError(null);
+                version.setUpdateTime(now);
+                assetDao.updateVersion(version);
+            }
+        }
+    }
+
     private void failOrRequeue(MultimodalJobPO job, String owner, String error) {
         Date now = new Date();
         int attempts = job.getAttempts() == null ? 0 : job.getAttempts();

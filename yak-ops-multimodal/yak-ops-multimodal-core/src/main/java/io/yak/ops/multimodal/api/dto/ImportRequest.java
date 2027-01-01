@@ -16,4 +16,6 @@ public class ImportRequest {
     private List<String> excludeExtensions;
 
     private Integer maxObjects;
+
+    private Boolean deleteMissing;
 }

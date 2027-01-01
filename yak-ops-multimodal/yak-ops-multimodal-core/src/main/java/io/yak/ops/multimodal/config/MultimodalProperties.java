@@ -28,6 +28,8 @@ public class MultimodalProperties {
 
     private int maxAssetsPerDataset = 10000;
 
+    private int maxBatchSize = 200;
+
     private int chunkMaxChars = 1200;
 
     private int chunkOverlap = 150;

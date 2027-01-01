@@ -20,6 +20,8 @@ import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import {
+  batchDeleteAssets,
+  batchReprocessAssets,
   deleteAsset,
   listAssets,
   reprocessAsset,
@@ -51,6 +53,7 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
   const [search, setSearch] = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<AssetVO | null>(null);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
   const pageNo = Math.max(1, Number(search.get("assetPage")) || 1);
   const keyword = search.get("assetKeyword") ?? "";
   const status = search.get("assetStatus") ?? "ALL";
@@ -146,6 +149,24 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
     onSuccess: async () => {
       toast.success("资产已删除");
       setDeleteTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ["multimodal", effectiveScope] });
+    },
+  });
+  const batchReprocessMutation = useMutation({
+    mutationFn: (assetIds: number[]) => batchReprocessAssets(assetIds),
+    onSuccess: async (result) => {
+      toast.success(`已提交 ${result.submitted} 个文件重新处理`);
+      if (result.failed > 0) toast.error(`${result.failed} 个文件提交失败`);
+      setSelectedRowKeys([]);
+      await queryClient.invalidateQueries({ queryKey: ["multimodal", effectiveScope] });
+    },
+  });
+  const batchDeleteMutation = useMutation({
+    mutationFn: (assetIds: number[]) => batchDeleteAssets(assetIds),
+    onSuccess: async (result) => {
+      toast.success(`已提交 ${result.submitted} 个文件删除`);
+      if (result.failed > 0) toast.error(`${result.failed} 个文件提交失败`);
+      setSelectedRowKeys([]);
       await queryClient.invalidateQueries({ queryKey: ["multimodal", effectiveScope] });
     },
   });
@@ -316,6 +337,26 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
           <RefreshCw size={14} />
           刷新
         </Button>
+        {selectedRowKeys.length > 0 ? (
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
+              isPending={batchReprocessMutation.isPending}
+              onClick={() => batchReprocessMutation.mutate(selectedRowKeys)}
+            >
+              批量重处理 ({selectedRowKeys.length})
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              isPending={batchDeleteMutation.isPending}
+              onClick={() => batchDeleteMutation.mutate(selectedRowKeys)}
+            >
+              批量删除 ({selectedRowKeys.length})
+            </Button>
+          </>
+        ) : null}
         <span className="ml-auto text-xs text-black/45">共 {query.data?.total ?? 0} 个资产</span>
         <input
           ref={fileInputRef}
@@ -351,6 +392,15 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
         dataSource={query.data?.totalList ?? []}
         rowKey="id"
         loading={query.isPending}
+        rowSelection={{
+          selectedRowKeys,
+          onChange: (keys) => setSelectedRowKeys(keys.map((key) => Number(key))),
+          getCheckboxProps: (record) => ({
+            disabled:
+              (record.status ?? "").toUpperCase() === "DELETING" ||
+              (record.status ?? "").toUpperCase() === "DELETED",
+          }),
+        }}
         bordered
         scroll={{ x: 1180 }}
         emptyText="暂无资产，点击右上角「上传文件」开始"
