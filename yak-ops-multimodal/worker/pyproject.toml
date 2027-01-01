@@ -19,6 +19,9 @@ parsers = [
     "pillow>=9.0",
     "pytesseract>=0.3.10",
 ]
+rapidocr = [
+    "rapidocr>=3.0",
+]
 dev = [
     "pymupdf>=1.23",
     "python-docx>=1.0",

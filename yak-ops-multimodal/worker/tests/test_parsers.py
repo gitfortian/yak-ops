@@ -1,6 +1,7 @@
 import importlib
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -110,6 +111,17 @@ class TextParserTest(ParserTestBase):
         path = self.write("empty.html", "<html><script>var x = 1;</script></html>")
         with self.assertRaises(ParserError):
             parse_file(path)
+
+
+class OcrEngineSelectionTest(unittest.TestCase):
+    def test_ocr_engine_env_selection(self):
+        with mock.patch.dict(os.environ, {"MULTIMODAL_OCR_ENGINE": "tesseract"}):
+            self.assertEqual(parsers._ocr_engine_name(), "tesseract")
+        with mock.patch.dict(os.environ, {"MULTIMODAL_OCR_ENGINE": "rapidocr"}):
+            self.assertEqual(parsers._ocr_engine_name(), "rapidocr")
+        with mock.patch.dict(os.environ, {"MULTIMODAL_OCR_ENGINE": "unknown"}):
+            with self.assertRaises(ParserError):
+                parsers._ocr_engine_name()
 
 
 class RegistryTest(ParserTestBase):

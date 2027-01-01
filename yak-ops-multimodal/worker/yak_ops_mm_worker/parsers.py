@@ -1,7 +1,9 @@
 import importlib
+import importlib.util
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -28,6 +30,7 @@ COMMAND_TIMEOUT_SECONDS = 600
 MAX_VIDEO_KEYFRAMES = 300
 MAX_TEXT_PARSE_BYTES = 64 * 1024 * 1024
 MAX_PDF_PAGES = 500
+_RAPIDOCR_ENGINE: Any = None
 
 
 class ParserError(Exception):
@@ -203,6 +206,62 @@ def _import_optional(module_name: str, package_name: str, purpose: str) -> Any:
         raise ParserError("%s需要安装 %s" % (purpose, package_name)) from exc
 
 
+def _ocr_engine_name() -> str:
+    configured = str(os.environ.get("MULTIMODAL_OCR_ENGINE") or "auto").strip().lower()
+    if configured in ("tesseract", "pytesseract"):
+        return "tesseract"
+    if configured in ("rapidocr", "rapid-ocr"):
+        return "rapidocr"
+    if configured not in ("", "auto"):
+        raise ParserError("不支持的 OCR 引擎配置: %s" % configured)
+    if importlib.util.find_spec("rapidocr") is not None:
+        return "rapidocr"
+    return "tesseract"
+
+
+def _rapidocr_engine() -> Any:
+    global _RAPIDOCR_ENGINE
+    if _RAPIDOCR_ENGINE is None:
+        module = _import_optional("rapidocr", "rapidocr", "RapidOCR ")
+        engine_class = getattr(module, "RapidOCR", None)
+        if engine_class is None:
+            raise ParserError("RapidOCR 版本不兼容，缺少 RapidOCR 类")
+        try:
+            _RAPIDOCR_ENGINE = engine_class()
+        except Exception as exc:
+            raise ParserError("RapidOCR 初始化失败: %s" % exc) from exc
+    return _RAPIDOCR_ENGINE
+
+
+def _rapidocr_text(source: Any, purpose: str) -> str:
+    if hasattr(source, "convert"):
+        try:
+            import numpy as np
+
+            source = np.asarray(source.convert("RGB"))
+        except Exception as exc:
+            raise ParserError("%s失败: %s" % (purpose, exc)) from exc
+    try:
+        result = _rapidocr_engine()(source)
+    except ParserError:
+        raise
+    except Exception as exc:
+        raise ParserError("%s失败: %s" % (purpose, exc)) from exc
+    texts = getattr(result, "txts", None) or []
+    return "\n".join(str(item).strip() for item in texts if str(item).strip())
+
+
+def _ocr_image_text(source: Any, tesseract_image: Any, purpose: str) -> Tuple[str, str]:
+    if _ocr_engine_name() == "rapidocr":
+        return _rapidocr_text(source, purpose), "rapidocr"
+    pytesseract = _import_optional("pytesseract", "pytesseract", purpose)
+    try:
+        text = (pytesseract.image_to_string(tesseract_image) or "").strip()
+    except Exception as exc:
+        raise ParserError("%s失败: %s" % (purpose, exc)) from exc
+    return text, "tesseract"
+
+
 def _table_to_markdown(rows: List[List[str]]) -> str:
     normalized = [row for row in rows if any(cell for cell in row)]
     if not normalized:
@@ -366,17 +425,14 @@ def _pymupdf_version(module: Any) -> str:
 
 def _ocr_pdf_page(page: Any, page_no: int) -> str:
     image_module = _import_optional("PIL.Image", "pillow", "PDF OCR ")
-    pytesseract = _import_optional("pytesseract", "pytesseract", "PDF OCR ")
     try:
         pixmap = page.get_pixmap(dpi=200)
         image_bytes = pixmap.tobytes("png")
     except Exception as exc:
         raise ParserError("PDF 第 %s 页渲染失败: %s" % (page_no, exc)) from exc
     with image_module.open(io.BytesIO(image_bytes)) as image:
-        try:
-            return (pytesseract.image_to_string(image) or "").strip()
-        except Exception as exc:
-            raise ParserError("PDF 第 %s 页 OCR 失败: %s" % (page_no, exc)) from exc
+        text, _ = _ocr_image_text(image, image, "PDF 第 %s 页 OCR " % page_no)
+        return text
 
 
 @register_parser(
@@ -600,14 +656,10 @@ def parse_image(path: Path, context: ParseContext) -> ParseResult:
     with image_module.open(str(path)) as image:
         width, height = image.size
         if context.ocr_enabled:
-            pytesseract = _import_optional("pytesseract", "pytesseract", "图片 OCR ")
-            try:
-                text = (pytesseract.image_to_string(image) or "").strip()
-            except Exception as exc:
-                raise ParserError("图片 OCR 失败: %s" % exc) from exc
+            text, ocr_engine = _ocr_image_text(path, image, "图片 OCR ")
             if not text:
                 raise ParserError("OCR 未提取到文本: %s" % filename)
-            processor = "pillow+tesseract"
+            processor = "pillow+" + ocr_engine
         else:
             text = "IMAGE: %s" % filename
             processor = "pillow"
@@ -636,9 +688,14 @@ def _require_ffmpeg_tools() -> None:
 
 
 def _run_command(args: List[str], action: str) -> Tuple[str, str]:
+    command = list(args)
+    if command and not os.path.isabs(command[0]):
+        resolved = shutil.which(command[0])
+        if resolved:
+            command[0] = resolved
     try:
         completed = subprocess.run(
-            args,
+            command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -810,34 +867,54 @@ def parse_video(path: Path, context: ParseContext) -> ParseResult:
         )
         frames = sorted(frames_dir.glob("frame-*.png"))
         if context.ocr_enabled:
-            modules = _video_ocr_modules()
-            if modules is None:
-                logger.warning("视频 OCR 依赖不可用，跳过关键帧 OCR")
-            else:
-                image_module, pytesseract = modules
+            if _ocr_engine_name() == "rapidocr":
                 for index, frame_path in enumerate(frames):
                     try:
-                        with image_module.open(str(frame_path)) as image:
-                            text = (pytesseract.image_to_string(image) or "").strip()
+                        text = _rapidocr_text(str(frame_path), "视频关键帧 OCR ")
                     except Exception as exc:
                         logger.warning("视频关键帧 OCR 失败 %s: %s", frame_path.name, exc)
                         continue
                     if not text:
                         continue
-                    time_from_ms = index * interval * 1000
-                    time_to_ms = (index + 1) * interval * 1000
                     segments.append(
                         make_segment(
                             "VIDEO_FRAME",
                             text,
                             locator=make_locator(
-                                time_from_ms=time_from_ms,
-                                time_to_ms=time_to_ms,
+                                time_from_ms=index * interval * 1000,
+                                time_to_ms=(index + 1) * interval * 1000,
                                 frame_index=index,
                             ),
                             metadata={"frameIndex": index},
                         )
                     )
+            else:
+                modules = _video_ocr_modules()
+                if modules is None:
+                    logger.warning("视频 OCR 依赖不可用，跳过关键帧 OCR")
+                else:
+                    image_module, pytesseract = modules
+                    for index, frame_path in enumerate(frames):
+                        try:
+                            with image_module.open(str(frame_path)) as image:
+                                text = (pytesseract.image_to_string(image) or "").strip()
+                        except Exception as exc:
+                            logger.warning("视频关键帧 OCR 失败 %s: %s", frame_path.name, exc)
+                            continue
+                        if not text:
+                            continue
+                        segments.append(
+                            make_segment(
+                                "VIDEO_FRAME",
+                                text,
+                                locator=make_locator(
+                                    time_from_ms=index * interval * 1000,
+                                    time_to_ms=(index + 1) * interval * 1000,
+                                    frame_index=index,
+                                ),
+                                metadata={"frameIndex": index},
+                            )
+                        )
     version = _ffmpeg_version()
     metadata = {
         "durationMs": duration_ms,

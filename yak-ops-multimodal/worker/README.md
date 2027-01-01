@@ -25,6 +25,7 @@ worker/
 | `MULTIMODAL_WORKER_TOKEN` | `yak-ops-multimodal-worker` | 请求头 `X-Multimodal-Worker-Token` |
 | `MULTIMODAL_WORKER_ID` | `<hostname>-<pid>` | Worker 标识 |
 | `MULTIMODAL_POLL_INTERVAL` | `2.0` | 无任务时的轮询间隔（秒） |
+| `MULTIMODAL_OCR_ENGINE` | `auto` | `auto` / `tesseract` / `rapidocr` |
 
 ## 运行
 
@@ -42,10 +43,16 @@ pip install -e ".[parsers]"
 
 - PDF：`PyMuPDF`（`fitz`），扫描页 OCR 额外需要 `Pillow` + `pytesseract`
 - DOCX / PPTX / XLSX：`python-docx`、`python-pptx`、`openpyxl`
-- 图片：`Pillow` + `pytesseract`（OCR 开启时）
-- 音频/视频：系统需安装 `ffmpeg` 与 `ffprobe`，视频关键帧 OCR 需要 `Pillow` + `pytesseract`
+- 图片：`Pillow` + `pytesseract`（OCR 开启时），或 `Pillow` + `rapidocr`（CPU ONNX OCR，适合本机/无 Tesseract 环境，中英文识别效果更好）
+- 音频/视频：系统需安装 `ffmpeg` 与 `ffprobe`，视频关键帧 OCR 需要 `Pillow` + OCR 引擎
 
 缺失可选库或系统命令时，任务会以清晰错误信息失败。
+
+OCR 引擎可通过 `MULTIMODAL_OCR_ENGINE` 控制：`auto`（默认，检测到 `rapidocr` 时优先使用，否则使用 Tesseract）、`tesseract`、`rapidocr`。本地安装 RapidOCR：
+
+```bash
+pip install -e ".[parsers,rapidocr]"
+```
 
 ## 协议
 
