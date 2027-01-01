@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   ASSET_ACCEPT,
+  assetPreviewKind,
   assetStatusLabel,
   buildMultimodalPath,
   buildQueryString,
@@ -96,4 +97,21 @@ test("multimodal list inputs normalize extensions, ids and lists", () => {
   assert.deepEqual(parseIdList("1, 2, x, 0, 3"), [1, 2, 3]);
   assert.ok(ASSET_ACCEPT.includes(".pdf"));
   assert.ok(ASSET_ACCEPT.includes(".mp4"));
+});
+
+test("multimodal preview kind resolves media, documents and unsupported formats", () => {
+  assert.equal(assetPreviewKind("IMAGE", "png", "image/png"), "image");
+  assert.equal(assetPreviewKind("AUDIO", "mp3", "audio/mpeg"), "audio");
+  assert.equal(assetPreviewKind("VIDEO", "mp4", "video/mp4"), "video");
+  assert.equal(assetPreviewKind("DOCUMENT", "pdf", "application/pdf"), "pdf");
+  assert.equal(assetPreviewKind("DOCUMENT", "md", "text/markdown"), "text");
+  assert.equal(assetPreviewKind("DOCUMENT", "json", "application/json"), "text");
+  assert.equal(
+    assetPreviewKind(
+      "DOCUMENT",
+      "docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ),
+    "none",
+  );
 });

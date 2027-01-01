@@ -353,7 +353,7 @@ export function MultimodalDatasetDetailPage() {
             <DatasetRunsTab datasetId={dataset.id} scope={scope} />
           </TabsPanel>
           <TabsPanel value="search" className="pt-4">
-            <DatasetSearchTab datasetId={dataset.id} />
+            <DatasetSearchTab datasetId={dataset.id} scope={scope} />
           </TabsPanel>
         </Tabs>
       </div>

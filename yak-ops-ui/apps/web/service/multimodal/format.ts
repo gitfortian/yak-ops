@@ -130,6 +130,36 @@ const STATUS_TONES: Record<string, StatusTone> = {
   DELETED: "neutral",
 };
 
+export type AssetPreviewKind = "image" | "audio" | "video" | "pdf" | "text" | "none";
+
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp"]);
+const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "m4a", "flac", "ogg", "aac"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "mkv", "webm", "avi"]);
+const TEXT_EXTENSIONS = new Set(["txt", "md", "markdown", "csv", "json", "xml", "html", "htm", "log"]);
+
+export function assetPreviewKind(
+  modality?: string | null,
+  extension?: string | null,
+  mimeType?: string | null,
+): AssetPreviewKind {
+  const mod = (modality ?? "").trim().toUpperCase();
+  const ext = (extension ?? "").trim().toLowerCase();
+  const mime = (mimeType ?? "").trim().toLowerCase();
+  if (mod === "IMAGE" || mime.startsWith("image/") || IMAGE_EXTENSIONS.has(ext)) return "image";
+  if (mod === "AUDIO" || mime.startsWith("audio/") || AUDIO_EXTENSIONS.has(ext)) return "audio";
+  if (mod === "VIDEO" || mime.startsWith("video/") || VIDEO_EXTENSIONS.has(ext)) return "video";
+  if (ext === "pdf" || mime === "application/pdf") return "pdf";
+  if (
+    TEXT_EXTENSIONS.has(ext) ||
+    mime.startsWith("text/") ||
+    mime === "application/json" ||
+    mime === "application/xml"
+  ) {
+    return "text";
+  }
+  return "none";
+}
+
 export const buildMultimodalPath = (projectCode: string | number, path = ""): string =>
   `/projects/${encodeURIComponent(String(projectCode))}/multimodal${path}`;
 

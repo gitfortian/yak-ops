@@ -28,13 +28,15 @@ import {
 } from "@/service/multimodal/format";
 import { searchDataset, type SearchRequest } from "@/service/multimodal";
 
+import { AssetDetailDrawer } from "../../components/asset-detail-drawer";
 import { FormRow } from "../../components/form-row";
 
 const MODE_ITEMS = { ...SEARCH_MODE_LABELS };
 const MODALITY_ITEMS = { ALL: "全部模态", ...MODALITY_LABELS };
 
-export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
+export function DatasetSearchTab({ datasetId, scope }: { datasetId: number; scope: string }) {
   const [query, setQuery] = useState("");
+  const [detailAssetId, setDetailAssetId] = useState<number>();
   const [mode, setMode] = useState("HYBRID");
   const [topK, setTopK] = useState("10");
   const [modality, setModality] = useState("ALL");
@@ -293,9 +295,20 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
                   return (
                     <article key={hit.chunkId} className="rounded border border-black/10 p-3">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-medium text-black/80">
-                          {hit.assetName || `资产 #${hit.assetId ?? "-"}`}
-                        </span>
+                        {hit.assetId ? (
+                          <button
+                            type="button"
+                            className="cursor-pointer font-medium text-[var(--yak-color-primary)] hover:underline"
+                            title="查看资产详情"
+                            onClick={() => setDetailAssetId(hit.assetId as number)}
+                          >
+                            {hit.assetName || `资产 #${hit.assetId}`}
+                          </button>
+                        ) : (
+                          <span className="font-medium text-black/80">
+                            {hit.assetName || `资产 #${hit.assetId ?? "-"}`}
+                          </span>
+                        )}
                         <Badge tone="neutral">{modalityLabel(hit.modality)}</Badge>
                         <span className="text-black/45">score {formatScore(hit.score)}</span>
                         {locator !== "-" ? (
@@ -320,6 +333,11 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
           <Empty description="填写检索条件后开始测试" />
         )}
       </section>
+      <AssetDetailDrawer
+        assetId={detailAssetId}
+        scope={scope}
+        onClose={() => setDetailAssetId(undefined)}
+      />
     </div>
   );
 }

@@ -38,6 +38,8 @@ import {
 } from "@/service/multimodal";
 import { formatApiTime } from "@/utils/time";
 
+import { AssetPreviewPane } from "./asset-preview-pane";
+
 const versionColumns: TableColumns<AssetVersionVO> = [
   {
     key: "versionNo",
@@ -326,11 +328,15 @@ export function AssetDetailDrawer({
               </div>
               <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
                 <TabsList>
+                  <TabsTab value="preview">预览</TabsTab>
                   <TabsTab value="versions">版本 ({detail.versions.length})</TabsTab>
                   <TabsTab value="artifacts">产物 ({detail.artifacts.length})</TabsTab>
                   <TabsTab value="chunks">分块 ({detail.chunks.length})</TabsTab>
                   <TabsTab value="lineage">血缘 ({detail.lineage.length})</TabsTab>
                 </TabsList>
+                <TabsPanel value="preview" className="pt-3">
+                  <AssetPreviewPane asset={asset} scope={scope} enabled={tab === "preview"} />
+                </TabsPanel>
                 <TabsPanel value="versions" className="pt-3">
                   <Table
                     columns={versionColumns}
