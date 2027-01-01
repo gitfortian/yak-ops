@@ -63,6 +63,12 @@ import { DataQualityTemplatesPage } from "@/app/data-quality/templates/page";
 import { DataQualityRuleBatchPage } from "@/app/data-quality/rules/batch/page";
 import { DataQualityRuleListPage } from "@/app/data-quality/rules/page";
 import { DataQualityTableDetailPage } from "@/app/data-quality/tables/detail/page";
+import { MultimodalAssetsPage } from "@/app/multimodal/assets/page";
+import { MultimodalDatasetsPage } from "@/app/multimodal/datasets/page";
+import { MultimodalDatasetDetailPage } from "@/app/multimodal/datasets/detail/page";
+import { MultimodalProvidersPage } from "@/app/multimodal/providers/page";
+import { MultimodalRunsPage } from "@/app/multimodal/runs/page";
+import { MultimodalSourcesPage } from "@/app/multimodal/sources/page";
 import { OperationsOverviewPage } from "@/app/operations/overview/page";
 import { SystemMonitorPage } from "@/app/operations/system-monitor/page";
 import { OperationsAlertsPage } from "@/app/operations/alerts/page";
@@ -92,6 +98,8 @@ import {
   DATA_SERVICE_PRODUCT_LABEL,
   MANAGEMENT_NAVIGATION,
   MANAGEMENT_PRODUCT_LABEL,
+  MULTIMODAL_MODULE_NAVIGATION,
+  MULTIMODAL_PRODUCT_LABEL,
   OPERATIONS_NAVIGATION,
   OPERATIONS_PRODUCT_LABEL,
   RESOURCE_MANAGEMENT_NAVIGATION,
@@ -124,6 +132,13 @@ const AUTHENTICATED_PATHS = new Set([
   "/data-service/overview",
   "/data-service/logs",
   "/data-service/alerts",
+  "/multimodal",
+  "/multimodal/datasets",
+  "/multimodal/datasets/detail",
+  "/multimodal/assets",
+  "/multimodal/sources",
+  "/multimodal/providers",
+  "/multimodal/runs",
   "/operations",
   "/operations/offline-tasks",
   "/operations/realtime-tasks",
@@ -141,6 +156,7 @@ const isAuthenticatedPath = (pathname: string) =>
   pathname.startsWith("/data-sync/") ||
   pathname.startsWith("/data-quality/") ||
   pathname.startsWith("/data-service/") ||
+  pathname.startsWith("/multimodal/") ||
   pathname.startsWith("/operations/") ||
   pathname.startsWith("/resources/");
 
@@ -264,6 +280,24 @@ export default function AppRouter() {
             <Route path="/data-service/mask-policies" element={<DataServiceMaskPoliciesPage />} />
             <Route path="/data-service/:id" element={<DataServiceDetailPage />} />
             <Route path="/data-service/:id/edit" element={<ApiEditRedirect />} />
+          </Route>
+
+          <Route
+            element={
+              <AppLayout
+                productLabel={MULTIMODAL_PRODUCT_LABEL}
+                productPath="/multimodal/datasets"
+                moduleNavigation={MULTIMODAL_MODULE_NAVIGATION}
+              />
+            }
+          >
+            <Route path="/multimodal" element={<Navigate replace to="/multimodal/datasets" />} />
+            <Route path="/multimodal/datasets" element={<MultimodalDatasetsPage />} />
+            <Route path="/multimodal/datasets/detail" element={<MultimodalDatasetDetailPage />} />
+            <Route path="/multimodal/assets" element={<MultimodalAssetsPage />} />
+            <Route path="/multimodal/sources" element={<MultimodalSourcesPage />} />
+            <Route path="/multimodal/providers" element={<MultimodalProvidersPage />} />
+            <Route path="/multimodal/runs" element={<MultimodalRunsPage />} />
           </Route>
 
           <Route

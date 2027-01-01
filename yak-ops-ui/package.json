@@ -25,7 +25,8 @@
     "test:data-sync-handoff": "node --experimental-strip-types --test tests/data-sync-handoff.test.mjs",
     "test:execution-plan": "node --experimental-strip-types --test tests/execution-plan-card-state.test.mjs",
     "test:metric-draft-card": "node --experimental-strip-types --test tests/metric-draft-card-state.test.mjs",
-    "test:model-draft-card": "node --experimental-strip-types --test tests/model-draft-card-state.test.mjs"
+    "test:model-draft-card": "node --experimental-strip-types --test tests/model-draft-card-state.test.mjs",
+    "test:multimodal": "node --experimental-strip-types --test tests/multimodal.test.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",

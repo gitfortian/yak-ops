@@ -7,6 +7,7 @@ import io.yak.ops.common.thread.DefaultUncaughtExceptionHandler;
 import io.yak.ops.dao.DaoConfiguration;
 import io.yak.ops.dataservice.config.DataServiceCoreConfiguration;
 import io.yak.ops.modeling.config.ModelingConfiguration;
+import io.yak.ops.multimodal.config.MultimodalConfiguration;
 import io.yak.ops.plugin.datasource.api.plugin.DataSourcePluginManager;
 import io.yak.ops.plugin.storage.api.StorageConfiguration;
 import io.yak.ops.plugin.task.api.TaskPluginManager;
@@ -19,6 +20,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.web.servlet.ServletComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -29,7 +31,9 @@ import lombok.extern.slf4j.Slf4j;
         StorageConfiguration.class,
         RegistryConfiguration.class,
         ModelingConfiguration.class,
-        DataServiceCoreConfiguration.class})
+        DataServiceCoreConfiguration.class,
+        MultimodalConfiguration.class})
+@EnableScheduling
 @ServletComponentScan
 @SpringBootApplication
 public class ApiApplicationServer {

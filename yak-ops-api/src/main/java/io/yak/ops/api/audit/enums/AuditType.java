@@ -31,6 +31,7 @@ import static io.yak.ops.common.enums.AuditModelType.ENVIRONMENT;
 import static io.yak.ops.common.enums.AuditModelType.FILE;
 import static io.yak.ops.common.enums.AuditModelType.FOLDER;
 import static io.yak.ops.common.enums.AuditModelType.MODELING;
+import static io.yak.ops.common.enums.AuditModelType.MULTIMODAL;
 import static io.yak.ops.common.enums.AuditModelType.PROJECT;
 import static io.yak.ops.common.enums.AuditModelType.SCHEDULE;
 import static io.yak.ops.common.enums.AuditModelType.TASK;
@@ -289,6 +290,34 @@ public enum AuditType {
     DATA_SERVICE_MASK_POLICY_UPDATE(DATA_SERVICE, UPDATE, ProjectAuditOperatorImpl.class,
             new String[]{PROJECT_CODE}, new String[]{}),
     DATA_SERVICE_MASK_POLICY_DELETE(DATA_SERVICE, DELETE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_DATASET_CREATE(MULTIMODAL, CREATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_DATASET_UPDATE(MULTIMODAL, UPDATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_DATASET_DELETE(MULTIMODAL, DELETE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_DATASET_REBUILD(MULTIMODAL, EXECUTE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_ASSET_UPLOAD(MULTIMODAL, CREATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_ASSET_REPROCESS(MULTIMODAL, EXECUTE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_ASSET_DELETE(MULTIMODAL, DELETE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_SOURCE_CREATE(MULTIMODAL, CREATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_SOURCE_UPDATE(MULTIMODAL, UPDATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_SOURCE_DELETE(MULTIMODAL, DELETE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_SOURCE_IMPORT(MULTIMODAL, IMPORT, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_PROVIDER_CREATE(MULTIMODAL, CREATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_PROVIDER_UPDATE(MULTIMODAL, UPDATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_PROVIDER_DELETE(MULTIMODAL, DELETE, ProjectAuditOperatorImpl.class,
             new String[]{PROJECT_CODE}, new String[]{}),
             ;
 

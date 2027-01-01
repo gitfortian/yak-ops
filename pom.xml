@@ -24,6 +24,7 @@
         <module>yak-ops-modeling-ddl-doris</module>
         <module>yak-ops-modeling</module>
         <module>yak-ops-data-service</module>
+        <module>yak-ops-multimodal</module>
         <module>yak-ops-service</module>
         <module>yak-ops-standalone-server</module>
         <module>yak-ops-datasource-plugin</module>
@@ -135,6 +136,11 @@
             <dependency>
                 <groupId>io.yak.ops</groupId>
                 <artifactId>yak-ops-data-service-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.yak.ops</groupId>
+                <artifactId>yak-ops-multimodal-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -1,0 +1,108 @@
+package io.yak.ops.api.controller.multimodal;
+
+import io.yak.ops.api.audit.OperatorLog;
+import io.yak.ops.api.audit.enums.AuditType;
+import io.yak.ops.api.controller.BaseController;
+import io.yak.ops.api.service.ProjectService;
+import io.yak.ops.api.utils.Result;
+import io.yak.ops.common.constants.Constants;
+import io.yak.ops.dao.entity.User;
+import io.yak.ops.multimodal.api.dto.ImportRequest;
+import io.yak.ops.multimodal.api.dto.SourceRequest;
+import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.api.vo.SourceVO;
+import io.yak.ops.multimodal.service.MultimodalSourceService;
+
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+
+@Tag(name = "MULTIMODAL_TAG")
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("projects/{projectCode}/multimodal/sources")
+public class MultimodalSourceController extends BaseController {
+
+    private final ProjectService projectService;
+    private final MultimodalSourceService sourceService;
+
+    @Operation(summary = "listMultimodalSources", description = "List multimodal file source connections")
+    @GetMapping
+    public Result<List<SourceVO>> listSources(
+                                              @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                              @PathVariable("projectCode") long projectCode) {
+        projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
+        return Result.success(sourceService.listSources(projectCode));
+    }
+
+    @Operation(summary = "createMultimodalSource", description = "Create an object storage file source")
+    @PostMapping
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_CREATE)
+    public Result<SourceVO> createSource(
+                                         @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                         @PathVariable("projectCode") long projectCode,
+                                         @RequestBody SourceRequest request) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.createSource(projectCode, request, loginUser.getUserName()));
+    }
+
+    @Operation(summary = "updateMultimodalSource", description = "Update an object storage file source")
+    @PutMapping("/{id}")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_UPDATE)
+    public Result<SourceVO> updateSource(
+                                         @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                         @PathVariable("projectCode") long projectCode,
+                                         @PathVariable("id") long id,
+                                         @RequestBody SourceRequest request) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.updateSource(projectCode, id, request, loginUser.getUserName()));
+    }
+
+    @Operation(summary = "deleteMultimodalSource", description = "Delete a file source")
+    @DeleteMapping("/{id}")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_DELETE)
+    public Result<Boolean> deleteSource(
+                                        @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                        @PathVariable("projectCode") long projectCode,
+                                        @PathVariable("id") long id) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        sourceService.deleteSource(projectCode, id);
+        return Result.success(true);
+    }
+
+    @Operation(summary = "testMultimodalSource", description = "Test file source connectivity")
+    @PostMapping("/{id}/test")
+    public Result<Map<String, Object>> testSource(
+                                                  @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                  @PathVariable("projectCode") long projectCode,
+                                                  @PathVariable("id") long id) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.testSource(projectCode, id));
+    }
+
+    @Operation(summary = "importMultimodalSource", description = "Import files from a source into a multimodal dataset")
+    @PostMapping("/{id}/import")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_IMPORT)
+    public Result<RunVO> importSource(
+                                      @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                      @PathVariable("projectCode") long projectCode,
+                                      @PathVariable("id") long id,
+                                      @RequestBody ImportRequest request) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.importObjects(projectCode, id, request, loginUser.getUserName()));
+    }
+}

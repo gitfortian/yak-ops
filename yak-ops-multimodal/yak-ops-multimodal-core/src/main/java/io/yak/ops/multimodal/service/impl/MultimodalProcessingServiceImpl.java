@@ -1,0 +1,364 @@
+package io.yak.ops.multimodal.service.impl;
+
+import io.yak.ops.common.service.BaseServiceImpl;
+import io.yak.ops.common.utils.JSONUtils;
+import io.yak.ops.dao.entity.DataSource;
+import io.yak.ops.dao.entity.MultimodalArtifactPO;
+import io.yak.ops.dao.entity.MultimodalAssetPO;
+import io.yak.ops.dao.entity.MultimodalAssetVersionPO;
+import io.yak.ops.dao.entity.MultimodalChunkPO;
+import io.yak.ops.dao.entity.MultimodalDatasetPO;
+import io.yak.ops.dao.entity.MultimodalJobPO;
+import io.yak.ops.dao.entity.MultimodalLineagePO;
+import io.yak.ops.dao.entity.MultimodalProviderPO;
+import io.yak.ops.dao.repository.DataSourceDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalProviderDao;
+import io.yak.ops.multimodal.api.dto.DatasetConfig;
+import io.yak.ops.multimodal.config.MultimodalProperties;
+import io.yak.ops.multimodal.content.ChunkDraft;
+import io.yak.ops.multimodal.content.ContentChunker;
+import io.yak.ops.multimodal.content.ContentIr;
+import io.yak.ops.multimodal.index.IndexChunk;
+import io.yak.ops.multimodal.index.RetrievalIndex;
+import io.yak.ops.multimodal.provider.AsrProvider;
+import io.yak.ops.multimodal.provider.AsrResult;
+import io.yak.ops.multimodal.provider.EmbeddingProvider;
+import io.yak.ops.multimodal.service.MultimodalProcessingService;
+import io.yak.ops.multimodal.storage.BlobStorageService;
+import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalViewFactory;
+import io.yak.ops.spi.enums.DbType;
+
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements MultimodalProcessingService {
+
+    private final MultimodalDatasetDao datasetDao;
+    private final MultimodalAssetDao assetDao;
+    private final MultimodalLineageDao lineageDao;
+    private final MultimodalProviderDao providerDao;
+    private final DataSourceDao dataSourceDao;
+    private final BlobStorageService blobStorageService;
+    private final EmbeddingProvider embeddingProvider;
+    private final AsrProvider asrProvider;
+    private final RetrievalIndex retrievalIndex;
+    private final ContentChunker contentChunker;
+    private final MultimodalViewFactory viewFactory;
+    private final MultimodalProperties properties;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> processEnrichIndex(MultimodalJobPO job) {
+        MultimodalDatasetPO dataset = requireDataset(job);
+        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(job.getAssetId(), job.getProjectCode());
+        MultimodalAssetVersionPO version = assetDao.queryVersionById(job.getVersionId());
+        if (asset == null || version == null) {
+            throw new IllegalStateException("资产或版本不存在");
+        }
+        List<MultimodalArtifactPO> artifacts = assetDao.listArtifactsByVersion(version.getId());
+        MultimodalArtifactPO contentIrArtifact = null;
+        MultimodalArtifactPO audioArtifact = null;
+        for (MultimodalArtifactPO artifact : artifacts) {
+            if (MultimodalConstants.ARTIFACT_CONTENT_IR.equals(artifact.getType())) {
+                contentIrArtifact = artifact;
+            } else if (MultimodalConstants.ARTIFACT_AUDIO_WAV.equals(artifact.getType())) {
+                audioArtifact = artifact;
+            }
+        }
+        if (contentIrArtifact == null) {
+            throw new IllegalStateException("缺少 CONTENT_IR 解析产物");
+        }
+        String contentJson = blobStorageService.readString(contentIrArtifact.getStorageKey());
+        ContentIr ir = JSONUtils.parseObject(contentJson, ContentIr.class);
+        if (ir == null) {
+            throw new IllegalStateException("解析产物为空");
+        }
+        if (ir.getSegments() == null) {
+            ir.setSegments(new ArrayList<>());
+        }
+        applyAsr(job, dataset, asset, ir, audioArtifact);
+
+        DatasetConfig config = viewFactory.parseConfig(dataset.getConfigJson());
+        List<ChunkDraft> drafts = contentChunker.chunk(ir, config);
+        if (drafts.isEmpty()) {
+            throw new IllegalStateException("解析产物没有可索引文本");
+        }
+        List<List<Float>> embeddings = null;
+        MultimodalProviderPO embeddingProviderPo = null;
+        if (dataset.getEmbeddingProviderId() != null) {
+            embeddingProviderPo = providerDao.queryByIdAndProject(
+                    dataset.getEmbeddingProviderId(), job.getProjectCode());
+            if (embeddingProviderPo == null) {
+                throw new IllegalStateException("Embedding Provider 不存在");
+            }
+            embeddings = embedAll(embeddingProviderPo, drafts);
+        }
+        DataSource dataSource = requireIndexDataSource(job.getProjectCode(), dataset);
+        Integer dimensions = embeddingProviderPo == null ? null : embeddingProviderPo.getDimensions();
+        ensureIndexTable(dataset, dataSource, dimensions);
+        retrievalIndex.ensureTable(dataset, dataSource, dimensions);
+
+        Date now = new Date();
+        assetDao.deleteChunksByVersion(version.getId());
+        List<IndexChunk> indexChunks = new ArrayList<>(drafts.size());
+        int chunkNo = 0;
+        for (ChunkDraft draft : drafts) {
+            String chunkId = "a" + asset.getId() + "-v" + version.getId() + "-c" + chunkNo;
+            MultimodalChunkPO chunk = new MultimodalChunkPO();
+            chunk.setProjectCode(job.getProjectCode());
+            chunk.setDatasetId(dataset.getId());
+            chunk.setAssetId(asset.getId());
+            chunk.setVersionId(version.getId());
+            chunk.setArtifactId(contentIrArtifact.getId());
+            chunk.setChunkNo(chunkNo);
+            chunk.setModality(draft.getModality());
+            chunk.setTextHash(draft.getTextHash());
+            chunk.setCharCount(draft.getCharCount());
+            chunk.setLocatorJson(draft.getLocatorJson());
+            chunk.setIndexState("INDEXED");
+            chunk.setCreateTime(now);
+            assetDao.insertChunk(chunk);
+
+            IndexChunk indexChunk = new IndexChunk();
+            indexChunk.setChunkId(chunkId);
+            indexChunk.setAssetId(asset.getId());
+            indexChunk.setVersionId(version.getId());
+            indexChunk.setModality(draft.getModality());
+            indexChunk.setText(draft.getText());
+            indexChunk.setLocatorJson(draft.getLocatorJson());
+            indexChunk.setMetadataJson("{}");
+            if (embeddings != null) {
+                indexChunk.setEmbedding(embeddings.get(chunkNo));
+            }
+            indexChunks.add(indexChunk);
+            chunkNo++;
+        }
+        retrievalIndex.replaceAssetChunks(dataset, dataSource, asset.getId(), version.getId(), indexChunks);
+
+        MultimodalLineagePO edge = new MultimodalLineagePO();
+        edge.setProjectCode(job.getProjectCode());
+        edge.setFromType("ASSET_VERSION");
+        edge.setFromId(version.getId());
+        edge.setToType("DATASET");
+        edge.setToId(dataset.getId());
+        edge.setRelation("INDEXED");
+        edge.setTransform("ENRICH_INDEX");
+        edge.setCreateTime(now);
+        lineageDao.insert(edge);
+
+        version.setStatus(MultimodalConstants.STATUS_READY);
+        version.setError(null);
+        version.setUpdateTime(now);
+        assetDao.updateVersion(version);
+        asset.setStatus(MultimodalConstants.STATUS_READY);
+        asset.setLastError(null);
+        asset.setUpdateTime(now);
+        assetDao.updateById(asset);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("chunks", drafts.size());
+        result.put("indexTable", dataset.getIndexTable());
+        if (dimensions != null) {
+            result.put("dimensions", dimensions);
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cleanupAsset(long projectCode, long datasetId, long assetId) {
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(datasetId, projectCode);
+        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(assetId, projectCode);
+        if (asset == null) {
+            return;
+        }
+        List<MultimodalAssetVersionPO> versions = assetDao.listVersionsByAsset(assetId);
+        List<MultimodalArtifactPO> artifacts = assetDao.listArtifactsByAsset(assetId);
+        if (dataset != null && StringUtils.isNotBlank(dataset.getIndexTable())) {
+            try {
+                DataSource dataSource = requireIndexDataSource(projectCode, dataset);
+                retrievalIndex.deleteAsset(dataset, dataSource, assetId);
+            } catch (Exception exception) {
+                log.warn("删除检索数据失败 assetId={}: {}", assetId, exception.getMessage());
+            }
+        }
+        for (MultimodalArtifactPO artifact : artifacts) {
+            deleteBlobQuietly(artifact.getStorageKey());
+        }
+        for (MultimodalAssetVersionPO version : versions) {
+            deleteBlobQuietly(version.getStorageKey());
+        }
+        List<Long> versionIds = new ArrayList<>();
+        for (MultimodalAssetVersionPO version : versions) {
+            versionIds.add(version.getId());
+        }
+        List<Long> artifactIds = new ArrayList<>();
+        for (MultimodalArtifactPO artifact : artifacts) {
+            artifactIds.add(artifact.getId());
+        }
+        lineageDao.deleteByAsset(projectCode, assetId, versionIds, artifactIds);
+        assetDao.deleteChunksByAsset(assetId);
+        assetDao.deleteArtifactsByAsset(assetId);
+        assetDao.deleteVersionsByAsset(assetId);
+        assetDao.deleteById(assetId);
+    }
+
+    private void applyAsr(MultimodalJobPO job, MultimodalDatasetPO dataset, MultimodalAssetPO asset,
+                          ContentIr ir, MultimodalArtifactPO audioArtifact) {
+        boolean audio = MultimodalConstants.MODALITY_AUDIO.equals(asset.getModality());
+        boolean video = MultimodalConstants.MODALITY_VIDEO.equals(asset.getModality());
+        if (!audio && !video) {
+            return;
+        }
+        if (dataset.getAsrProviderId() == null) {
+            if (audio) {
+                throw new IllegalStateException("音频处理需要在数据集中配置 ASR Provider");
+            }
+            return;
+        }
+        if (audioArtifact == null) {
+            if (audio) {
+                throw new IllegalStateException("缺少音频抽取产物");
+            }
+            return;
+        }
+        MultimodalProviderPO provider = providerDao.queryByIdAndProject(
+                dataset.getAsrProviderId(), job.getProjectCode());
+        if (provider == null) {
+            throw new IllegalStateException("ASR Provider 不存在");
+        }
+        if (!MultimodalConstants.PROVIDER_ASR.equalsIgnoreCase(provider.getType())) {
+            throw new IllegalStateException("ASR Provider 类型不匹配");
+        }
+        byte[] audioBytes = blobStorageService.readBytes(audioArtifact.getStorageKey());
+        AsrResult transcription = asrProvider.transcribe(provider, audioBytes, "audio.wav");
+        List<ContentIr.ContentSegment> transcript = new ArrayList<>();
+        if (transcription.getSegments() != null && !transcription.getSegments().isEmpty()) {
+            for (AsrResult.AsrSegment asrSegment : transcription.getSegments()) {
+                if (StringUtils.isBlank(asrSegment.getText())) {
+                    continue;
+                }
+                ContentIr.ContentSegment segment = new ContentIr.ContentSegment();
+                segment.setType("AUDIO");
+                segment.setText(asrSegment.getText().trim());
+                ContentIr.Locator locator = new ContentIr.Locator();
+                locator.setTimeFromMs(asrSegment.getStartMs());
+                locator.setTimeToMs(asrSegment.getEndMs());
+                segment.setLocator(locator);
+                transcript.add(segment);
+            }
+        }
+        if (transcript.isEmpty() && StringUtils.isNotBlank(transcription.getText())) {
+            ContentIr.ContentSegment segment = new ContentIr.ContentSegment();
+            segment.setType("AUDIO");
+            segment.setText(transcription.getText().trim());
+            ContentIr.Locator locator = new ContentIr.Locator();
+            locator.setTimeFromMs(0L);
+            locator.setTimeToMs(transcription.getDurationMs());
+            segment.setLocator(locator);
+            transcript.add(segment);
+        }
+        if (audio) {
+            ir.setSegments(transcript);
+            return;
+        }
+        List<ContentIr.ContentSegment> merged = new ArrayList<>(ir.getSegments());
+        merged.addAll(transcript);
+        merged.sort(Comparator.comparingLong(segment -> timeStart(segment)));
+        ir.setSegments(merged);
+    }
+
+    private long timeStart(ContentIr.ContentSegment segment) {
+        if (segment.getLocator() == null || segment.getLocator().getTimeFromMs() == null) {
+            return 0L;
+        }
+        return segment.getLocator().getTimeFromMs();
+    }
+
+    private List<List<Float>> embedAll(MultimodalProviderPO provider, List<ChunkDraft> drafts) {
+        if (!MultimodalConstants.PROVIDER_EMBEDDING.equalsIgnoreCase(provider.getType())) {
+            throw new IllegalStateException("Embedding Provider 类型不匹配");
+        }
+        List<List<Float>> result = new ArrayList<>(drafts.size());
+        int batchSize = Math.max(1, properties.getEmbeddingBatchSize());
+        for (int start = 0; start < drafts.size(); start += batchSize) {
+            int end = Math.min(drafts.size(), start + batchSize);
+            List<String> texts = new ArrayList<>(end - start);
+            for (int i = start; i < end; i++) {
+                texts.add(drafts.get(i).getText());
+            }
+            List<List<Float>> vectors = embeddingProvider.embed(provider, texts);
+            if (vectors == null || vectors.size() != texts.size()) {
+                throw new IllegalStateException("Embedding 服务返回的向量数量不一致");
+            }
+            for (List<Float> vector : vectors) {
+                if (provider.getDimensions() != null && vector != null
+                        && !vector.isEmpty() && vector.size() != provider.getDimensions()) {
+                    throw new IllegalStateException("Embedding 向量维度与配置不一致");
+                }
+                result.add(vector);
+            }
+        }
+        return result;
+    }
+
+    private void ensureIndexTable(MultimodalDatasetPO dataset, DataSource dataSource, Integer dimensions) {
+        if (StringUtils.isBlank(dataset.getIndexTable())) {
+            int generation = dataset.getIndexGeneration() == null ? 1 : dataset.getIndexGeneration();
+            dataset.setIndexGeneration(generation);
+            dataset.setIndexTable("yak_ops_mm_chunks_" + dataset.getId() + "_" + generation);
+            dataset.setUpdateTime(new Date());
+            datasetDao.updateById(dataset);
+        }
+    }
+
+    private MultimodalDatasetPO requireDataset(MultimodalJobPO job) {
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(job.getDatasetId(), job.getProjectCode());
+        if (dataset == null) {
+            throw new IllegalStateException("数据集不存在: " + job.getDatasetId());
+        }
+        return dataset;
+    }
+
+    private DataSource requireIndexDataSource(long projectCode, MultimodalDatasetPO dataset) {
+        DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(
+                dataset.getIndexDataSourceId().intValue(), projectCode);
+        if (dataSource == null) {
+            throw new IllegalStateException("检索数据源不存在");
+        }
+        if (dataSource.getType() != DbType.DORIS) {
+            throw new IllegalStateException("检索数据源必须为 Doris 类型");
+        }
+        return dataSource;
+    }
+
+    private void deleteBlobQuietly(String storageKey) {
+        if (StringUtils.isBlank(storageKey)) {
+            return;
+        }
+        try {
+            blobStorageService.delete(storageKey);
+        } catch (Exception exception) {
+            log.warn("删除文件失败 key={}: {}", storageKey, exception.getMessage());
+        }
+    }
+}

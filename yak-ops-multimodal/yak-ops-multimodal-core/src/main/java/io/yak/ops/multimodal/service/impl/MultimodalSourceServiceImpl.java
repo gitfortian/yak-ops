@@ -1,0 +1,410 @@
+package io.yak.ops.multimodal.service.impl;
+
+import io.yak.ops.common.service.BaseServiceImpl;
+import io.yak.ops.dao.entity.MultimodalAssetPO;
+import io.yak.ops.dao.entity.MultimodalAssetVersionPO;
+import io.yak.ops.dao.entity.MultimodalDatasetPO;
+import io.yak.ops.dao.entity.MultimodalLineagePO;
+import io.yak.ops.dao.entity.MultimodalRunPO;
+import io.yak.ops.dao.entity.MultimodalSourcePO;
+import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalSourceDao;
+import io.yak.ops.multimodal.api.dto.DatasetConfig;
+import io.yak.ops.multimodal.api.dto.ImportRequest;
+import io.yak.ops.multimodal.api.dto.SourceRequest;
+import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.api.vo.SourceVO;
+import io.yak.ops.multimodal.config.MultimodalProperties;
+import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
+import io.yak.ops.multimodal.service.MultimodalDatasetService;
+import io.yak.ops.multimodal.service.MultimodalJobService;
+import io.yak.ops.multimodal.service.MultimodalSourceService;
+import io.yak.ops.multimodal.source.FileSourceConnector;
+import io.yak.ops.multimodal.source.RemoteObject;
+import io.yak.ops.multimodal.source.SourceConnectorRegistry;
+import io.yak.ops.multimodal.storage.BlobStorageService;
+import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalViewFactory;
+import io.yak.ops.plugin.datasource.api.utils.PasswordUtils;
+
+import org.apache.commons.lang3.StringUtils;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class MultimodalSourceServiceImpl extends BaseServiceImpl implements MultimodalSourceService {
+
+    private final MultimodalSourceDao sourceDao;
+    private final MultimodalAssetDao assetDao;
+    private final MultimodalLineageDao lineageDao;
+    private final MultimodalDatasetService datasetService;
+    private final MultimodalJobService jobService;
+    private final BlobStorageService blobStorageService;
+    private final SourceConnectorRegistry connectorRegistry;
+    private final MultimodalViewFactory viewFactory;
+    private final MultimodalProperties properties;
+
+    @Override
+    public List<SourceVO> listSources(long projectCode) {
+        return sourceDao.listByProject(projectCode).stream().map(viewFactory::toSourceVO)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SourceVO createSource(long projectCode, SourceRequest request, String userName) {
+        ValidatedSource values = validate(projectCode, request, null);
+        Date now = new Date();
+        MultimodalSourcePO source = new MultimodalSourcePO();
+        source.setProjectCode(projectCode);
+        source.setName(values.name);
+        source.setType(values.type);
+        source.setEndpoint(StringUtils.trimToNull(request.getEndpoint()));
+        source.setRegion(StringUtils.trimToNull(request.getRegion()));
+        source.setBucket(values.bucket);
+        source.setBasePrefix(StringUtils.trimToNull(request.getBasePrefix()));
+        source.setAccessKey(values.accessKey);
+        source.setSecretKey(PasswordUtils.encodePassword(request.getSecretKey()));
+        source.setDescription(StringUtils.trimToNull(request.getDescription()));
+        source.setOwner(userName);
+        source.setCreateTime(now);
+        source.setUpdateTime(now);
+        sourceDao.insert(source);
+        return viewFactory.toSourceVO(source);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SourceVO updateSource(long projectCode, long id, SourceRequest request, String userName) {
+        MultimodalSourcePO existing = requireSource(projectCode, id);
+        ValidatedSource values = validate(projectCode, request, id);
+        existing.setName(values.name);
+        existing.setType(values.type);
+        existing.setEndpoint(StringUtils.trimToNull(request.getEndpoint()));
+        existing.setRegion(StringUtils.trimToNull(request.getRegion()));
+        existing.setBucket(values.bucket);
+        existing.setBasePrefix(StringUtils.trimToNull(request.getBasePrefix()));
+        existing.setAccessKey(values.accessKey);
+        if (StringUtils.isNotBlank(request.getSecretKey())) {
+            existing.setSecretKey(PasswordUtils.encodePassword(request.getSecretKey()));
+        }
+        existing.setDescription(StringUtils.trimToNull(request.getDescription()));
+        existing.setUpdateTime(new Date());
+        sourceDao.updateById(existing);
+        return viewFactory.toSourceVO(existing);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteSource(long projectCode, long id) {
+        requireSource(projectCode, id);
+        sourceDao.deleteById(id);
+    }
+
+    @Override
+    public Map<String, Object> testSource(long projectCode, long id) {
+        MultimodalSourcePO source = requireSource(projectCode, id);
+        FileSourceConnector connector = connectorRegistry.require(source);
+        connector.test(source);
+        Map<String, Object> result = new HashMap<>();
+        result.put("ok", true);
+        return result;
+    }
+
+    @Override
+    public RunVO importObjects(long projectCode, long id, ImportRequest request, String userName) {
+        if (request == null || request.getDatasetId() == null) {
+            throw new IllegalArgumentException("datasetId 不能为空");
+        }
+        MultimodalSourcePO source = requireSource(projectCode, id);
+        MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, request.getDatasetId());
+        if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
+            throw new IllegalArgumentException("数据集不可用");
+        }
+        FileSourceConnector connector = connectorRegistry.require(source);
+        int maxObjects = request.getMaxObjects() == null
+                ? properties.getMaxObjectsPerImport()
+                : Math.max(1, request.getMaxObjects());
+        String prefix = joinPrefix(source.getBasePrefix(), request.getPrefix());
+        List<RemoteObject> objects = connector.list(source, prefix, maxObjects);
+        Set<String> extensions = includeExtensions(request.getIncludeExtensions());
+        MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), "IMPORT", userName);
+        int imported = 0;
+        int skipped = 0;
+        int failed = 0;
+        for (RemoteObject object : objects) {
+            String extension = MultimodalConstants.extension(object.getKey());
+            if (!extensions.contains(extension)) {
+                skipped++;
+                continue;
+            }
+            String modality = MultimodalConstants.modality(extension);
+            if (modality == null || object.getSize() <= 0) {
+                skipped++;
+                continue;
+            }
+            try {
+                boolean created = importObject(projectCode, dataset, source, connector, object, extension,
+                        modality, userName, run.getId());
+                if (created) {
+                    imported++;
+                } else {
+                    skipped++;
+                }
+            } catch (Exception exception) {
+                failed++;
+                log.warn("导入对象失败 sourceId={} key={}: {}", source.getId(), object.getKey(),
+                        exception.getMessage());
+            }
+        }
+        if (imported == 0 && failed == 0) {
+            skipped = objects.size();
+        }
+        jobService.refreshRun(run.getId());
+        return latestRun(projectCode, dataset.getId());
+    }
+
+    private boolean importObject(long projectCode, MultimodalDatasetPO dataset, MultimodalSourcePO source,
+                                 FileSourceConnector connector, RemoteObject object, String extension,
+                                 String modality, String userName, long runId) throws Exception {
+        MultimodalAssetPO existing = assetDao.findAssetBySource(
+                projectCode, dataset.getId(), source.getId(), object.getKey());
+        MultimodalAssetVersionPO existingVersion = existing == null || existing.getCurrentVersionId() == null
+                ? null
+                : assetDao.queryVersionById(existing.getCurrentVersionId());
+        if (existingVersion != null
+                && StringUtils.equals(StringUtils.trimToEmpty(existingVersion.getSourceEtag()),
+                        StringUtils.trimToEmpty(object.getEtag()))
+                && Long.valueOf(object.getSize()).equals(existingVersion.getSize())) {
+            return false;
+        }
+        File temp = File.createTempFile("yak-mm-source-", ".tmp");
+        try {
+            connector.download(source, object.getKey(), temp);
+            String sha256 = sha256(temp);
+            long size = temp.length();
+            Date now = new Date();
+            MultimodalAssetPO asset;
+            int versionNo;
+            if (existing == null) {
+                asset = new MultimodalAssetPO();
+                asset.setProjectCode(projectCode);
+                asset.setDatasetId(dataset.getId());
+                asset.setName(StringUtils.left(fileName(object.getKey()), 500));
+                asset.setModality(modality);
+                asset.setMimeType(MultimodalConstants.mimeType(extension));
+                asset.setExtension(extension);
+                asset.setSourceType("SOURCE");
+                asset.setSourceId(source.getId());
+                asset.setSourcePath(StringUtils.left(object.getKey(), 1000));
+                asset.setStatus(MultimodalConstants.STATUS_PROCESSING);
+                asset.setSensitivity(properties.getDefaultSensitivity());
+                asset.setOwner(userName);
+                asset.setCreateTime(now);
+                asset.setUpdateTime(now);
+                assetDao.insert(asset);
+                versionNo = 1;
+            } else {
+                asset = existing;
+                versionNo = (existing.getCurrentVersionNo() == null ? 0 : existing.getCurrentVersionNo()) + 1;
+            }
+            String storageKey = "multimodal/" + projectCode + "/raw/" + asset.getId() + "/v" + versionNo
+                    + "/" + sha256 + "." + extension;
+            try (InputStream input = new FileInputStream(temp)) {
+                blobStorageService.store(input, storageKey);
+            }
+            MultimodalAssetVersionPO version = new MultimodalAssetVersionPO();
+            version.setProjectCode(projectCode);
+            version.setDatasetId(dataset.getId());
+            version.setAssetId(asset.getId());
+            version.setVersionNo(versionNo);
+            version.setSha256(sha256);
+            version.setSize(size);
+            version.setStorageKey(storageKey);
+            version.setSourceEtag(object.getEtag());
+            version.setSourceMtime(object.getLastModified());
+            version.setStatus(MultimodalConstants.STATUS_PROCESSING);
+            version.setCreateTime(now);
+            version.setUpdateTime(now);
+            assetDao.insertVersion(version);
+            asset.setCurrentVersionId(version.getId());
+            asset.setCurrentVersionNo(versionNo);
+            asset.setStatus(MultimodalConstants.STATUS_PROCESSING);
+            asset.setLastError(null);
+            asset.setUpdateTime(now);
+            assetDao.updateById(asset);
+            MultimodalLineagePO edge = new MultimodalLineagePO();
+            edge.setProjectCode(projectCode);
+            edge.setFromType("ASSET");
+            edge.setFromId(asset.getId());
+            edge.setToType("ASSET_VERSION");
+            edge.setToId(version.getId());
+            edge.setRelation("VERSIONED");
+            edge.setTransform("SOURCE_IMPORT");
+            edge.setCreateTime(now);
+            lineageDao.insert(edge);
+            jobService.enqueue(projectCode, dataset.getId(), runId, asset.getId(), version.getId(),
+                    MultimodalConstants.JOB_EXTRACT, extractPayload(dataset, asset, version, asset.getName()));
+            return true;
+        } finally {
+            if (temp.exists()) {
+                Files.deleteIfExists(temp.toPath());
+            }
+        }
+    }
+
+    private Map<String, Object> extractPayload(MultimodalDatasetPO dataset, MultimodalAssetPO asset,
+                                               MultimodalAssetVersionPO version, String filename) {
+        DatasetConfig config = viewFactory.parseConfig(dataset.getConfigJson());
+        Map<String, Object> parser = new HashMap<>();
+        parser.put("ocrEnabled", config.getOcrEnabled());
+        parser.put("videoKeyframeIntervalSeconds", config.getVideoKeyframeIntervalSeconds());
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("assetId", asset.getId());
+        payload.put("versionId", version.getId());
+        payload.put("filename", filename);
+        payload.put("extension", asset.getExtension());
+        payload.put("mimeType", asset.getMimeType());
+        payload.put("modality", asset.getModality());
+        payload.put("rawBlobKey", version.getStorageKey());
+        payload.put("artifactPrefix", "multimodal/" + dataset.getProjectCode() + "/artifacts/"
+                + asset.getId() + "/v" + version.getVersionNo() + "/");
+        payload.put("parser", parser);
+        return payload;
+    }
+
+    private RunVO latestRun(long projectCode, long datasetId) {
+        IPage<RunVO> runs = jobService.listRuns(projectCode, datasetId, 1, 1);
+        if (runs.getRecords().isEmpty()) {
+            throw new IllegalStateException("运行记录不存在");
+        }
+        return runs.getRecords().get(0);
+    }
+
+    private MultimodalSourcePO requireSource(long projectCode, long id) {
+        MultimodalSourcePO source = sourceDao.queryByIdAndProject(id, projectCode);
+        if (source == null) {
+            throw new MultimodalNotFoundException("文件源不存在: " + id);
+        }
+        return source;
+    }
+
+    private ValidatedSource validate(long projectCode, SourceRequest request, Long excludeId) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求参数不能为空");
+        }
+        String name = StringUtils.trimToNull(request.getName());
+        if (name == null) {
+            throw new IllegalArgumentException("文件源名称不能为空");
+        }
+        if (sourceDao.existsName(projectCode, name, excludeId)) {
+            throw new IllegalArgumentException("文件源名称已存在: " + name);
+        }
+        String type = StringUtils.defaultIfBlank(request.getType(), "").toUpperCase(Locale.ROOT);
+        if (!MultimodalConstants.SOURCE_S3.equals(type) && !MultimodalConstants.SOURCE_OSS.equals(type)) {
+            throw new IllegalArgumentException("文件源类型仅支持 S3 或 OSS");
+        }
+        String bucket = StringUtils.trimToNull(request.getBucket());
+        if (bucket == null) {
+            throw new IllegalArgumentException("bucket 不能为空");
+        }
+        if (MultimodalConstants.SOURCE_OSS.equals(type) && StringUtils.isBlank(request.getEndpoint())) {
+            throw new IllegalArgumentException("OSS 必须配置 endpoint");
+        }
+        String accessKey = StringUtils.trimToNull(request.getAccessKey());
+        if (accessKey == null) {
+            throw new IllegalArgumentException("accessKey 不能为空");
+        }
+        if (excludeId == null && StringUtils.isBlank(request.getSecretKey())) {
+            throw new IllegalArgumentException("secretKey 不能为空");
+        }
+        ValidatedSource values = new ValidatedSource();
+        values.name = name;
+        values.type = type;
+        values.bucket = bucket;
+        values.accessKey = accessKey;
+        return values;
+    }
+
+    private Set<String> includeExtensions(List<String> requested) {
+        if (requested == null || requested.isEmpty()) {
+            return MultimodalConstants.supportedExtensions();
+        }
+        Set<String> result = new HashSet<>();
+        for (String extension : requested) {
+            if (StringUtils.isNotBlank(extension)) {
+                result.add(extension.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        return result;
+    }
+
+    private String joinPrefix(String base, String prefix) {
+        String left = StringUtils.strip(StringUtils.defaultString(base), "/");
+        String right = StringUtils.strip(StringUtils.defaultString(prefix), "/");
+        if (StringUtils.isBlank(left)) {
+            return StringUtils.isBlank(right) ? "" : right + "/";
+        }
+        if (StringUtils.isBlank(right)) {
+            return left + "/";
+        }
+        return left + "/" + right + "/";
+    }
+
+    private String fileName(String key) {
+        int index = key.lastIndexOf('/');
+        return index >= 0 ? key.substring(index + 1) : key;
+    }
+
+    private String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[8192];
+        try (InputStream input = new FileInputStream(file)) {
+            int read;
+            while ((read = input.read(buffer)) >= 0) {
+                if (read > 0) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+        }
+        StringBuilder builder = new StringBuilder();
+        for (byte value : digest.digest()) {
+            builder.append(String.format("%02x", value));
+        }
+        return builder.toString();
+    }
+
+    private static class ValidatedSource {
+
+        private String name;
+
+        private String type;
+
+        private String bucket;
+
+        private String accessKey;
+    }
+}

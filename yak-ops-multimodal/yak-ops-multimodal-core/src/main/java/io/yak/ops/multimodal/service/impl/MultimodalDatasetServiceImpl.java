@@ -1,0 +1,304 @@
+package io.yak.ops.multimodal.service.impl;
+
+import io.yak.ops.common.service.BaseServiceImpl;
+import io.yak.ops.dao.entity.DataSource;
+import io.yak.ops.dao.entity.MultimodalAssetPO;
+import io.yak.ops.dao.entity.MultimodalDatasetPO;
+import io.yak.ops.dao.entity.MultimodalProviderPO;
+import io.yak.ops.dao.entity.MultimodalRunPO;
+import io.yak.ops.dao.repository.DataSourceDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalProviderDao;
+import io.yak.ops.multimodal.api.dto.DatasetConfig;
+import io.yak.ops.multimodal.api.dto.DatasetRequest;
+import io.yak.ops.multimodal.api.vo.DatasetVO;
+import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.config.MultimodalProperties;
+import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
+import io.yak.ops.multimodal.index.RetrievalIndex;
+import io.yak.ops.multimodal.service.MultimodalDatasetService;
+import io.yak.ops.multimodal.service.MultimodalJobService;
+import io.yak.ops.multimodal.service.MultimodalProcessingService;
+import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalViewFactory;
+import io.yak.ops.spi.enums.DbType;
+
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements MultimodalDatasetService {
+
+    private final MultimodalDatasetDao datasetDao;
+    private final MultimodalAssetDao assetDao;
+    private final MultimodalProviderDao providerDao;
+    private final DataSourceDao dataSourceDao;
+    private final MultimodalJobService jobService;
+    private final MultimodalProcessingService processingService;
+    private final RetrievalIndex retrievalIndex;
+    private final MultimodalViewFactory viewFactory;
+    private final MultimodalProperties properties;
+
+    @Override
+    public IPage<DatasetVO> listDatasets(long projectCode, String keyword, String viewer, boolean includePrivate,
+                                         int pageNo, int pageSize) {
+        IPage<MultimodalDatasetPO> page = datasetDao.queryPageByProject(
+                new Page<MultimodalDatasetPO>(pageNo, pageSize), projectCode,
+                StringUtils.trimToNull(keyword), viewer, includePrivate);
+        Page<DatasetVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        List<DatasetVO> records = page.getRecords().stream().map(viewFactory::toDatasetVO)
+                .collect(Collectors.toList());
+        result.setRecords(records);
+        return result;
+    }
+
+    @Override
+    public DatasetVO getDataset(long projectCode, long id, String viewer, boolean includePrivate) {
+        return viewFactory.toDatasetVO(requireVisible(projectCode, id, viewer, includePrivate));
+    }
+
+    @Override
+    public MultimodalDatasetPO requireDataset(long projectCode, long id) {
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(id, projectCode);
+        if (dataset == null) {
+            throw new MultimodalNotFoundException("数据集不存在: " + id);
+        }
+        return dataset;
+    }
+
+    @Override
+    public MultimodalDatasetPO requireVisible(long projectCode, long id, String viewer, boolean includePrivate) {
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(id, projectCode);
+        if (dataset == null || !isVisible(dataset, viewer, includePrivate)) {
+            throw new MultimodalNotFoundException("数据集不存在或无权访问: " + id);
+        }
+        return dataset;
+    }
+
+    @Override
+    public boolean isVisible(MultimodalDatasetPO dataset, String viewer, boolean includePrivate) {
+        if (dataset == null) {
+            return false;
+        }
+        if (!"PRIVATE".equalsIgnoreCase(dataset.getVisibility())) {
+            return true;
+        }
+        return includePrivate || (StringUtils.isNotBlank(viewer) && viewer.equalsIgnoreCase(dataset.getOwner()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DatasetVO createDataset(long projectCode, DatasetRequest request, String userName) {
+        ValidatedDataset values = validate(projectCode, request, null);
+        Date now = new Date();
+        MultimodalDatasetPO dataset = new MultimodalDatasetPO();
+        dataset.setProjectCode(projectCode);
+        dataset.setName(values.name);
+        dataset.setDescription(StringUtils.trimToNull(request.getDescription()));
+        dataset.setVisibility(values.visibility);
+        dataset.setOwner(userName);
+        dataset.setEmbeddingProviderId(request.getEmbeddingProviderId());
+        dataset.setAsrProviderId(request.getAsrProviderId());
+        dataset.setIndexDataSourceId(request.getIndexDataSourceId());
+        dataset.setConfigJson(viewFactory.configJson(values.config));
+        dataset.setIndexGeneration(1);
+        dataset.setIndexTable(null);
+        dataset.setStatus(MultimodalConstants.STATUS_ACTIVE);
+        dataset.setCreateTime(now);
+        dataset.setUpdateTime(now);
+        datasetDao.insert(dataset);
+        return viewFactory.toDatasetVO(dataset);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DatasetVO updateDataset(long projectCode, long id, DatasetRequest request, String userName) {
+        MultimodalDatasetPO existing = requireDataset(projectCode, id);
+        ValidatedDataset values = validate(projectCode, request, id);
+        boolean embeddingChanged = !Objects.equals(existing.getEmbeddingProviderId(),
+                request.getEmbeddingProviderId());
+        existing.setName(values.name);
+        existing.setDescription(StringUtils.trimToNull(request.getDescription()));
+        existing.setVisibility(values.visibility);
+        existing.setEmbeddingProviderId(request.getEmbeddingProviderId());
+        existing.setAsrProviderId(request.getAsrProviderId());
+        existing.setIndexDataSourceId(request.getIndexDataSourceId());
+        existing.setConfigJson(viewFactory.configJson(values.config));
+        if (embeddingChanged) {
+            int generation = existing.getIndexGeneration() == null ? 1 : existing.getIndexGeneration();
+            existing.setIndexGeneration(generation + 1);
+            existing.setIndexTable(null);
+        }
+        existing.setUpdateTime(new Date());
+        datasetDao.updateById(existing);
+        return viewFactory.toDatasetVO(existing);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteDataset(long projectCode, long id, String userName) {
+        MultimodalDatasetPO dataset = requireDataset(projectCode, id);
+        List<MultimodalAssetPO> assets = assetDao.listAssetsByDataset(projectCode, id);
+        for (MultimodalAssetPO asset : assets) {
+            processingService.cleanupAsset(projectCode, id, asset.getId());
+        }
+        if (StringUtils.isNotBlank(dataset.getIndexTable())) {
+            DataSource dataSource = requireIndexDataSource(projectCode, dataset);
+            try {
+                retrievalIndex.dropTable(dataset, dataSource);
+            } catch (Exception ignored) {
+                // 数据源不可用时仍允许删除平台内数据集元数据。
+            }
+        }
+        datasetDao.deleteById(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RunVO rebuild(long projectCode, long id, String userName) {
+        MultimodalDatasetPO dataset = requireDataset(projectCode, id);
+        DataSource dataSource = requireIndexDataSource(projectCode, dataset);
+        int generation = (dataset.getIndexGeneration() == null ? 1 : dataset.getIndexGeneration()) + 1;
+        dataset.setIndexGeneration(generation);
+        dataset.setIndexTable("yak_ops_mm_chunks_" + dataset.getId() + "_" + generation);
+        dataset.setUpdateTime(new Date());
+        datasetDao.updateById(dataset);
+        Integer dimensions = null;
+        if (dataset.getEmbeddingProviderId() != null) {
+            MultimodalProviderPO provider = providerDao.queryByIdAndProject(
+                    dataset.getEmbeddingProviderId(), projectCode);
+            if (provider == null) {
+                throw new IllegalArgumentException("Embedding Provider 不存在");
+            }
+            dimensions = provider.getDimensions();
+        }
+        retrievalIndex.ensureTable(dataset, dataSource, dimensions);
+        MultimodalRunPO run = jobService.createRun(projectCode, id, "REBUILD", userName);
+        List<MultimodalAssetPO> assets = assetDao.listReadyAssetsByDataset(projectCode, id);
+        for (MultimodalAssetPO asset : assets) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("assetId", asset.getId());
+            payload.put("versionId", asset.getCurrentVersionId());
+            jobService.enqueue(projectCode, id, run.getId(), asset.getId(), asset.getCurrentVersionId(),
+                    MultimodalConstants.JOB_ENRICH_INDEX, payload);
+        }
+        jobService.refreshRun(run.getId());
+        IPage<RunVO> runs = jobService.listRuns(projectCode, id, 1, 1);
+        if (!runs.getRecords().isEmpty()) {
+            return runs.getRecords().get(0);
+        }
+        return viewFactory.toRunVO(run);
+    }
+
+    private ValidatedDataset validate(long projectCode, DatasetRequest request, Long excludeId) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求参数不能为空");
+        }
+        String name = StringUtils.trimToNull(request.getName());
+        if (name == null) {
+            throw new IllegalArgumentException("数据集名称不能为空");
+        }
+        if (datasetDao.existsName(projectCode, name, excludeId)) {
+            throw new IllegalArgumentException("数据集名称已存在: " + name);
+        }
+        if (request.getIndexDataSourceId() == null || request.getIndexDataSourceId() <= 0) {
+            throw new IllegalArgumentException("必须选择 Doris 检索数据源");
+        }
+        DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(
+                request.getIndexDataSourceId().intValue(), projectCode);
+        if (dataSource == null) {
+            throw new IllegalArgumentException("检索数据源不存在");
+        }
+        if (dataSource.getType() != DbType.DORIS) {
+            throw new IllegalArgumentException("检索数据源必须为 Doris 类型");
+        }
+        if (request.getEmbeddingProviderId() != null) {
+            MultimodalProviderPO provider = providerDao.queryByIdAndProject(
+                    request.getEmbeddingProviderId(), projectCode);
+            if (provider == null) {
+                throw new IllegalArgumentException("Embedding Provider 不存在");
+            }
+            if (!MultimodalConstants.PROVIDER_EMBEDDING.equalsIgnoreCase(provider.getType())) {
+                throw new IllegalArgumentException("所选的 Embedding Provider 类型不匹配");
+            }
+            if (provider.getDimensions() == null || provider.getDimensions() <= 0) {
+                throw new IllegalArgumentException("Embedding Provider 缺少向量维度配置");
+            }
+        }
+        if (request.getAsrProviderId() != null) {
+            MultimodalProviderPO provider = providerDao.queryByIdAndProject(
+                    request.getAsrProviderId(), projectCode);
+            if (provider == null) {
+                throw new IllegalArgumentException("ASR Provider 不存在");
+            }
+            if (!MultimodalConstants.PROVIDER_ASR.equalsIgnoreCase(provider.getType())) {
+                throw new IllegalArgumentException("所选的 ASR Provider 类型不匹配");
+            }
+        }
+        DatasetConfig config = new DatasetConfig();
+        config.setChunkMaxChars(request.getChunkMaxChars() == null
+                ? properties.getChunkMaxChars()
+                : request.getChunkMaxChars());
+        config.setChunkOverlap(request.getChunkOverlap() == null
+                ? properties.getChunkOverlap()
+                : request.getChunkOverlap());
+        config.setOcrEnabled(request.getOcrEnabled() == null ? Boolean.TRUE : request.getOcrEnabled());
+        config.setVideoKeyframeIntervalSeconds(request.getVideoKeyframeIntervalSeconds() == null
+                ? 10
+                : request.getVideoKeyframeIntervalSeconds());
+        if (config.getChunkMaxChars() <= 0) {
+            throw new IllegalArgumentException("chunkMaxChars 必须大于 0");
+        }
+        if (config.getChunkOverlap() < 0 || config.getChunkOverlap() >= config.getChunkMaxChars()) {
+            throw new IllegalArgumentException("chunkOverlap 必须大于等于 0 且小于 chunkMaxChars");
+        }
+        String visibility = StringUtils.defaultIfBlank(request.getVisibility(), "PROJECT")
+                .toUpperCase(Locale.ROOT);
+        if (!"PROJECT".equals(visibility) && !"PRIVATE".equals(visibility)) {
+            throw new IllegalArgumentException("visibility 仅支持 PROJECT 或 PRIVATE");
+        }
+        ValidatedDataset values = new ValidatedDataset();
+        values.name = name;
+        values.visibility = visibility;
+        values.config = config;
+        return values;
+    }
+
+    private DataSource requireIndexDataSource(long projectCode, MultimodalDatasetPO dataset) {
+        DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(
+                dataset.getIndexDataSourceId().intValue(), projectCode);
+        if (dataSource == null) {
+            throw new IllegalStateException("检索数据源不存在");
+        }
+        if (dataSource.getType() != DbType.DORIS) {
+            throw new IllegalStateException("检索数据源必须为 Doris 类型");
+        }
+        return dataSource;
+    }
+
+    private static class ValidatedDataset {
+
+        private String name;
+
+        private String visibility;
+
+        private DatasetConfig config;
+    }
+}

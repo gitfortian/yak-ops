@@ -3,6 +3,7 @@ package io.yak.ops.api.exceptions;
 import io.yak.ops.api.enums.Status;
 import io.yak.ops.api.utils.Result;
 import io.yak.ops.dataservice.domain.exception.DataServiceNotFoundException;
+import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +43,15 @@ public class ApiExceptionHandler {
      * Converts argument validation failures from independent business modules
      * into the platform's standard request-parameter response while preserving the original message.
      */
+    @ExceptionHandler(MultimodalNotFoundException.class)
+    public ResponseEntity<Result<Object>> multimodalNotFoundExceptionHandler(
+                                                                             MultimodalNotFoundException e,
+                                                                             HandlerMethod hm) {
+        log.warn("{} Multimodal resource not found: {}", hm.getShortLogMessage(), e.getMessage());
+        return ResponseEntity.status(resolveResponseStatus(hm))
+                .body(new Result<>(Status.MULTIMODAL_NOT_FOUND.getCode(), e.getMessage()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Result<Object>> argumentExceptionHandler(IllegalArgumentException e, HandlerMethod hm) {
         log.warn("{} Invalid request: {}", hm.getShortLogMessage(), e.getMessage());

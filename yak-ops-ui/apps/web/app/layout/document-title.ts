@@ -6,6 +6,8 @@ import {
   DATA_SERVICE_NAVIGATION,
   DATA_SERVICE_PRODUCT_LABEL,
   MANAGEMENT_NAVIGATION,
+  MULTIMODAL_NAVIGATION,
+  MULTIMODAL_PRODUCT_LABEL,
   OPERATIONS_NAVIGATION,
   RESOURCE_MANAGEMENT_NAVIGATION,
 } from "./navigation.ts";
@@ -70,6 +72,12 @@ export function resolveDocumentTitle(pathname: string, search = ""): string {
     return findNavigationLabel(DATA_SERVICE_NAVIGATION, path) ?? DATA_SERVICE_PRODUCT_LABEL;
   }
 
+  if (path === "/multimodal") return "数据集";
+  if (path === "/multimodal/datasets/detail") return "数据集详情";
+  if (path.startsWith("/multimodal/")) {
+    return findNavigationLabel(MULTIMODAL_NAVIGATION, path) ?? MULTIMODAL_PRODUCT_LABEL;
+  }
+
   if (path === "/operations") return "运维概览";
   if (path === "/operations/offline-tasks") return "离线任务";
   if (path === "/operations/realtime-tasks") return "实时任务";
@@ -95,6 +103,7 @@ export function resolveDocumentTitle(pathname: string, search = ""): string {
     DATA_INTEGRATION_NAVIGATION,
     DATA_QUALITY_NAVIGATION,
     DATA_SERVICE_NAVIGATION,
+    MULTIMODAL_NAVIGATION,
     OPERATIONS_NAVIGATION,
     MANAGEMENT_NAVIGATION,
     RESOURCE_MANAGEMENT_NAVIGATION,

@@ -567,6 +567,8 @@ public enum Status {
     DATA_SERVICE_SERVER_NOT_EXIST(1404001, "data service server does not exist", "无可用数据服务节点"),
     DATA_SERVICE_RUNTIME_ERROR(1404002, "data service runtime error: {0}", "数据服务运行错误: {0}"),
     DATA_SERVICE_NOT_FOUND(1404003, "data service not found: {0}", "数据服务不存在: {0}"),
+
+    MULTIMODAL_NOT_FOUND(1406001, "multimodal resource not found: {0}", "多模态资源不存在: {0}"),
     ;
 
     @Getter

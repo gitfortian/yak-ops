@@ -8,7 +8,10 @@ import {
   ChartColumn,
   ChartPie,
   Clock,
+  CloudUpload,
   FileChartColumn,
+  FileStack,
+  FolderArchive,
   FolderClosed,
   Grid2X2,
   MonitorCheck,
@@ -23,6 +26,7 @@ import {
   Settings,
   Settings2,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Table2,
   Users,
@@ -80,6 +84,7 @@ export const DATA_QUALITY_PRODUCT_LABEL = "数据质量";
 export const OPERATIONS_PRODUCT_LABEL = "运维中心";
 export const MANAGEMENT_PRODUCT_LABEL = "管理中心";
 export const RESOURCE_MANAGEMENT_PRODUCT_LABEL = "资源管理";
+export const MULTIMODAL_PRODUCT_LABEL = "多模态数据";
 
 export const DATA_INTEGRATION_NAVIGATION: ProductNavigationItem[] = [
   {
@@ -146,6 +151,50 @@ export const DATA_SERVICE_MODULE_NAVIGATION: ProductModuleNavigationItem[] = [
     matchPath: "/data-service",
     sameWindow: true,
     navigation: DATA_SERVICE_NAVIGATION,
+  },
+];
+
+export const MULTIMODAL_NAVIGATION = [
+  {
+    id: "multimodal-datasets",
+    label: "数据集",
+    path: "/multimodal/datasets",
+    icon: FileStack,
+  },
+  {
+    id: "multimodal-assets",
+    label: "资产库",
+    path: "/multimodal/assets",
+    icon: FolderArchive,
+  },
+  {
+    id: "multimodal-sources",
+    label: "文件源",
+    path: "/multimodal/sources",
+    icon: CloudUpload,
+  },
+  {
+    id: "multimodal-providers",
+    label: "模型服务",
+    path: "/multimodal/providers",
+    icon: SlidersHorizontal,
+  },
+  {
+    id: "multimodal-runs",
+    label: "运行记录",
+    path: "/multimodal/runs",
+    icon: Activity,
+  },
+] satisfies ProductNavigationItem[];
+
+export const MULTIMODAL_MODULE_NAVIGATION: ProductModuleNavigationItem[] = [
+  {
+    id: "multimodal",
+    label: MULTIMODAL_PRODUCT_LABEL,
+    path: "/multimodal/datasets",
+    matchPath: "/multimodal",
+    sameWindow: true,
+    navigation: MULTIMODAL_NAVIGATION,
   },
 ];
 
@@ -553,6 +602,17 @@ const DATA_QUALITY_PRODUCT: GlobalProductMenuItem = {
   path: "/data-quality",
 };
 
+const MULTIMODAL_PRODUCT: GlobalProductMenuItem = {
+  id: "multimodal",
+  label: MULTIMODAL_PRODUCT_LABEL,
+  icon: FileStack,
+  path: "/multimodal/datasets",
+};
+
+const MULTIMODAL_SHORTCUTS: GlobalProductMenuItem[] = MULTIMODAL_NAVIGATION.map(
+  ({ id, label, icon, path }) => ({ id, label, icon, path }),
+);
+
 const RESOURCE_MANAGEMENT_PRODUCT: GlobalProductMenuItem = {
   id: "resource-management",
   label: RESOURCE_MANAGEMENT_PRODUCT_LABEL,
@@ -698,6 +758,7 @@ export const GLOBAL_PRODUCT_MENU: GlobalProductMenuItem[] = [
   DATA_MODELING_PRODUCT,
   DATA_SERVICE_PRODUCT,
   DATA_QUALITY_PRODUCT,
+  MULTIMODAL_PRODUCT,
   RESOURCE_MANAGEMENT_PRODUCT,
   OPERATIONS_PRODUCT,
   MANAGEMENT_PRODUCT,
@@ -711,6 +772,7 @@ export const GLOBAL_PRODUCT_MENU: GlobalProductMenuItem[] = [
   DIMENSION_MODELING_SHORTCUT,
   ...DATA_SERVICE_SHORTCUTS,
   ...DATA_QUALITY_SHORTCUTS,
+  ...MULTIMODAL_SHORTCUTS,
   RESOURCE_FILES_SHORTCUT,
   OPERATIONS_OVERVIEW_SHORTCUT,
   WORKFLOW_INSTANCES_SHORTCUT,
@@ -762,6 +824,12 @@ export const ALL_PRODUCT_GROUPS: AllProductGroup[] = [
     label: DATA_SERVICE_PRODUCT_LABEL,
     path: DATA_SERVICE_PRODUCT.path,
     products: DATA_SERVICE_SHORTCUTS,
+  },
+  {
+    id: "multimodal",
+    label: MULTIMODAL_PRODUCT_LABEL,
+    path: MULTIMODAL_PRODUCT.path,
+    products: MULTIMODAL_SHORTCUTS,
   },
   {
     id: "resource-management",

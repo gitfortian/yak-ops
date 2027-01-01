@@ -52,6 +52,7 @@ services:
       RESOURCE_STORAGE_UPLOAD_BASE_PATH: /data/resources
       YAK_OPS_INIT_SCHEMA: ${YAK_OPS_INIT_SCHEMA:-true}
       PYTHON_LAUNCHER: python
+      MULTIMODAL_WORKER_TOKEN: ${MULTIMODAL_WORKER_TOKEN:-yak-ops-multimodal-worker}
     volumes:
       - ./data/app:/data
       - ./data/logs:/var/log/yak-ops
@@ -135,6 +136,26 @@ services:
       timeout: 6s
       retries: 6
       start_period: 30s
+    networks:
+      - yak-ops
+
+  yak-ops-multimodal-worker:
+    image: yak-ops-multimodal-worker:${YAK_MULTIMODAL_WORKER_IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.multimodal-worker
+      args:
+        PIP_INDEX_URL: ${YAK_AGENT_PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
+    environment:
+      MULTIMODAL_API_BASE: http://yak-ops:${SERVER_PORT:-12345}/yak-ops
+      MULTIMODAL_WORKER_TOKEN: ${MULTIMODAL_WORKER_TOKEN:-yak-ops-multimodal-worker}
+      MULTIMODAL_WORKER_ID: ${MULTIMODAL_WORKER_ID:-multimodal-worker-1}
+      MULTIMODAL_POLL_INTERVAL: ${MULTIMODAL_POLL_INTERVAL:-2.0}
+      TMPDIR: /tmp
+    depends_on:
+      yak-ops:
+        condition: service_started
+    restart: unless-stopped
     networks:
       - yak-ops
 

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yak-ops-mm-worker"
+version = "0.1.0"
+description = "CPU extraction worker for yak-ops multimodal ingestion"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+parsers = [
+    "pymupdf>=1.23",
+    "python-docx>=1.0",
+    "python-pptx>=0.6.21",
+    "openpyxl>=3.1",
+    "pillow>=9.0",
+    "pytesseract>=0.3.10",
+]
+dev = [
+    "pymupdf>=1.23",
+    "python-docx>=1.0",
+    "python-pptx>=0.6.21",
+    "openpyxl>=3.1",
+    "pillow>=9.0",
+    "pytesseract>=0.3.10",
+]
+
+[tool.setuptools.packages.find]
+include = ["yak_ops_mm_worker*"]

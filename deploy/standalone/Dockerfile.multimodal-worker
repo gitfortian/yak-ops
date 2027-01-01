@@ -1,0 +1,29 @@
+FROM python:3.11-slim-trixie
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=60 \
+    PIP_RETRIES=5
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        tesseract-ocr-chi-sim \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY yak-ops-multimodal/worker/pyproject.toml yak-ops-multimodal/worker/README.md ./
+COPY yak-ops-multimodal/worker/yak_ops_mm_worker ./yak_ops_mm_worker
+
+RUN python -m pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" ".[parsers]"
+
+RUN groupadd --gid 10001 yakworker \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /tmp yakworker
+USER 10001:10001
+
+CMD ["python", "-m", "yak_ops_mm_worker"]

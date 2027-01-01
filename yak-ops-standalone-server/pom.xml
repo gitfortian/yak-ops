@@ -87,6 +87,11 @@
 
         <dependency>
             <groupId>io.yak.ops</groupId>
+            <artifactId>yak-ops-multimodal-core</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-alert-server</artifactId>
             <scope>runtime</scope>
         </dependency>

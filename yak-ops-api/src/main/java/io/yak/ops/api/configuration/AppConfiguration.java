@@ -117,7 +117,8 @@ public class AppConfiguration implements WebMvcConfigurer {
                         "/doc.html", "/swagger-ui/**", "*.html", "/index.html", "/assets/**", "/icons/**",
                         "/favicon.ico", "/logo.png", "/logo1.png", "/yakable_logo.png", "/wechat_qr.png",
                         "/error", "/oauth2-provider", "/redirect/login/oauth2", "/cookies", "/oidc-providers",
-                        "/oauth2/authorization/**", "/login/oauth2/code/**", DATA_SERVICE_RUNTIME_PATH_PATTERN);
+                        "/oauth2/authorization/**", "/login/oauth2/code/**", DATA_SERVICE_RUNTIME_PATH_PATTERN,
+                        "/internal/multimodal/**");
         registry.addInterceptor(dataServiceVisibilityInterceptor)
                 .addPathPatterns("/projects/*/data-service/**");
         registry.addInterceptor(modelingProjectAccessInterceptor)

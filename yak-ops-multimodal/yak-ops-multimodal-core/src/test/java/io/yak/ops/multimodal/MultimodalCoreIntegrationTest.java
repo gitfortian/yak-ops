@@ -1,0 +1,264 @@
+package io.yak.ops.multimodal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+import io.yak.ops.common.CommonConfiguration;
+import io.yak.ops.dao.DaoConfiguration;
+import io.yak.ops.dao.entity.DataSource;
+import io.yak.ops.dao.entity.MultimodalAssetPO;
+import io.yak.ops.dao.entity.MultimodalDatasetPO;
+import io.yak.ops.dao.entity.MultimodalJobPO;
+import io.yak.ops.dao.repository.DataSourceDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
+import io.yak.ops.multimodal.api.dto.DatasetRequest;
+import io.yak.ops.multimodal.api.dto.ProviderRequest;
+import io.yak.ops.multimodal.api.dto.SearchRequest;
+import io.yak.ops.multimodal.api.vo.AssetVO;
+import io.yak.ops.multimodal.api.vo.DatasetVO;
+import io.yak.ops.multimodal.api.vo.ProviderVO;
+import io.yak.ops.multimodal.api.vo.SearchResponse;
+import io.yak.ops.multimodal.api.vo.WorkerJobVO;
+import io.yak.ops.multimodal.config.MultimodalConfiguration;
+import io.yak.ops.multimodal.index.IndexChunk;
+import io.yak.ops.multimodal.index.RetrievalIndex;
+import io.yak.ops.multimodal.provider.AsrProvider;
+import io.yak.ops.multimodal.provider.EmbeddingProvider;
+import io.yak.ops.multimodal.service.MultimodalAssetService;
+import io.yak.ops.multimodal.service.MultimodalDatasetService;
+import io.yak.ops.multimodal.service.MultimodalJobService;
+import io.yak.ops.multimodal.service.MultimodalProcessingService;
+import io.yak.ops.multimodal.service.MultimodalProviderService;
+import io.yak.ops.multimodal.service.MultimodalRetrievalService;
+import io.yak.ops.multimodal.storage.BlobStorageService;
+import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.plugin.storage.api.StorageOperator;
+import io.yak.ops.plugin.storage.api.local.LocalStorageOperator;
+import io.yak.ops.spi.enums.DbType;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest(classes = MultimodalCoreIntegrationTest.TestApp.class)
+@Transactional
+class MultimodalCoreIntegrationTest {
+
+    @Autowired
+    private MultimodalProviderService providerService;
+    @Autowired
+    private MultimodalDatasetService datasetService;
+    @Autowired
+    private MultimodalAssetService assetService;
+    @Autowired
+    private MultimodalJobService jobService;
+    @Autowired
+    private MultimodalProcessingService processingService;
+    @Autowired
+    private MultimodalRetrievalService retrievalService;
+    @Autowired
+    private BlobStorageService blobStorageService;
+    @Autowired
+    private DataSourceDao dataSourceDao;
+    @Autowired
+    private MultimodalDatasetDao datasetDao;
+    @Autowired
+    private MultimodalAssetDao assetDao;
+
+    @MockBean
+    private RetrievalIndex retrievalIndex;
+    @MockBean
+    private EmbeddingProvider embeddingProvider;
+    @MockBean
+    private AsrProvider asrProvider;
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
+    @Import({CommonConfiguration.class, DaoConfiguration.class, MultimodalConfiguration.class})
+    static class TestApp {
+
+        @Bean
+        StorageOperator storageOperator() throws IOException {
+            return new LocalStorageOperator(Files.createTempDirectory("yak-mm-test").toString());
+        }
+    }
+
+    @Test
+    void uploadExtractIndexAndSearch() {
+        long projectCode = 93001L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+
+        ProviderRequest providerRequest = new ProviderRequest();
+        providerRequest.setName("embedding-a");
+        providerRequest.setType("EMBEDDING");
+        providerRequest.setBaseUrl("http://127.0.0.1:9999/v1");
+        providerRequest.setModel("embedding-model");
+        providerRequest.setDimensions(2);
+        ProviderVO provider = providerService.createProvider(projectCode, providerRequest, "tester");
+        assertNotNull(provider.getId());
+        assertEquals("", provider.getApiKeyMasked());
+
+        DatasetRequest datasetRequest = new DatasetRequest();
+        datasetRequest.setName("knowledge-base");
+        datasetRequest.setVisibility("PRIVATE");
+        datasetRequest.setIndexDataSourceId(dataSource.getId().longValue());
+        datasetRequest.setEmbeddingProviderId(provider.getId());
+        datasetRequest.setChunkMaxChars(50);
+        datasetRequest.setChunkOverlap(5);
+        DatasetVO dataset = datasetService.createDataset(projectCode, datasetRequest, "owner");
+        assertNotNull(dataset.getId());
+
+        MockMultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain",
+                "hello multimodal world".getBytes(StandardCharsets.UTF_8));
+        AssetVO asset = assetService.upload(projectCode, dataset.getId(), file, "owner");
+        assertNotNull(asset.getId());
+        assertEquals(MultimodalConstants.STATUS_PROCESSING, asset.getStatus());
+
+        WorkerJobVO workerJob = jobService.claimWorkerJob("worker-1");
+        assertNotNull(workerJob);
+        assertEquals(asset.getId().longValue(), ((Number) workerJob.getPayload().get("assetId")).longValue());
+        String artifactPrefix = String.valueOf(workerJob.getPayload().get("artifactPrefix"));
+        String artifactKey = artifactPrefix + "content-ir.json";
+        String contentIr = "{\"schemaVersion\":1,\"modality\":\"DOCUMENT\",\"segments\":[{\"type\":\"TEXT\","
+                + "\"text\":\"hello multimodal world\",\"locator\":{\"pageNo\":1}}]}";
+        BlobStorageService.StoredBlob blob = blobStorageService.storeBytes(
+                contentIr.getBytes(StandardCharsets.UTF_8), artifactKey);
+        Map<String, Object> artifact = new HashMap<>();
+        artifact.put("type", "CONTENT_IR");
+        artifact.put("storageKey", artifactKey);
+        artifact.put("format", "json");
+        artifact.put("sha256", blob.getSha256());
+        artifact.put("size", blob.getSize());
+        artifact.put("processor", "test-parser");
+        artifact.put("processorVersion", "1");
+        Map<String, Object> result = new HashMap<>();
+        result.put("artifacts", Collections.singletonList(artifact));
+        jobService.heartbeatWorkerJob(workerJob.getId(), "worker-1");
+        jobService.completeWorkerJob(workerJob.getId(), "worker-1", result);
+
+        AssetPOStatus status = status(projectCode, asset.getId());
+        assertEquals(MultimodalConstants.STATUS_INDEXING, status.asset.getStatus());
+
+        when(embeddingProvider.embed(any(), anyList())).thenAnswer(invocation -> {
+            List<String> texts = invocation.getArgument(1);
+            List<List<Float>> vectors = new ArrayList<>();
+            for (int i = 0; i < texts.size(); i++) {
+                vectors.add(Arrays.asList(0.1f, 0.2f));
+            }
+            return vectors;
+        });
+        MultimodalJobPO enrichJob = jobService.claimCoordinatorJob("coordinator-test",
+                Collections.singletonList(MultimodalConstants.JOB_ENRICH_INDEX));
+        assertNotNull(enrichJob);
+        Map<String, Object> enrichResult = processingService.processEnrichIndex(enrichJob);
+        jobService.completeCoordinatorJob(enrichJob, "coordinator-test", enrichResult);
+        assertEquals(1, enrichResult.get("chunks"));
+
+        AssetPOStatus ready = status(projectCode, asset.getId());
+        assertEquals(MultimodalConstants.STATUS_READY, ready.asset.getStatus());
+        assertTrue(ready.dataset.getIndexTable().startsWith("yak_ops_mm_chunks_"));
+
+        Mockito.verify(retrievalIndex).replaceAssetChunks(any(), any(), anyLong(), anyLong(), anyList());
+
+        List<String> chunkIds = new ArrayList<>();
+        for (MultimodalChunkRow row : assetDao.listChunksByVersion(ready.version.getId()).stream()
+                .map(chunk -> new MultimodalChunkRow(chunk.getId(), chunk.getChunkNo()))
+                .collect(java.util.stream.Collectors.toList())) {
+            chunkIds.add("a" + asset.getId() + "-v" + ready.version.getId() + "-c" + row.chunkNo);
+        }
+        IndexChunk indexChunk = new IndexChunk();
+        indexChunk.setChunkId(chunkIds.get(0));
+        indexChunk.setAssetId(asset.getId());
+        indexChunk.setVersionId(ready.version.getId());
+        indexChunk.setModality("DOCUMENT");
+        indexChunk.setText("hello multimodal world");
+        indexChunk.setLocatorJson("{\"pageNo\":1}");
+        indexChunk.setMetadataJson("{}");
+        when(retrievalIndex.searchKeyword(any(), any(), anyString(), any(), any(), anyInt()))
+                .thenReturn(Collections.singletonList(indexChunk));
+        when(retrievalIndex.searchVector(any(), any(), anyList(), any(), any(), anyInt()))
+                .thenReturn(Collections.emptyList());
+
+        SearchRequest searchRequest = new SearchRequest();
+        searchRequest.setQuery("multimodal");
+        searchRequest.setMode("HYBRID");
+        searchRequest.setTopK(5);
+        SearchResponse response = retrievalService.search(
+                projectCode, dataset.getId(), searchRequest, "owner", false);
+        assertEquals("HYBRID", response.getMode());
+        assertEquals(1, response.getHits().size());
+        assertEquals("notes.txt", response.getHits().get(0).getAssetName());
+        assertEquals(1, ((Number) response.getHits().get(0).getLocator().get("pageNo")).intValue());
+
+        RuntimeException denied = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> retrievalService.search(projectCode, dataset.getId(), searchRequest, "other", false));
+        assertTrue(denied.getMessage().contains("无权访问"));
+        assetService.delete(projectCode, asset.getId(), "owner");
+        assertNull(assetDao.queryAssetByIdAndProject(asset.getId(), projectCode));
+    }
+
+    private AssetPOStatus status(long projectCode, long assetId) {
+        AssetPOStatus status = new AssetPOStatus();
+        status.asset = assetDao.queryAssetByIdAndProject(assetId, projectCode);
+        status.version = assetDao.queryVersionById(status.asset.getCurrentVersionId());
+        status.dataset = datasetDao.queryByIdAndProject(status.asset.getDatasetId(), projectCode);
+        return status;
+    }
+
+    private static class AssetPOStatus {
+
+        private MultimodalAssetPO asset;
+
+        private io.yak.ops.dao.entity.MultimodalAssetVersionPO version;
+
+        private MultimodalDatasetPO dataset;
+    }
+
+    private static class MultimodalChunkRow {
+
+        private final Long id;
+
+        private final Integer chunkNo;
+
+        private MultimodalChunkRow(Long id, Integer chunkNo) {
+            this.id = id;
+            this.chunkNo = chunkNo;
+        }
+    }
+}
