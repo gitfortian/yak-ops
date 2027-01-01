@@ -13,5 +13,7 @@ public class ImportRequest {
 
     private List<String> includeExtensions;
 
+    private List<String> excludeExtensions;
+
     private Integer maxObjects;
 }

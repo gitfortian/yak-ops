@@ -138,6 +138,7 @@ mkdir -p "${DEPLOY_DIR}/data/app" "${DEPLOY_DIR}/data/logs" \
 if [[ ! -f "${ENV_FILE}" ]]; then
   DB_PASSWORD="$(openssl rand -hex 24)"
   MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+  MULTIMODAL_WORKER_TOKEN="$(openssl rand -hex 32)"
   umask 077
   cat > "${ENV_FILE}" <<EOF
 YAK_OPS_IMAGE_TAG=latest
@@ -153,6 +154,8 @@ HTTP_PROXY=
 HTTPS_PROXY=
 MAVEN_OPTS=
 NO_PROXY=localhost,127.0.0.1,mysql
+MULTIMODAL_WORKER_TOKEN=${MULTIMODAL_WORKER_TOKEN}
+MULTIMODAL_WORKER_ID=multimodal-worker-1
 EOF
   chmod 0600 "${ENV_FILE}"
   echo "Generated database credentials in ${ENV_FILE}."

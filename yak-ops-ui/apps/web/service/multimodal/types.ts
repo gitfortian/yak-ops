@@ -33,6 +33,7 @@ export interface DatasetVO {
   indexGeneration?: number | null;
   indexTable?: string | null;
   status?: string | null;
+  retrievalMode?: string | null;
   createTime?: string | null;
   updateTime?: string | null;
 }
@@ -175,6 +176,7 @@ export interface ImportRequest {
   datasetId: number;
   prefix?: string | null;
   includeExtensions?: string[] | null;
+  excludeExtensions?: string[] | null;
   maxObjects?: number | null;
 }
 
@@ -213,6 +215,10 @@ export interface SearchRequest {
   topK?: number;
   assetIds?: number[];
   modality?: string;
+  scoreThreshold?: number | null;
+  tags?: string[] | null;
+  timeFromMs?: number | null;
+  timeToMs?: number | null;
 }
 
 export interface SearchHit {
@@ -222,6 +228,7 @@ export interface SearchHit {
   versionId?: number | null;
   modality?: string | null;
   text?: string | null;
+  highlight?: string | null;
   score?: number | null;
   locator?: Record<string, unknown> | null;
   metadata?: Record<string, unknown> | null;

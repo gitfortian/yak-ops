@@ -3,6 +3,7 @@ package io.yak.ops.multimodal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -225,11 +226,29 @@ class MultimodalCoreIntegrationTest {
         assertEquals(1, response.getHits().size());
         assertEquals("notes.txt", response.getHits().get(0).getAssetName());
         assertEquals(1, ((Number) response.getHits().get(0).getLocator().get("pageNo")).intValue());
+        assertTrue(response.getHits().get(0).getHighlight().contains("<em>multimodal</em>"));
+        assertTrue(assetDao.listChunksByVersion(ready.version.getId()).get(0).getMetadataJson().contains("modality"));
 
         RuntimeException denied = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
                 () -> retrievalService.search(projectCode, dataset.getId(), searchRequest, "other", false));
         assertTrue(denied.getMessage().contains("无权访问"));
+        assertThrows(io.yak.ops.multimodal.domain.MultimodalNotFoundException.class,
+                () -> jobService.listJobs(projectCode, workerJob.getRunId(), "other", false));
+        assertEquals(0, jobService.listRuns(projectCode, null, "other", false, 1, 10).getTotal());
+        assertEquals("DISABLED", datasetService.setEnabled(projectCode, dataset.getId(), false).getStatus());
+        assertThrows(IllegalArgumentException.class,
+                () -> retrievalService.search(projectCode, dataset.getId(), searchRequest, "owner", false));
+        assertEquals("ACTIVE", datasetService.setEnabled(projectCode, dataset.getId(), true).getStatus());
+
         assetService.delete(projectCode, asset.getId(), "owner");
+        assertEquals(MultimodalConstants.STATUS_DELETING,
+                assetDao.queryAssetByIdAndProject(asset.getId(), projectCode).getStatus());
+        MultimodalJobPO cleanupJob = jobService.claimCoordinatorJob("cleanup-test",
+                Collections.singletonList(MultimodalConstants.JOB_CLEANUP));
+        assertNotNull(cleanupJob);
+        processingService.cleanupAsset(cleanupJob.getProjectCode(), cleanupJob.getDatasetId(),
+                cleanupJob.getAssetId());
+        jobService.completeCoordinatorJob(cleanupJob, "cleanup-test", new HashMap<>());
         assertNull(assetDao.queryAssetByIdAndProject(asset.getId(), projectCode));
     }
 

@@ -91,6 +91,7 @@ public class MultimodalViewFactory {
         vo.setIndexGeneration(po.getIndexGeneration());
         vo.setIndexTable(po.getIndexTable());
         vo.setStatus(po.getStatus());
+        vo.setRetrievalMode(po.getEmbeddingProviderId() == null ? "LEXICAL" : "HYBRID");
         vo.setCreateTime(po.getCreateTime());
         vo.setUpdateTime(po.getUpdateTime());
         return vo;

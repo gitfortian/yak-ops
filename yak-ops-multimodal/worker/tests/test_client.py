@@ -40,9 +40,12 @@ def headers_lower(request):
 class ClientConfigTest(unittest.TestCase):
     def test_defaults_and_environment(self):
         with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ClientError):
+                MultimodalClient()
+        with mock.patch.dict(os.environ, {"MULTIMODAL_WORKER_TOKEN": "token-env"}, clear=True):
             client = MultimodalClient()
         self.assertEqual(client.base_url, "http://127.0.0.1:12345/yak-ops")
-        self.assertEqual(client.token, "yak-ops-multimodal-worker")
+        self.assertEqual(client.token, "token-env")
         self.assertRegex(client.worker_id, r"^.+-\d+$")
 
         with mock.patch.dict(

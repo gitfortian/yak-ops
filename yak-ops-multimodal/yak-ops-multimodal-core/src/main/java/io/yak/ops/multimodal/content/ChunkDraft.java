@@ -14,4 +14,6 @@ public class ChunkDraft {
     private int charCount;
 
     private String textHash;
+
+    private String metadataJson;
 }

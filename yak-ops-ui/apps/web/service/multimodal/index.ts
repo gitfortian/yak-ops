@@ -59,6 +59,9 @@ export const deleteDataset = (id: number): Promise<boolean> =>
 export const rebuildDataset = (id: number): Promise<RunVO> =>
   HttpUtils.postData<RunVO>(apiUrl(`/datasets/${id}/rebuild`), {});
 
+export const setDatasetEnabled = (id: number, enabled: boolean): Promise<DatasetVO> =>
+  HttpUtils.putData<DatasetVO>(apiUrl(`/datasets/${id}/enabled?enabled=${enabled}`), {});
+
 export const searchDataset = (
   id: number,
   payload: SearchRequest,

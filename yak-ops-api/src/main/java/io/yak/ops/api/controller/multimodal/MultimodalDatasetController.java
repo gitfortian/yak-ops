@@ -103,6 +103,18 @@ public class MultimodalDatasetController extends BaseController {
         return Result.success(true);
     }
 
+    @Operation(summary = "setMultimodalDatasetEnabled", description = "Enable or disable a multimodal dataset")
+    @PutMapping("/{id}/enabled")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_DATASET_ENABLE)
+    public Result<DatasetVO> setDatasetEnabled(
+                                               @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                               @PathVariable("projectCode") long projectCode,
+                                               @PathVariable("id") long id,
+                                               @RequestParam("enabled") boolean enabled) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(datasetService.setEnabled(projectCode, id, enabled));
+    }
+
     @Operation(summary = "rebuildMultimodalDataset", description = "Rebuild multimodal dataset index")
     @PostMapping("/{id}/rebuild")
     @OperatorLog(auditType = AuditType.MULTIMODAL_DATASET_REBUILD)

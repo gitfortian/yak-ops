@@ -11,7 +11,6 @@ import io.yak.ops.dao.entity.MultimodalRunPO;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
-import io.yak.ops.multimodal.api.dto.DatasetConfig;
 import io.yak.ops.multimodal.api.vo.ArtifactVO;
 import io.yak.ops.multimodal.api.vo.AssetDetailVO;
 import io.yak.ops.multimodal.api.vo.AssetVO;
@@ -23,9 +22,10 @@ import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
 import io.yak.ops.multimodal.service.MultimodalAssetService;
 import io.yak.ops.multimodal.service.MultimodalDatasetService;
 import io.yak.ops.multimodal.service.MultimodalJobService;
-import io.yak.ops.multimodal.service.MultimodalProcessingService;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalDigest;
+import io.yak.ops.multimodal.support.MultimodalPayloadBuilder;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
 
 import org.apache.commons.lang3.StringUtils;
@@ -35,8 +35,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -62,8 +60,8 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
     private final MultimodalAssetDao assetDao;
     private final MultimodalLineageDao lineageDao;
     private final MultimodalJobService jobService;
-    private final MultimodalProcessingService processingService;
     private final BlobStorageService blobStorageService;
+    private final MultimodalPayloadBuilder payloadBuilder;
     private final MultimodalViewFactory viewFactory;
     private final MultimodalProperties properties;
 
@@ -102,6 +100,9 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, datasetId);
         if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
             throw new IllegalArgumentException("数据集不可用");
+        }
+        if (assetDao.countAssetsByDataset(projectCode, datasetId) >= properties.getMaxAssetsPerDataset()) {
+            throw new IllegalArgumentException("数据集资产数量已达上限");
         }
         String filename = StringUtils.defaultIfBlank(file.getOriginalFilename(), "file");
         filename = new File(filename).getName();
@@ -162,7 +163,7 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
             insertAssetVersionLineage(projectCode, asset.getId(), version.getId(), now);
             MultimodalRunPO run = jobService.createRun(projectCode, datasetId, "UPLOAD", userName);
             jobService.enqueue(projectCode, datasetId, run.getId(), asset.getId(), version.getId(),
-                    MultimodalConstants.JOB_EXTRACT, extractPayload(dataset, asset, version, filename));
+                    MultimodalConstants.JOB_EXTRACT, payloadBuilder.extractPayload(dataset, asset, version, filename));
             jobService.refreshRun(run.getId());
             return viewFactory.toAssetVO(asset, version);
         } finally {
@@ -252,7 +253,14 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         if (asset == null) {
             throw new MultimodalNotFoundException("资产不存在: " + assetId);
         }
+        if (MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
+                || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
+            throw new IllegalArgumentException("资产正在删除或已删除");
+        }
         MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, asset.getDatasetId());
+        if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
+            throw new IllegalArgumentException("数据集不可用");
+        }
         MultimodalAssetVersionPO version = asset.getCurrentVersionId() == null ? null
                 : assetDao.queryVersionById(asset.getCurrentVersionId());
         if (version == null) {
@@ -278,7 +286,8 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         assetDao.updateById(asset);
         MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), "REPROCESS", userName);
         jobService.enqueue(projectCode, dataset.getId(), run.getId(), asset.getId(), version.getId(),
-                MultimodalConstants.JOB_EXTRACT, extractPayload(dataset, asset, version, asset.getName()));
+                MultimodalConstants.JOB_EXTRACT,
+                payloadBuilder.extractPayload(dataset, asset, version, asset.getName()));
         jobService.refreshRun(run.getId());
         return viewFactory.toAssetVO(asset, version);
     }
@@ -290,27 +299,20 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         if (asset == null) {
             throw new MultimodalNotFoundException("资产不存在: " + assetId);
         }
-        processingService.cleanupAsset(projectCode, asset.getDatasetId(), assetId);
-    }
-
-    private Map<String, Object> extractPayload(MultimodalDatasetPO dataset, MultimodalAssetPO asset,
-                                               MultimodalAssetVersionPO version, String filename) {
-        DatasetConfig config = viewFactory.parseConfig(dataset.getConfigJson());
-        Map<String, Object> parser = new HashMap<>();
-        parser.put("ocrEnabled", config.getOcrEnabled());
-        parser.put("videoKeyframeIntervalSeconds", config.getVideoKeyframeIntervalSeconds());
+        if (MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())) {
+            return;
+        }
+        jobService.cancelJobsForAsset(projectCode, assetId);
+        Date now = new Date();
+        asset.setStatus(MultimodalConstants.STATUS_DELETING);
+        asset.setUpdateTime(now);
+        assetDao.updateById(asset);
+        MultimodalRunPO run = jobService.createRun(projectCode, asset.getDatasetId(), "DELETE", userName);
         Map<String, Object> payload = new HashMap<>();
-        payload.put("assetId", asset.getId());
-        payload.put("versionId", version.getId());
-        payload.put("filename", filename);
-        payload.put("extension", asset.getExtension());
-        payload.put("mimeType", asset.getMimeType());
-        payload.put("modality", asset.getModality());
-        payload.put("rawBlobKey", version.getStorageKey());
-        payload.put("artifactPrefix", "multimodal/" + dataset.getProjectCode() + "/artifacts/"
-                + asset.getId() + "/v" + version.getVersionNo() + "/");
-        payload.put("parser", parser);
-        return payload;
+        payload.put("assetId", assetId);
+        jobService.enqueue(projectCode, asset.getDatasetId(), run.getId(), assetId, asset.getCurrentVersionId(),
+                MultimodalConstants.JOB_CLEANUP, payload);
+        jobService.refreshRun(run.getId());
     }
 
     private void insertAssetVersionLineage(long projectCode, long assetId, long versionId, Date now) {
@@ -334,7 +336,6 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         File temp = null;
         try {
             temp = File.createTempFile("yak-mm-upload-", ".tmp");
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long size = 0L;
             byte[] buffer = new byte[8192];
             try (InputStream input = file.getInputStream(); FileOutputStream output = new FileOutputStream(temp)) {
@@ -347,29 +348,20 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
                     if (size > properties.getMaxUploadBytes()) {
                         throw new IllegalArgumentException("文件超过大小限制: " + properties.getMaxUploadBytes());
                     }
-                    digest.update(buffer, 0, read);
                     output.write(buffer, 0, read);
                 }
             }
             TempUpload upload = new TempUpload();
             upload.file = temp;
             upload.size = size;
-            upload.sha256 = toHex(digest.digest());
+            upload.sha256 = MultimodalDigest.sha256(temp);
             return upload;
-        } catch (IOException | NoSuchAlgorithmException exception) {
+        } catch (IOException exception) {
             if (temp != null && temp.exists()) {
                 temp.delete();
             }
             throw new IllegalStateException("保存上传文件失败: " + exception.getMessage(), exception);
         }
-    }
-
-    private String toHex(byte[] bytes) {
-        StringBuilder builder = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) {
-            builder.append(String.format("%02x", value));
-        }
-        return builder.toString();
     }
 
     private static class TempUpload {

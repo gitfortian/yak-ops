@@ -5,6 +5,7 @@ import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.dao.entity.MultimodalArtifactPO;
 import io.yak.ops.dao.entity.MultimodalAssetPO;
 import io.yak.ops.dao.entity.MultimodalAssetVersionPO;
+import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalJobPO;
 import io.yak.ops.dao.entity.MultimodalLineagePO;
 import io.yak.ops.dao.entity.MultimodalRunPO;
@@ -20,13 +21,13 @@ import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
 import io.yak.ops.multimodal.service.MultimodalJobService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
+import io.yak.ops.multimodal.support.MultimodalVisibility;
 
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -295,7 +296,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
                 }
             }
         }
-        Map<String, Object> counters = new LinkedHashMap<>();
+        Map<String, Object> counters = viewFactory.parseMap(run.getCountersJson());
         counters.put("total", jobs.size());
         counters.put("pending", pending);
         counters.put("running", running);
@@ -346,9 +347,54 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
     }
 
     @Override
-    public IPage<RunVO> listRuns(long projectCode, Long datasetId, int pageNo, int pageSize) {
+    public void cancelJobsForAsset(long projectCode, long assetId) {
+        jobDao.deleteJobsByAsset(projectCode, assetId);
+    }
+
+    @Override
+    public void cancelJobsForDataset(long projectCode, long datasetId) {
+        jobDao.deleteJobsByDataset(projectCode, datasetId);
+    }
+
+    @Override
+    public RunVO getRun(long projectCode, long runId) {
+        MultimodalRunPO run = jobDao.queryRunByIdAndProject(runId, projectCode);
+        if (run == null) {
+            throw new MultimodalNotFoundException("运行记录不存在: " + runId);
+        }
+        return viewFactory.toRunVO(run);
+    }
+
+    @Override
+    public void mergeRunCounters(long runId, Map<String, Object> counters) {
+        MultimodalRunPO run = jobDao.queryRunById(runId);
+        if (run == null || counters == null || counters.isEmpty()) {
+            return;
+        }
+        Map<String, Object> merged = viewFactory.parseMap(run.getCountersJson());
+        merged.putAll(counters);
+        run.setCountersJson(JSONUtils.toJsonString(merged));
+        run.setUpdateTime(new Date());
+        jobDao.updateRun(run);
+    }
+
+    @Override
+    public IPage<RunVO> listRuns(long projectCode, Long datasetId, String viewer, boolean includePrivate,
+                                 int pageNo, int pageSize) {
+        java.util.Collection<Long> datasetIds = null;
+        if (datasetId != null) {
+            MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(datasetId, projectCode);
+            if (dataset == null || !MultimodalVisibility.isVisible(dataset, viewer, includePrivate)) {
+                throw new MultimodalNotFoundException("运行记录不存在: " + datasetId);
+            }
+        } else if (!includePrivate) {
+            datasetIds = datasetDao.listByProject(projectCode).stream()
+                    .filter(dataset -> MultimodalVisibility.isVisible(dataset, viewer, includePrivate))
+                    .map(MultimodalDatasetPO::getId)
+                    .collect(Collectors.toList());
+        }
         IPage<MultimodalRunPO> page = jobDao.queryRunPage(
-                new Page<MultimodalRunPO>(pageNo, pageSize), projectCode, datasetId);
+                new Page<MultimodalRunPO>(pageNo, pageSize), projectCode, datasetId, datasetIds);
         Page<RunVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
         List<RunVO> records = page.getRecords().stream().map(viewFactory::toRunVO).collect(Collectors.toList());
         result.setRecords(records);
@@ -356,9 +402,13 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
     }
 
     @Override
-    public List<JobVO> listJobs(long projectCode, long runId) {
+    public List<JobVO> listJobs(long projectCode, long runId, String viewer, boolean includePrivate) {
         MultimodalRunPO run = jobDao.queryRunByIdAndProject(runId, projectCode);
         if (run == null) {
+            throw new MultimodalNotFoundException("运行记录不存在: " + runId);
+        }
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(run.getDatasetId(), projectCode);
+        if (dataset == null || !MultimodalVisibility.isVisible(dataset, viewer, includePrivate)) {
             throw new MultimodalNotFoundException("运行记录不存在: " + runId);
         }
         return jobDao.listJobsByRun(runId).stream().map(viewFactory::toJobVO).collect(Collectors.toList());

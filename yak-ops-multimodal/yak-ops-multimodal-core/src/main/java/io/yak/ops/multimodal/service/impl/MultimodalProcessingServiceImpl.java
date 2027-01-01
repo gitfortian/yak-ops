@@ -11,7 +11,6 @@ import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalJobPO;
 import io.yak.ops.dao.entity.MultimodalLineagePO;
 import io.yak.ops.dao.entity.MultimodalProviderPO;
-import io.yak.ops.dao.repository.DataSourceDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
@@ -29,8 +28,8 @@ import io.yak.ops.multimodal.provider.EmbeddingProvider;
 import io.yak.ops.multimodal.service.MultimodalProcessingService;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalIndexSupport;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
-import io.yak.ops.spi.enums.DbType;
 
 import org.apache.commons.lang3.StringUtils;
 
@@ -56,7 +55,7 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
     private final MultimodalAssetDao assetDao;
     private final MultimodalLineageDao lineageDao;
     private final MultimodalProviderDao providerDao;
-    private final DataSourceDao dataSourceDao;
+    private final MultimodalIndexSupport indexSupport;
     private final BlobStorageService blobStorageService;
     private final EmbeddingProvider embeddingProvider;
     private final AsrProvider asrProvider;
@@ -112,13 +111,13 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
             }
             embeddings = embedAll(embeddingProviderPo, drafts);
         }
-        DataSource dataSource = requireIndexDataSource(job.getProjectCode(), dataset);
+        DataSource dataSource = indexSupport.requireDorisDataSource(job.getProjectCode(), dataset);
         Integer dimensions = embeddingProviderPo == null ? null : embeddingProviderPo.getDimensions();
-        ensureIndexTable(dataset, dataSource, dimensions);
+        ensureIndexTable(dataset);
         retrievalIndex.ensureTable(dataset, dataSource, dimensions);
 
         Date now = new Date();
-        assetDao.deleteChunksByVersion(version.getId());
+        assetDao.deleteChunksByAsset(asset.getId());
         List<IndexChunk> indexChunks = new ArrayList<>(drafts.size());
         int chunkNo = 0;
         for (ChunkDraft draft : drafts) {
@@ -134,9 +133,20 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
             chunk.setTextHash(draft.getTextHash());
             chunk.setCharCount(draft.getCharCount());
             chunk.setLocatorJson(draft.getLocatorJson());
+            chunk.setMetadataJson(draft.getMetadataJson());
             chunk.setIndexState("INDEXED");
             chunk.setCreateTime(now);
             assetDao.insertChunk(chunk);
+            MultimodalLineagePO chunkEdge = new MultimodalLineagePO();
+            chunkEdge.setProjectCode(job.getProjectCode());
+            chunkEdge.setFromType("ASSET_VERSION");
+            chunkEdge.setFromId(version.getId());
+            chunkEdge.setToType("CHUNK");
+            chunkEdge.setToId(chunk.getId());
+            chunkEdge.setRelation("CHUNKED");
+            chunkEdge.setTransform("chunk-" + chunkNo);
+            chunkEdge.setCreateTime(now);
+            lineageDao.insert(chunkEdge);
 
             IndexChunk indexChunk = new IndexChunk();
             indexChunk.setChunkId(chunkId);
@@ -145,7 +155,7 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
             indexChunk.setModality(draft.getModality());
             indexChunk.setText(draft.getText());
             indexChunk.setLocatorJson(draft.getLocatorJson());
-            indexChunk.setMetadataJson("{}");
+            indexChunk.setMetadataJson(draft.getMetadataJson());
             if (embeddings != null) {
                 indexChunk.setEmbedding(embeddings.get(chunkNo));
             }
@@ -162,6 +172,7 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
         edge.setToId(dataset.getId());
         edge.setRelation("INDEXED");
         edge.setTransform("ENRICH_INDEX");
+        edge.setMetadataJson("{\"chunks\":" + drafts.size() + "}");
         edge.setCreateTime(now);
         lineageDao.insert(edge);
 
@@ -189,13 +200,14 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
         MultimodalDatasetPO dataset = datasetDao.queryByIdAndProject(datasetId, projectCode);
         MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(assetId, projectCode);
         if (asset == null) {
+            finalizeDatasetDeletionIfEmpty(projectCode, datasetId, dataset);
             return;
         }
         List<MultimodalAssetVersionPO> versions = assetDao.listVersionsByAsset(assetId);
         List<MultimodalArtifactPO> artifacts = assetDao.listArtifactsByAsset(assetId);
         if (dataset != null && StringUtils.isNotBlank(dataset.getIndexTable())) {
             try {
-                DataSource dataSource = requireIndexDataSource(projectCode, dataset);
+                DataSource dataSource = indexSupport.requireDorisDataSource(projectCode, dataset);
                 retrievalIndex.deleteAsset(dataset, dataSource, assetId);
             } catch (Exception exception) {
                 log.warn("删除检索数据失败 assetId={}: {}", assetId, exception.getMessage());
@@ -220,6 +232,23 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
         assetDao.deleteArtifactsByAsset(assetId);
         assetDao.deleteVersionsByAsset(assetId);
         assetDao.deleteById(assetId);
+        finalizeDatasetDeletionIfEmpty(projectCode, datasetId, dataset);
+    }
+
+    private void finalizeDatasetDeletionIfEmpty(long projectCode, long datasetId, MultimodalDatasetPO dataset) {
+        if (dataset == null || !MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(dataset.getStatus())
+                || assetDao.countAssetsByDataset(projectCode, datasetId) > 0) {
+            return;
+        }
+        if (StringUtils.isNotBlank(dataset.getIndexTable())) {
+            try {
+                DataSource dataSource = indexSupport.requireDorisDataSource(projectCode, dataset);
+                retrievalIndex.dropTable(dataset.getIndexTable(), dataSource);
+            } catch (Exception exception) {
+                log.warn("删除 Doris 检索表失败 datasetId={}: {}", datasetId, exception.getMessage());
+            }
+        }
+        datasetDao.deleteById(datasetId);
     }
 
     private void applyAsr(MultimodalJobPO job, MultimodalDatasetPO dataset, MultimodalAssetPO asset,
@@ -321,7 +350,7 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
         return result;
     }
 
-    private void ensureIndexTable(MultimodalDatasetPO dataset, DataSource dataSource, Integer dimensions) {
+    private void ensureIndexTable(MultimodalDatasetPO dataset) {
         if (StringUtils.isBlank(dataset.getIndexTable())) {
             int generation = dataset.getIndexGeneration() == null ? 1 : dataset.getIndexGeneration();
             dataset.setIndexGeneration(generation);
@@ -337,18 +366,6 @@ public class MultimodalProcessingServiceImpl extends BaseServiceImpl implements 
             throw new IllegalStateException("数据集不存在: " + job.getDatasetId());
         }
         return dataset;
-    }
-
-    private DataSource requireIndexDataSource(long projectCode, MultimodalDatasetPO dataset) {
-        DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(
-                dataset.getIndexDataSourceId().intValue(), projectCode);
-        if (dataSource == null) {
-            throw new IllegalStateException("检索数据源不存在");
-        }
-        if (dataSource.getType() != DbType.DORIS) {
-            throw new IllegalStateException("检索数据源必须为 Doris 类型");
-        }
-        return dataSource;
     }
 
     private void deleteBlobQuietly(String storageKey) {

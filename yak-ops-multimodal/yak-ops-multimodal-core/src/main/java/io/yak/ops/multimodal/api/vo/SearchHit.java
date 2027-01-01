@@ -19,6 +19,8 @@ public class SearchHit {
 
     private String text;
 
+    private String highlight;
+
     private Double score;
 
     private Map<String, Object> locator;

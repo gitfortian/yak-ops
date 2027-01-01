@@ -1,5 +1,6 @@
 package io.yak.ops.multimodal.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -20,11 +21,12 @@ public class MultimodalProperties {
 
     private int maxJobAttempts = 3;
 
-    private String workerToken = "yak-ops-multimodal-worker";
+    @Value("${MULTIMODAL_WORKER_TOKEN:${multimodal.worker-token:}}")
+    private String workerToken = "";
 
     private long maxUploadBytes = 512L * 1024L * 1024L;
 
-    private String blobPrefix = "multimodal";
+    private int maxAssetsPerDataset = 10000;
 
     private int chunkMaxChars = 1200;
 

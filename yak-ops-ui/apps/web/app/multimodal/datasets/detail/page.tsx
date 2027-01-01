@@ -19,7 +19,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { getDataset, rebuildDataset } from "@/service/multimodal";
+import { getDataset, rebuildDataset, setDatasetEnabled } from "@/service/multimodal";
 import { datasetStatusLabel, statusTone, visibilityLabel } from "@/service/multimodal/format";
 import { formatApiTime } from "@/utils/time";
 
@@ -75,6 +75,13 @@ export function MultimodalDatasetDetailPage() {
     [providers],
   );
 
+  const toggleMutation = useMutation({
+    mutationFn: (enabled: boolean) => setDatasetEnabled(datasetId as number, enabled),
+    onSuccess: async (updated) => {
+      toast.success(updated.status === "ACTIVE" ? "数据集已启用" : "数据集已停用");
+      await queryClient.invalidateQueries({ queryKey: ["multimodal", scope] });
+    },
+  });
   const rebuildMutation = useMutation({
     mutationFn: (id: number) => rebuildDataset(id),
     onSuccess: async (run) => {
@@ -180,6 +187,14 @@ export function MultimodalDatasetDetailPage() {
             </Button>
             <Button
               size="sm"
+              variant="secondary"
+              isPending={toggleMutation.isPending}
+              onClick={() => toggleMutation.mutate(dataset.status !== "ACTIVE")}
+            >
+              {dataset.status === "ACTIVE" ? "停用" : "启用"}
+            </Button>
+            <Button
+              size="sm"
               isPending={rebuildMutation.isPending}
               onClick={() => rebuildMutation.mutate(dataset.id)}
             >
@@ -205,6 +220,7 @@ export function MultimodalDatasetDetailPage() {
             <InfoItem label="Doris 数据源" value={datasourceName} />
             <InfoItem label="Embedding Provider" value={embeddingName} />
             <InfoItem label="ASR Provider" value={asrName} />
+            <InfoItem label="检索模式" value={dataset.retrievalMode === "LEXICAL" ? "关键词（LEXICAL）" : "混合（HYBRID）"} />
             <InfoItem label="分块最大字符数" value={dataset.chunkMaxChars ?? "-"} />
             <InfoItem label="分块重叠" value={dataset.chunkOverlap ?? "-"} />
             <InfoItem label="OCR" value={dataset.ocrEnabled ? "开启" : "关闭"} />

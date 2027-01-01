@@ -4,13 +4,12 @@ import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.multimodal.api.dto.DatasetConfig;
 import io.yak.ops.multimodal.config.MultimodalProperties;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalDigest;
 
 import org.apache.commons.lang3.StringUtils;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
@@ -121,7 +120,7 @@ public class ContentChunker {
             merged.setTimeFromMs(next.getTimeFromMs());
         }
         if (next.getTimeToMs() != null) {
-            merged.setTimeToMs(next.getTimeToMs() == null ? merged.getTimeToMs() : next.getTimeToMs());
+            merged.setTimeToMs(next.getTimeToMs());
         }
         return merged;
     }
@@ -170,21 +169,8 @@ public class ContentChunker {
         draft.setModality(modality);
         draft.setCharCount(trimmed.length());
         draft.setLocatorJson(locator == null ? "{}" : JSONUtils.toJsonString(locator));
-        draft.setTextHash(sha256(trimmed));
+        draft.setMetadataJson(JSONUtils.toJsonString(Collections.singletonMap("modality", modality)));
+        draft.setTextHash(MultimodalDigest.sha256(trimmed));
         chunks.add(draft);
-    }
-
-    public static String sha256(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder builder = new StringBuilder(hash.length * 2);
-            for (byte item : hash) {
-                builder.append(String.format("%02x", item));
-            }
-            return builder.toString();
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException(exception);
-        }
     }
 }

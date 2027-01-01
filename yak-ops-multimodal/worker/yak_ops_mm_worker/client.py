@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
 DEFAULT_API_BASE = "http://127.0.0.1:12345/yak-ops"
-DEFAULT_WORKER_TOKEN = "yak-ops-multimodal-worker"
+DEFAULT_WORKER_TOKEN = ""
 TOKEN_HEADER = "X-Multimodal-Worker-Token"
 JSON_CONTENT_TYPE = "application/json"
 OCTET_STREAM_CONTENT_TYPE = "application/octet-stream"
@@ -67,6 +67,8 @@ class MultimodalClient:
             or os.environ.get("MULTIMODAL_WORKER_TOKEN")
             or DEFAULT_WORKER_TOKEN
         )
+        if not self.token:
+            raise ClientError("MULTIMODAL_WORKER_TOKEN 未配置")
         resolved_worker_id = worker_id or os.environ.get("MULTIMODAL_WORKER_ID")
         self.worker_id = (
             resolved_worker_id.strip()

@@ -39,10 +39,6 @@ public class ApiExceptionHandler {
                 .body(new Result<>(Status.DATA_SERVICE_NOT_FOUND.getCode(), e.getMessage()));
     }
 
-    /**
-     * Converts argument validation failures from independent business modules
-     * into the platform's standard request-parameter response while preserving the original message.
-     */
     @ExceptionHandler(MultimodalNotFoundException.class)
     public ResponseEntity<Result<Object>> multimodalNotFoundExceptionHandler(
                                                                              MultimodalNotFoundException e,
@@ -52,6 +48,10 @@ public class ApiExceptionHandler {
                 .body(new Result<>(Status.MULTIMODAL_NOT_FOUND.getCode(), e.getMessage()));
     }
 
+    /**
+     * Converts argument validation failures from independent business modules
+     * into the platform's standard request-parameter response while preserving the original message.
+     */
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Result<Object>> argumentExceptionHandler(IllegalArgumentException e, HandlerMethod hm) {
         log.warn("{} Invalid request: {}", hm.getShortLogMessage(), e.getMessage());

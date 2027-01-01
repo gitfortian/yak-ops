@@ -246,6 +246,7 @@ LLM_MODEL=你的模型名称
 
 ~~~bash
 YAK_AGENT_SERVICE_TOKEN=替换为随机长密钥
+MULTIMODAL_WORKER_TOKEN=替换为随机长密钥
 ~~~
 
 启动 Data Agent Profile：

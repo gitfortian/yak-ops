@@ -5,6 +5,7 @@ import io.yak.ops.api.controller.modeling.ModelingProjectAccessInterceptor;
 import io.yak.ops.api.filter.SpaFallbackFilter;
 import io.yak.ops.api.interceptor.LocaleChangeInterceptor;
 import io.yak.ops.api.interceptor.LoginHandlerInterceptor;
+import io.yak.ops.api.interceptor.MultimodalWorkerTokenInterceptor;
 import io.yak.ops.api.interceptor.RateLimitInterceptor;
 
 import java.util.Locale;
@@ -46,6 +47,9 @@ public class AppConfiguration implements WebMvcConfigurer {
 
     @Autowired
     private DataServiceVisibilityInterceptor dataServiceVisibilityInterceptor;
+
+    @Autowired
+    private MultimodalWorkerTokenInterceptor multimodalWorkerTokenInterceptor;
 
     @Bean
     public CorsFilter corsFilter() {
@@ -121,6 +125,8 @@ public class AppConfiguration implements WebMvcConfigurer {
                         "/internal/multimodal/**");
         registry.addInterceptor(dataServiceVisibilityInterceptor)
                 .addPathPatterns("/projects/*/data-service/**");
+        registry.addInterceptor(multimodalWorkerTokenInterceptor)
+                .addPathPatterns("/internal/multimodal/**");
         registry.addInterceptor(modelingProjectAccessInterceptor)
                 .addPathPatterns("/projects/*/modeling/**", "/projects/*/data-quality/**");
     }

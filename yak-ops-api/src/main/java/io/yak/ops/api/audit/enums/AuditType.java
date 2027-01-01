@@ -319,6 +319,12 @@ public enum AuditType {
             new String[]{PROJECT_CODE}, new String[]{}),
     MULTIMODAL_PROVIDER_DELETE(MULTIMODAL, DELETE, ProjectAuditOperatorImpl.class,
             new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_SOURCE_TEST(MULTIMODAL, EXECUTE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_PROVIDER_TEST(MULTIMODAL, EXECUTE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_DATASET_ENABLE(MULTIMODAL, UPDATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
             ;
 
     private final Class<? extends AuditOperator> operatorClass;

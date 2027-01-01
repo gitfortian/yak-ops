@@ -22,7 +22,7 @@ public interface RetrievalIndex {
     List<IndexChunk> searchVector(MultimodalDatasetPO dataset, DataSource dataSource, List<Float> vector,
                                   List<Long> assetIds, String modality, int limit);
 
-    void dropTable(MultimodalDatasetPO dataset, DataSource dataSource);
+    void dropTable(String tableName, DataSource dataSource);
 
     void testConnection(DataSource dataSource);
 }

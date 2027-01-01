@@ -38,7 +38,16 @@ public interface MultimodalJobService {
 
     int requeueExpired();
 
-    IPage<RunVO> listRuns(long projectCode, Long datasetId, int pageNo, int pageSize);
+    void cancelJobsForAsset(long projectCode, long assetId);
 
-    List<JobVO> listJobs(long projectCode, long runId);
+    void cancelJobsForDataset(long projectCode, long datasetId);
+
+    RunVO getRun(long projectCode, long runId);
+
+    void mergeRunCounters(long runId, Map<String, Object> counters);
+
+    IPage<RunVO> listRuns(long projectCode, Long datasetId, String viewer, boolean includePrivate,
+                          int pageNo, int pageSize);
+
+    List<JobVO> listJobs(long projectCode, long runId, String viewer, boolean includePrivate);
 }

@@ -19,9 +19,10 @@ import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
 import io.yak.ops.multimodal.index.RetrievalIndex;
 import io.yak.ops.multimodal.service.MultimodalDatasetService;
 import io.yak.ops.multimodal.service.MultimodalJobService;
-import io.yak.ops.multimodal.service.MultimodalProcessingService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalIndexSupport;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
+import io.yak.ops.multimodal.support.MultimodalVisibility;
 import io.yak.ops.spi.enums.DbType;
 
 import org.apache.commons.lang3.StringUtils;
@@ -41,7 +42,9 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements MultimodalDatasetService {
@@ -51,8 +54,8 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
     private final MultimodalProviderDao providerDao;
     private final DataSourceDao dataSourceDao;
     private final MultimodalJobService jobService;
-    private final MultimodalProcessingService processingService;
     private final RetrievalIndex retrievalIndex;
+    private final MultimodalIndexSupport indexSupport;
     private final MultimodalViewFactory viewFactory;
     private final MultimodalProperties properties;
 
@@ -94,13 +97,7 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
 
     @Override
     public boolean isVisible(MultimodalDatasetPO dataset, String viewer, boolean includePrivate) {
-        if (dataset == null) {
-            return false;
-        }
-        if (!"PRIVATE".equalsIgnoreCase(dataset.getVisibility())) {
-            return true;
-        }
-        return includePrivate || (StringUtils.isNotBlank(viewer) && viewer.equalsIgnoreCase(dataset.getOwner()));
+        return MultimodalVisibility.isVisible(dataset, viewer, includePrivate);
     }
 
     @Override
@@ -132,22 +129,34 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
     public DatasetVO updateDataset(long projectCode, long id, DatasetRequest request, String userName) {
         MultimodalDatasetPO existing = requireDataset(projectCode, id);
         ValidatedDataset values = validate(projectCode, request, id);
-        boolean embeddingChanged = !Objects.equals(existing.getEmbeddingProviderId(),
-                request.getEmbeddingProviderId());
+        DatasetConfig oldConfig = viewFactory.parseConfig(existing.getConfigJson());
+        DatasetConfig newConfig = values.config;
+        boolean materialChange = !Objects.equals(existing.getEmbeddingProviderId(),
+                request.getEmbeddingProviderId())
+                || !Objects.equals(existing.getAsrProviderId(), request.getAsrProviderId())
+                || !Objects.equals(oldConfig.getChunkMaxChars(), newConfig.getChunkMaxChars())
+                || !Objects.equals(oldConfig.getChunkOverlap(), newConfig.getChunkOverlap())
+                || !Objects.equals(oldConfig.getOcrEnabled(), newConfig.getOcrEnabled())
+                || !Objects.equals(oldConfig.getVideoKeyframeIntervalSeconds(),
+                        newConfig.getVideoKeyframeIntervalSeconds());
+        String oldTable = existing.getIndexTable();
         existing.setName(values.name);
         existing.setDescription(StringUtils.trimToNull(request.getDescription()));
         existing.setVisibility(values.visibility);
         existing.setEmbeddingProviderId(request.getEmbeddingProviderId());
         existing.setAsrProviderId(request.getAsrProviderId());
         existing.setIndexDataSourceId(request.getIndexDataSourceId());
-        existing.setConfigJson(viewFactory.configJson(values.config));
-        if (embeddingChanged) {
+        existing.setConfigJson(viewFactory.configJson(newConfig));
+        if (materialChange) {
             int generation = existing.getIndexGeneration() == null ? 1 : existing.getIndexGeneration();
             existing.setIndexGeneration(generation + 1);
             existing.setIndexTable(null);
         }
         existing.setUpdateTime(new Date());
         datasetDao.updateById(existing);
+        if (materialChange && StringUtils.isNotBlank(oldTable)) {
+            dropTableQuietly(oldTable, existing.getProjectCode(), existing);
+        }
         return viewFactory.toDatasetVO(existing);
     }
 
@@ -155,26 +164,45 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
     @Transactional(rollbackFor = Exception.class)
     public void deleteDataset(long projectCode, long id, String userName) {
         MultimodalDatasetPO dataset = requireDataset(projectCode, id);
+        jobService.cancelJobsForDataset(projectCode, id);
         List<MultimodalAssetPO> assets = assetDao.listAssetsByDataset(projectCode, id);
+        if (assets.isEmpty()) {
+            cleanupDatasetRecord(dataset);
+            return;
+        }
+        dataset.setStatus(MultimodalConstants.STATUS_DELETING);
+        dataset.setUpdateTime(new Date());
+        datasetDao.updateById(dataset);
+        MultimodalRunPO run = jobService.createRun(projectCode, id, "DELETE", userName);
         for (MultimodalAssetPO asset : assets) {
-            processingService.cleanupAsset(projectCode, id, asset.getId());
+            asset.setStatus(MultimodalConstants.STATUS_DELETING);
+            asset.setUpdateTime(new Date());
+            assetDao.updateById(asset);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("assetId", asset.getId());
+            jobService.enqueue(projectCode, id, run.getId(), asset.getId(), asset.getCurrentVersionId(),
+                    MultimodalConstants.JOB_CLEANUP, payload);
         }
-        if (StringUtils.isNotBlank(dataset.getIndexTable())) {
-            DataSource dataSource = requireIndexDataSource(projectCode, dataset);
-            try {
-                retrievalIndex.dropTable(dataset, dataSource);
-            } catch (Exception ignored) {
-                // 数据源不可用时仍允许删除平台内数据集元数据。
-            }
-        }
-        datasetDao.deleteById(id);
+        jobService.refreshRun(run.getId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DatasetVO setEnabled(long projectCode, long id, boolean enabled) {
+        MultimodalDatasetPO dataset = requireDataset(projectCode, id);
+        dataset.setStatus(enabled ? MultimodalConstants.STATUS_ACTIVE : "DISABLED");
+        dataset.setUpdateTime(new Date());
+        datasetDao.updateById(dataset);
+        return viewFactory.toDatasetVO(dataset);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public RunVO rebuild(long projectCode, long id, String userName) {
         MultimodalDatasetPO dataset = requireDataset(projectCode, id);
-        DataSource dataSource = requireIndexDataSource(projectCode, dataset);
+        requireActive(dataset);
+        DataSource dataSource = indexSupport.requireDorisDataSource(projectCode, dataset);
+        String oldTable = dataset.getIndexTable();
         int generation = (dataset.getIndexGeneration() == null ? 1 : dataset.getIndexGeneration()) + 1;
         dataset.setIndexGeneration(generation);
         dataset.setIndexTable("yak_ops_mm_chunks_" + dataset.getId() + "_" + generation);
@@ -190,6 +218,9 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
             dimensions = provider.getDimensions();
         }
         retrievalIndex.ensureTable(dataset, dataSource, dimensions);
+        if (StringUtils.isNotBlank(oldTable) && !oldTable.equals(dataset.getIndexTable())) {
+            dropTableQuietly(oldTable, projectCode, dataset);
+        }
         MultimodalRunPO run = jobService.createRun(projectCode, id, "REBUILD", userName);
         List<MultimodalAssetPO> assets = assetDao.listReadyAssetsByDataset(projectCode, id);
         for (MultimodalAssetPO asset : assets) {
@@ -200,11 +231,29 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
                     MultimodalConstants.JOB_ENRICH_INDEX, payload);
         }
         jobService.refreshRun(run.getId());
-        IPage<RunVO> runs = jobService.listRuns(projectCode, id, 1, 1);
-        if (!runs.getRecords().isEmpty()) {
-            return runs.getRecords().get(0);
+        return jobService.getRun(projectCode, run.getId());
+    }
+
+    private void cleanupDatasetRecord(MultimodalDatasetPO dataset) {
+        if (StringUtils.isNotBlank(dataset.getIndexTable())) {
+            dropTableQuietly(dataset.getIndexTable(), dataset.getProjectCode(), dataset);
         }
-        return viewFactory.toRunVO(run);
+        datasetDao.deleteById(dataset.getId());
+    }
+
+    private void dropTableQuietly(String tableName, long projectCode, MultimodalDatasetPO dataset) {
+        try {
+            DataSource dataSource = indexSupport.requireDorisDataSource(projectCode, dataset);
+            retrievalIndex.dropTable(tableName, dataSource);
+        } catch (Exception exception) {
+            log.warn("删除 Doris 检索表失败 table={}: {}", tableName, exception.getMessage());
+        }
+    }
+
+    private void requireActive(MultimodalDatasetPO dataset) {
+        if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
+            throw new IllegalArgumentException("数据集不可用");
+        }
     }
 
     private ValidatedDataset validate(long projectCode, DatasetRequest request, Long excludeId) {
@@ -279,18 +328,6 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
         values.visibility = visibility;
         values.config = config;
         return values;
-    }
-
-    private DataSource requireIndexDataSource(long projectCode, MultimodalDatasetPO dataset) {
-        DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(
-                dataset.getIndexDataSourceId().intValue(), projectCode);
-        if (dataSource == null) {
-            throw new IllegalStateException("检索数据源不存在");
-        }
-        if (dataSource.getType() != DbType.DORIS) {
-            throw new IllegalStateException("检索数据源必须为 Doris 类型");
-        }
-        return dataSource;
     }
 
     private static class ValidatedDataset {

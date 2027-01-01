@@ -10,7 +10,6 @@ import io.yak.ops.dao.entity.MultimodalSourcePO;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalSourceDao;
-import io.yak.ops.multimodal.api.dto.DatasetConfig;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
 import io.yak.ops.multimodal.api.vo.RunVO;
@@ -25,6 +24,8 @@ import io.yak.ops.multimodal.source.RemoteObject;
 import io.yak.ops.multimodal.source.SourceConnectorRegistry;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalDigest;
+import io.yak.ops.multimodal.support.MultimodalPayloadBuilder;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
 import io.yak.ops.plugin.datasource.api.utils.PasswordUtils;
 
@@ -34,7 +35,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.security.MessageDigest;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -46,8 +46,6 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.baomidou.mybatisplus.core.metadata.IPage;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +62,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     private final MultimodalJobService jobService;
     private final BlobStorageService blobStorageService;
     private final SourceConnectorRegistry connectorRegistry;
+    private final MultimodalPayloadBuilder payloadBuilder;
     private final MultimodalViewFactory viewFactory;
     private final MultimodalProperties properties;
 
@@ -135,6 +134,15 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     }
 
     @Override
+    public List<RemoteObject> listObjects(long projectCode, long id, String prefix, Integer maxObjects) {
+        MultimodalSourcePO source = requireSource(projectCode, id);
+        FileSourceConnector connector = connectorRegistry.require(source);
+        int limit = maxObjects == null ? properties.getMaxObjectsPerImport() : Math.max(1, maxObjects);
+        return connector.list(source, joinPrefix(source.getBasePrefix(), prefix), limit);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public RunVO importObjects(long projectCode, long id, ImportRequest request, String userName) {
         if (request == null || request.getDatasetId() == null) {
             throw new IllegalArgumentException("datasetId 不能为空");
@@ -151,13 +159,14 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         String prefix = joinPrefix(source.getBasePrefix(), request.getPrefix());
         List<RemoteObject> objects = connector.list(source, prefix, maxObjects);
         Set<String> extensions = includeExtensions(request.getIncludeExtensions());
+        Set<String> excluded = normalizeExtensions(request.getExcludeExtensions());
         MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), "IMPORT", userName);
         int imported = 0;
         int skipped = 0;
         int failed = 0;
         for (RemoteObject object : objects) {
             String extension = MultimodalConstants.extension(object.getKey());
-            if (!extensions.contains(extension)) {
+            if (!extensions.contains(extension) || excluded.contains(extension)) {
                 skipped++;
                 continue;
             }
@@ -180,11 +189,14 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                         exception.getMessage());
             }
         }
-        if (imported == 0 && failed == 0) {
-            skipped = objects.size();
-        }
         jobService.refreshRun(run.getId());
-        return latestRun(projectCode, dataset.getId());
+        Map<String, Object> counters = new HashMap<>();
+        counters.put("objects", objects.size());
+        counters.put("imported", imported);
+        counters.put("skipped", skipped);
+        counters.put("failed", failed);
+        jobService.mergeRunCounters(run.getId(), counters);
+        return jobService.getRun(projectCode, run.getId());
     }
 
     private boolean importObject(long projectCode, MultimodalDatasetPO dataset, MultimodalSourcePO source,
@@ -204,12 +216,26 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         File temp = File.createTempFile("yak-mm-source-", ".tmp");
         try {
             connector.download(source, object.getKey(), temp);
-            String sha256 = sha256(temp);
+            String sha256 = MultimodalDigest.sha256(temp);
+            MultimodalAssetVersionPO sameContent = assetDao.findVersionByDatasetAndSha(dataset.getId(), sha256);
+            if (sameContent != null) {
+                MultimodalAssetPO sameAsset = assetDao.queryAssetByIdAndProject(
+                        sameContent.getAssetId(), projectCode);
+                if (sameAsset != null
+                        && !MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(sameAsset.getStatus())
+                        && !MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(sameAsset.getStatus())) {
+                    return false;
+                }
+            }
             long size = temp.length();
             Date now = new Date();
             MultimodalAssetPO asset;
             int versionNo;
             if (existing == null) {
+                if (assetDao.countAssetsByDataset(projectCode, dataset.getId()) >= properties
+                        .getMaxAssetsPerDataset()) {
+                    throw new IllegalStateException("数据集资产数量已达上限");
+                }
                 asset = new MultimodalAssetPO();
                 asset.setProjectCode(projectCode);
                 asset.setDatasetId(dataset.getId());
@@ -267,41 +293,14 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
             edge.setCreateTime(now);
             lineageDao.insert(edge);
             jobService.enqueue(projectCode, dataset.getId(), runId, asset.getId(), version.getId(),
-                    MultimodalConstants.JOB_EXTRACT, extractPayload(dataset, asset, version, asset.getName()));
+                    MultimodalConstants.JOB_EXTRACT,
+                    payloadBuilder.extractPayload(dataset, asset, version, asset.getName()));
             return true;
         } finally {
             if (temp.exists()) {
                 Files.deleteIfExists(temp.toPath());
             }
         }
-    }
-
-    private Map<String, Object> extractPayload(MultimodalDatasetPO dataset, MultimodalAssetPO asset,
-                                               MultimodalAssetVersionPO version, String filename) {
-        DatasetConfig config = viewFactory.parseConfig(dataset.getConfigJson());
-        Map<String, Object> parser = new HashMap<>();
-        parser.put("ocrEnabled", config.getOcrEnabled());
-        parser.put("videoKeyframeIntervalSeconds", config.getVideoKeyframeIntervalSeconds());
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("assetId", asset.getId());
-        payload.put("versionId", version.getId());
-        payload.put("filename", filename);
-        payload.put("extension", asset.getExtension());
-        payload.put("mimeType", asset.getMimeType());
-        payload.put("modality", asset.getModality());
-        payload.put("rawBlobKey", version.getStorageKey());
-        payload.put("artifactPrefix", "multimodal/" + dataset.getProjectCode() + "/artifacts/"
-                + asset.getId() + "/v" + version.getVersionNo() + "/");
-        payload.put("parser", parser);
-        return payload;
-    }
-
-    private RunVO latestRun(long projectCode, long datasetId) {
-        IPage<RunVO> runs = jobService.listRuns(projectCode, datasetId, 1, 1);
-        if (runs.getRecords().isEmpty()) {
-            throw new IllegalStateException("运行记录不存在");
-        }
-        return runs.getRecords().get(0);
     }
 
     private MultimodalSourcePO requireSource(long projectCode, long id) {
@@ -353,10 +352,16 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         if (requested == null || requested.isEmpty()) {
             return MultimodalConstants.supportedExtensions();
         }
+        return normalizeExtensions(requested);
+    }
+
+    private Set<String> normalizeExtensions(List<String> requested) {
         Set<String> result = new HashSet<>();
-        for (String extension : requested) {
-            if (StringUtils.isNotBlank(extension)) {
-                result.add(extension.trim().toLowerCase(Locale.ROOT));
+        if (requested != null) {
+            for (String extension : requested) {
+                if (StringUtils.isNotBlank(extension)) {
+                    result.add(extension.trim().toLowerCase(Locale.ROOT));
+                }
             }
         }
         return result;
@@ -377,24 +382,6 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     private String fileName(String key) {
         int index = key.lastIndexOf('/');
         return index >= 0 ? key.substring(index + 1) : key;
-    }
-
-    private String sha256(File file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        byte[] buffer = new byte[8192];
-        try (InputStream input = new FileInputStream(file)) {
-            int read;
-            while ((read = input.read(buffer)) >= 0) {
-                if (read > 0) {
-                    digest.update(buffer, 0, read);
-                }
-            }
-        }
-        StringBuilder builder = new StringBuilder();
-        for (byte value : digest.digest()) {
-            builder.append(String.format("%02x", value));
-        }
-        return builder.toString();
     }
 
     private static class ValidatedSource {

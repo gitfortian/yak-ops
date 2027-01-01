@@ -16,4 +16,12 @@ public class SearchRequest {
     private List<Long> assetIds;
 
     private String modality;
+
+    private Double scoreThreshold;
+
+    private List<String> tags;
+
+    private Long timeFromMs;
+
+    private Long timeToMs;
 }

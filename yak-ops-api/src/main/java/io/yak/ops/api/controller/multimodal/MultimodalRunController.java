@@ -49,7 +49,8 @@ public class MultimodalRunController extends BaseController {
         if (datasetId != null) {
             datasetService.requireVisible(projectCode, datasetId, loginUser.getUserName(), includePrivate);
         }
-        return Result.success(PageInfo.of(jobService.listRuns(projectCode, datasetId, pageNo, pageSize)));
+        return Result.success(PageInfo.of(jobService.listRuns(
+                projectCode, datasetId, loginUser.getUserName(), includePrivate, pageNo, pageSize)));
     }
 
     @Operation(summary = "listMultimodalRunJobs", description = "List jobs of a multimodal run")
@@ -59,6 +60,7 @@ public class MultimodalRunController extends BaseController {
                                         @PathVariable("projectCode") long projectCode,
                                         @PathVariable("runId") long runId) {
         projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
-        return Result.success(jobService.listJobs(projectCode, runId));
+        boolean includePrivate = projectService.hasProjectWritePermission(loginUser, projectCode);
+        return Result.success(jobService.listJobs(projectCode, runId, loginUser.getUserName(), includePrivate));
     }
 }

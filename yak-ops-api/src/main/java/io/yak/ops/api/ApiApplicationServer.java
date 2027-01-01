@@ -20,7 +20,6 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.web.servlet.ServletComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.EnableScheduling;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -33,7 +32,6 @@ import lombok.extern.slf4j.Slf4j;
         ModelingConfiguration.class,
         DataServiceCoreConfiguration.class,
         MultimodalConfiguration.class})
-@EnableScheduling
 @ServletComponentScan
 @SpringBootApplication
 public class ApiApplicationServer {

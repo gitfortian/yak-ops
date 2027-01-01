@@ -26,5 +26,7 @@ public interface MultimodalDatasetService {
 
     void deleteDataset(long projectCode, long id, String userName);
 
+    DatasetVO setEnabled(long projectCode, long id, boolean enabled);
+
     RunVO rebuild(long projectCode, long id, String userName);
 }

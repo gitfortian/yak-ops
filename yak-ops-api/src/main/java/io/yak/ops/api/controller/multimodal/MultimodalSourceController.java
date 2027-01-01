@@ -12,6 +12,7 @@ import io.yak.ops.multimodal.api.dto.SourceRequest;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.service.MultimodalSourceService;
+import io.yak.ops.multimodal.source.RemoteObject;
 
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -84,8 +86,21 @@ public class MultimodalSourceController extends BaseController {
         return Result.success(true);
     }
 
+    @Operation(summary = "listMultimodalSourceObjects", description = "List objects under a source prefix")
+    @GetMapping("/{id}/objects")
+    public Result<List<RemoteObject>> listSourceObjects(
+                                                        @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                        @PathVariable("projectCode") long projectCode,
+                                                        @PathVariable("id") long id,
+                                                        @RequestParam(value = "prefix", required = false) String prefix,
+                                                        @RequestParam(value = "maxObjects", required = false) Integer maxObjects) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.listObjects(projectCode, id, prefix, maxObjects));
+    }
+
     @Operation(summary = "testMultimodalSource", description = "Test file source connectivity")
     @PostMapping("/{id}/test")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_TEST)
     public Result<Map<String, Object>> testSource(
                                                   @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
                                                   @PathVariable("projectCode") long projectCode,

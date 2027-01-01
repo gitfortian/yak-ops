@@ -1,6 +1,7 @@
 package io.yak.ops.multimodal.storage;
 
 import io.yak.ops.multimodal.config.MultimodalProperties;
+import io.yak.ops.multimodal.support.MultimodalDigest;
 import io.yak.ops.plugin.storage.api.StorageOperator;
 
 import org.apache.commons.lang3.StringUtils;
@@ -11,8 +12,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
@@ -47,7 +46,6 @@ public class BlobStorageService {
         File temp = null;
         try {
             temp = File.createTempFile("yak-mm-", ".tmp");
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long size = 0L;
             byte[] buffer = new byte[8192];
             try (FileOutputStream output = new FileOutputStream(temp)) {
@@ -60,18 +58,18 @@ public class BlobStorageService {
                     if (size > properties.getMaxUploadBytes()) {
                         throw new IllegalArgumentException("文件超过大小限制: " + properties.getMaxUploadBytes());
                     }
-                    digest.update(buffer, 0, read);
                     output.write(buffer, 0, read);
                 }
             }
             String resolved = resolve(logicalKey);
+            String sha256 = MultimodalDigest.sha256(temp);
             storageOperator.upload(temp.getAbsolutePath(), resolved, true, true);
             StoredBlob blob = new StoredBlob();
             blob.setKey(logicalKey);
             blob.setSize(size);
-            blob.setSha256(toHex(digest.digest()));
+            blob.setSha256(sha256);
             return blob;
-        } catch (IOException | NoSuchAlgorithmException exception) {
+        } catch (IOException exception) {
             throw new IllegalStateException("文件写入存储失败: " + exception.getMessage(), exception);
         } finally {
             if (temp != null && temp.exists()) {
@@ -118,14 +116,6 @@ public class BlobStorageService {
     public void delete(String logicalKey) {
         validateKey(logicalKey);
         storageOperator.delete(resolve(logicalKey), true);
-    }
-
-    private static String toHex(byte[] bytes) {
-        StringBuilder builder = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) {
-            builder.append(String.format("%02x", value));
-        }
-        return builder.toString();
     }
 
     private static void deleteQuietly(File file) {

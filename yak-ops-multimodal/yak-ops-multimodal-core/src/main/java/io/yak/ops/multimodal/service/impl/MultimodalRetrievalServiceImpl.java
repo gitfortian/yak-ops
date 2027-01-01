@@ -5,7 +5,6 @@ import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.MultimodalAssetPO;
 import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalProviderPO;
-import io.yak.ops.dao.repository.DataSourceDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalProviderDao;
 import io.yak.ops.multimodal.api.dto.SearchRequest;
@@ -17,8 +16,8 @@ import io.yak.ops.multimodal.index.RetrievalIndex;
 import io.yak.ops.multimodal.provider.EmbeddingProvider;
 import io.yak.ops.multimodal.service.MultimodalDatasetService;
 import io.yak.ops.multimodal.service.MultimodalRetrievalService;
+import io.yak.ops.multimodal.support.MultimodalIndexSupport;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
-import io.yak.ops.spi.enums.DbType;
 
 import org.apache.commons.lang3.StringUtils;
 
@@ -30,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 
@@ -43,7 +44,7 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
 
     private final MultimodalDatasetService datasetService;
     private final MultimodalProviderDao providerDao;
-    private final DataSourceDao dataSourceDao;
+    private final MultimodalIndexSupport indexSupport;
     private final MultimodalAssetDao assetDao;
     private final EmbeddingProvider embeddingProvider;
     private final RetrievalIndex retrievalIndex;
@@ -57,10 +58,13 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
             throw new IllegalArgumentException("检索 query 不能为空");
         }
         MultimodalDatasetPO dataset = datasetService.requireVisible(projectCode, datasetId, viewer, includePrivate);
+        if ("DISABLED".equalsIgnoreCase(dataset.getStatus())) {
+            throw new IllegalArgumentException("数据集已停用");
+        }
         if (StringUtils.isBlank(dataset.getIndexTable())) {
             throw new IllegalArgumentException("数据集索引尚未构建，请先处理资产或重建索引");
         }
-        DataSource dataSource = requireIndexDataSource(projectCode, dataset);
+        DataSource dataSource = indexSupport.requireDorisDataSource(projectCode, dataset);
         String mode = StringUtils.defaultIfBlank(request.getMode(), "HYBRID").toUpperCase(Locale.ROOT);
         if (!"HYBRID".equals(mode) && !"VECTOR".equals(mode) && !"KEYWORD".equals(mode)) {
             throw new IllegalArgumentException("检索模式仅支持 HYBRID、VECTOR、KEYWORD");
@@ -99,11 +103,26 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
         merge(merged, keywordResults);
         merge(merged, vectorResults);
         List<MergedChunk> ordered = new ArrayList<>(merged.values());
+        if (request.getScoreThreshold() != null) {
+            ordered.removeIf(item -> item.getScore() < request.getScoreThreshold());
+        }
+        Map<Long, MultimodalAssetPO> assets = loadAssets(ordered);
+        List<String> filterTags = request.getTags();
+        if (filterTags != null && !filterTags.isEmpty()) {
+            ordered.removeIf(item -> {
+                MultimodalAssetPO asset = assets.get(item.getChunk().getAssetId());
+                List<String> assetTags = asset == null ? Collections.emptyList()
+                        : viewFactory.parseStringList(asset.getTagsJson());
+                return !assetTags.containsAll(filterTags);
+            });
+        }
+        if (request.getTimeFromMs() != null || request.getTimeToMs() != null) {
+            ordered.removeIf(item -> !matchesTime(item.getChunk(), request.getTimeFromMs(), request.getTimeToMs()));
+        }
         ordered.sort(Comparator.comparingDouble(MergedChunk::getScore).reversed());
         if (ordered.size() > topK) {
             ordered = new ArrayList<>(ordered.subList(0, topK));
         }
-        Map<Long, String> assetNames = loadAssetNames(ordered);
         SearchResponse response = new SearchResponse();
         response.setMode(actualMode);
         response.setTotal(ordered.size());
@@ -112,10 +131,12 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
             SearchHit hit = new SearchHit();
             hit.setChunkId(chunk.getChunkId());
             hit.setAssetId(chunk.getAssetId());
-            hit.setAssetName(assetNames.get(chunk.getAssetId()));
+            MultimodalAssetPO asset = assets.get(chunk.getAssetId());
+            hit.setAssetName(asset == null ? null : asset.getName());
             hit.setVersionId(chunk.getVersionId());
             hit.setModality(chunk.getModality());
             hit.setText(chunk.getText());
+            hit.setHighlight(buildHighlight(chunk.getText(), request.getQuery()));
             hit.setScore(item.getScore());
             hit.setLocator(parseMap(chunk.getLocatorJson()));
             hit.setMetadata(parseMap(chunk.getMetadataJson()));
@@ -144,21 +165,91 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
         }
     }
 
-    private Map<Long, String> loadAssetNames(List<MergedChunk> ordered) {
+    private Map<Long, MultimodalAssetPO> loadAssets(List<MergedChunk> ordered) {
         List<Long> assetIds = new ArrayList<>();
         for (MergedChunk item : ordered) {
             if (item.getChunk().getAssetId() != null && !assetIds.contains(item.getChunk().getAssetId())) {
                 assetIds.add(item.getChunk().getAssetId());
             }
         }
-        Map<Long, String> names = new HashMap<>();
+        Map<Long, MultimodalAssetPO> assets = new HashMap<>();
         if (assetIds.isEmpty()) {
-            return names;
+            return assets;
         }
         for (MultimodalAssetPO asset : assetDao.queryByIds(assetIds)) {
-            names.put(asset.getId(), asset.getName());
+            assets.put(asset.getId(), asset);
         }
-        return names;
+        return assets;
+    }
+
+    private boolean matchesTime(IndexChunk chunk, Long filterFrom, Long filterTo) {
+        Map<String, Object> locator = parseMap(chunk.getLocatorJson());
+        Long chunkFrom = asLong(locator.get("timeFromMs"));
+        Long chunkTo = asLong(locator.get("timeToMs"));
+        if (chunkFrom == null && chunkTo == null) {
+            return false;
+        }
+        long start = chunkFrom == null ? 0L : chunkFrom;
+        long end = chunkTo == null ? start : chunkTo;
+        if (filterFrom != null && end < filterFrom) {
+            return false;
+        }
+        if (filterTo != null && start > filterTo) {
+            return false;
+        }
+        return true;
+    }
+
+    private Long asLong(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private String buildHighlight(String text, String query) {
+        if (StringUtils.isBlank(text)) {
+            return "";
+        }
+        String snippet = text.length() > 240 ? text.substring(0, 240) : text;
+        String escaped = escapeHtml(snippet);
+        for (String term : queryTerms(query)) {
+            String escapedTerm = escapeHtml(term);
+            Pattern pattern = Pattern.compile(Pattern.quote(escapedTerm), Pattern.CASE_INSENSITIVE);
+            Matcher matcher = pattern.matcher(escaped);
+            if (matcher.find()) {
+                escaped = matcher.replaceAll("<em>$0</em>");
+            }
+        }
+        return escaped;
+    }
+
+    private List<String> queryTerms(String query) {
+        if (StringUtils.isBlank(query)) {
+            return Collections.emptyList();
+        }
+        List<String> terms = new ArrayList<>();
+        for (String part : query.trim().split("\\s+")) {
+            if (StringUtils.isNotBlank(part) && !terms.contains(part)) {
+                terms.add(part);
+            }
+        }
+        terms.sort(Comparator.comparingInt(String::length).reversed());
+        return terms;
+    }
+
+    private String escapeHtml(String value) {
+        return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     private Map<String, Object> parseMap(String json) {
@@ -172,18 +263,6 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
             return map;
         }
         return new HashMap<>();
-    }
-
-    private DataSource requireIndexDataSource(long projectCode, MultimodalDatasetPO dataset) {
-        DataSource dataSource = dataSourceDao.queryByIdAndProjectCode(
-                dataset.getIndexDataSourceId().intValue(), projectCode);
-        if (dataSource == null) {
-            throw new IllegalStateException("检索数据源不存在");
-        }
-        if (dataSource.getType() != DbType.DORIS) {
-            throw new IllegalStateException("检索数据源必须为 Doris 类型");
-        }
-        return dataSource;
     }
 
     private static class MergedChunk {

@@ -214,13 +214,12 @@ public class DorisRetrievalIndex implements RetrievalIndex {
     }
 
     @Override
-    public void dropTable(MultimodalDatasetPO dataset, DataSource dataSource) {
-        if (StringUtils.isBlank(dataset.getIndexTable())) {
+    public void dropTable(String tableName, DataSource dataSource) {
+        if (StringUtils.isBlank(tableName) || !tableName.matches("[A-Za-z0-9_]+")) {
             return;
         }
-        String table = requireTable(dataset);
         try (Connection connection = open(dataSource); Statement statement = connection.createStatement()) {
-            statement.execute("DROP TABLE IF EXISTS `" + table + "`");
+            statement.execute("DROP TABLE IF EXISTS `" + tableName + "`");
         } catch (Exception exception) {
             throw new IllegalStateException("删除 Doris 检索表失败: " + exception.getMessage(), exception);
         }

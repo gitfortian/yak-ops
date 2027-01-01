@@ -6,6 +6,7 @@ import io.yak.ops.dao.mapper.MultimodalJobMapper;
 import io.yak.ops.dao.mapper.MultimodalRunMapper;
 import io.yak.ops.dao.repository.multimodal.MultimodalJobDao;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -52,11 +53,17 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     }
 
     @Override
-    public IPage<MultimodalRunPO> queryRunPage(Page<MultimodalRunPO> page, long projectCode, Long datasetId) {
+    public IPage<MultimodalRunPO> queryRunPage(Page<MultimodalRunPO> page, long projectCode, Long datasetId,
+                                               Collection<Long> datasetIds) {
         QueryWrapper<MultimodalRunPO> wrapper = new QueryWrapper<MultimodalRunPO>()
                 .eq("project_code", projectCode);
         if (datasetId != null) {
             wrapper.eq("dataset_id", datasetId);
+        } else if (datasetIds != null) {
+            if (datasetIds.isEmpty()) {
+                return new Page<>(page.getCurrent(), page.getSize(), 0);
+            }
+            wrapper.in("dataset_id", datasetIds);
         }
         return runMapper.selectPage(page, wrapper.orderByDesc("id"));
     }
@@ -217,11 +224,15 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     }
 
     @Override
-    public int deleteJobsByRun(long runId) {
-        if (runId <= 0) {
-            return 0;
-        }
-        return jobMapper.delete(new QueryWrapper<MultimodalJobPO>().eq("run_id", runId));
+    public int deleteJobsByAsset(long projectCode, long assetId) {
+        return jobMapper.delete(new QueryWrapper<MultimodalJobPO>()
+                .eq("project_code", projectCode).eq("asset_id", assetId));
+    }
+
+    @Override
+    public int deleteJobsByDataset(long projectCode, long datasetId) {
+        return jobMapper.delete(new QueryWrapper<MultimodalJobPO>()
+                .eq("project_code", projectCode).eq("dataset_id", datasetId));
     }
 
     public List<MultimodalJobPO> listJobsByIds(List<Long> ids) {

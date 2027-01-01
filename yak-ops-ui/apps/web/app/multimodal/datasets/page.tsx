@@ -20,6 +20,7 @@ import {
   deleteDataset,
   listDatasets,
   rebuildDataset,
+  setDatasetEnabled,
   updateDataset,
   type DatasetRequest,
   type DatasetVO,
@@ -94,6 +95,13 @@ export function MultimodalDatasetsPage() {
     mutationFn: (dataset: DatasetVO) => rebuildDataset(dataset.id),
     onSuccess: async (run) => {
       toast.success(`已创建重建任务 #${run.id}`);
+      await queryClient.invalidateQueries({ queryKey: ["multimodal", scope] });
+    },
+  });
+  const toggleMutation = useMutation({
+    mutationFn: (dataset: DatasetVO) => setDatasetEnabled(dataset.id, dataset.status !== "ACTIVE"),
+    onSuccess: async (dataset) => {
+      toast.success(dataset.status === "ACTIVE" ? "数据集已启用" : "数据集已停用");
       await queryClient.invalidateQueries({ queryKey: ["multimodal", scope] });
     },
   });
@@ -192,7 +200,7 @@ export function MultimodalDatasetsPage() {
     {
       key: "actions",
       title: "操作",
-      width: 280,
+      width: 340,
       fixed: "right",
       align: "center",
       render: (_value, record) => (
@@ -206,6 +214,14 @@ export function MultimodalDatasetsPage() {
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setEditorTarget(record)}>
             编辑
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            isPending={toggleMutation.isPending && toggleMutation.variables?.id === record.id}
+            onClick={() => toggleMutation.mutate(record)}
+          >
+            {record.status === "ACTIVE" ? "停用" : "启用"}
           </Button>
           <Button
             size="sm"

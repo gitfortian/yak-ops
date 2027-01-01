@@ -39,6 +39,8 @@ public class DatasetVO {
 
     private String status;
 
+    private String retrievalMode;
+
     private Date createTime;
 
     private Date updateTime;

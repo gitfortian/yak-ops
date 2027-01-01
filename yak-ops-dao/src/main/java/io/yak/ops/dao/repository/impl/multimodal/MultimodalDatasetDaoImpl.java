@@ -36,7 +36,7 @@ public class MultimodalDatasetDaoImpl extends BaseDao<MultimodalDatasetPO, Multi
     public IPage<MultimodalDatasetPO> queryPageByProject(Page<MultimodalDatasetPO> page, long projectCode,
                                                          String keyword, String viewer, boolean includePrivate) {
         QueryWrapper<MultimodalDatasetPO> wrapper = new QueryWrapper<MultimodalDatasetPO>()
-                .eq("project_code", projectCode);
+                .eq("project_code", projectCode).ne("status", "DELETING");
         if (StringUtils.isNotBlank(keyword)) {
             wrapper.and(w -> w.like("name", keyword)
                     .or().like("description", keyword)

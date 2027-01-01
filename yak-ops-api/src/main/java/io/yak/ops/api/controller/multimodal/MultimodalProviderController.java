@@ -85,6 +85,7 @@ public class MultimodalProviderController extends BaseController {
 
     @Operation(summary = "testMultimodalProvider", description = "Test model provider connectivity")
     @PostMapping("/{id}/test")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_PROVIDER_TEST)
     public Result<Map<String, Object>> testProvider(
                                                     @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
                                                     @PathVariable("projectCode") long projectCode,

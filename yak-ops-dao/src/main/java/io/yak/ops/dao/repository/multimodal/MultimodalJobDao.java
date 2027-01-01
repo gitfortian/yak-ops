@@ -3,6 +3,7 @@ package io.yak.ops.dao.repository.multimodal;
 import io.yak.ops.dao.entity.MultimodalJobPO;
 import io.yak.ops.dao.entity.MultimodalRunPO;
 
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 
@@ -19,7 +20,8 @@ public interface MultimodalJobDao {
 
     MultimodalRunPO queryRunByIdAndProject(long id, long projectCode);
 
-    IPage<MultimodalRunPO> queryRunPage(Page<MultimodalRunPO> page, long projectCode, Long datasetId);
+    IPage<MultimodalRunPO> queryRunPage(Page<MultimodalRunPO> page, long projectCode, Long datasetId,
+                                        Collection<Long> datasetIds);
 
     int insertJob(MultimodalJobPO job);
 
@@ -49,5 +51,7 @@ public interface MultimodalJobDao {
 
     List<MultimodalJobPO> listExpiredJobs(Date now);
 
-    int deleteJobsByRun(long runId);
+    int deleteJobsByAsset(long projectCode, long assetId);
+
+    int deleteJobsByDataset(long projectCode, long datasetId);
 }
