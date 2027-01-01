@@ -218,6 +218,7 @@ export function MultimodalDatasetsPage() {
           <Button
             size="sm"
             variant="ghost"
+            isDisabled={record.status === "DELETING"}
             isPending={toggleMutation.isPending && toggleMutation.variables?.id === record.id}
             onClick={() => toggleMutation.mutate(record)}
           >
@@ -226,6 +227,7 @@ export function MultimodalDatasetsPage() {
           <Button
             size="sm"
             variant="ghost"
+            isDisabled={record.status !== "ACTIVE"}
             isPending={rebuildMutation.isPending && rebuildMutation.variables?.id === record.id}
             onClick={() => rebuildMutation.mutate(record)}
           >

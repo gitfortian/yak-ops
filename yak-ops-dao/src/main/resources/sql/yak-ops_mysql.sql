@@ -2057,6 +2057,30 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_source` (
   KEY `idx_yak_ops_mm_source_schedule` (`schedule_enabled`, `next_scan_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+
+CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_scan` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `project_code` BIGINT NOT NULL,
+  `source_id` BIGINT NOT NULL,
+  `dataset_id` BIGINT NOT NULL,
+  `trigger_type` VARCHAR(32) NOT NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'RUNNING',
+  `config_json` TEXT,
+  `continuation_token` TEXT,
+  `pages` INT NOT NULL DEFAULT 0,
+  `counters_json` TEXT,
+  `last_run_id` BIGINT DEFAULT NULL,
+  `error` VARCHAR(1000) DEFAULT NULL,
+  `created_by` VARCHAR(64) DEFAULT NULL,
+  `started_at` DATETIME(3) DEFAULT NULL,
+  `finished_at` DATETIME(3) DEFAULT NULL,
+  `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_yak_ops_mm_scan_source` (`project_code`, `source_id`, `id`),
+  KEY `idx_yak_ops_mm_scan_dataset` (`project_code`, `dataset_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_provider` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `project_code` BIGINT NOT NULL,
@@ -2088,6 +2112,8 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_dataset` (
   `config_json` TEXT,
   `index_generation` INT NOT NULL DEFAULT 1,
   `index_table` VARCHAR(128) DEFAULT NULL,
+  `pending_index_table` VARCHAR(128) DEFAULT NULL,
+  `pending_index_generation` INT DEFAULT NULL,
   `status` VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
   `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -2113,6 +2139,7 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_asset` (
   `current_version_id` BIGINT DEFAULT NULL,
   `current_version_no` INT DEFAULT NULL,
   `last_error` VARCHAR(1000) DEFAULT NULL,
+  `last_seen_scan_id` BIGINT DEFAULT NULL,
   `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),

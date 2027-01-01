@@ -15,6 +15,16 @@ public class MultimodalIndexSupport {
 
     private final DataSourceDao dataSourceDao;
 
+    public MultimodalDatasetPO withIndexTable(MultimodalDatasetPO dataset, String table) {
+        MultimodalDatasetPO copy = new MultimodalDatasetPO();
+        copy.setId(dataset.getId());
+        copy.setProjectCode(dataset.getProjectCode());
+        copy.setIndexTable(table);
+        copy.setIndexGeneration(dataset.getIndexGeneration());
+        copy.setIndexDataSourceId(dataset.getIndexDataSourceId());
+        return copy;
+    }
+
     public DataSource requireDorisDataSource(long projectCode, MultimodalDatasetPO dataset) {
         if (dataset.getIndexDataSourceId() == null) {
             throw new IllegalStateException("检索数据源不存在");

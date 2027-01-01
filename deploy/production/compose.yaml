@@ -13,7 +13,6 @@ x-app-environment: &app-environment
   SPRING_JACKSON_TIME_ZONE: ${SPRING_JACKSON_TIME_ZONE:-UTC}
   DOCKER: "true"
   LOG_BASE: /var/log/yak-ops
-  MULTIMODAL_WORKER_TOKEN: ${MULTIMODAL_WORKER_TOKEN:?Set MULTIMODAL_WORKER_TOKEN in .env}
 
 x-java-service: &java-service
   restart: unless-stopped
@@ -34,6 +33,7 @@ services:
     environment:
       <<: *app-environment
       YAK_OPS_SERVICE: api
+      MULTIMODAL_WORKER_TOKEN: ${MULTIMODAL_WORKER_TOKEN:?Set MULTIMODAL_WORKER_TOKEN in .env}
       YAK_OPS_PLUGIN_DIR: /opt/yak-ops/plugins/cdc
       API_JAVA_OPTS: ${API_JAVA_OPTS:--Xms512m -Xmx2g -XX:+HeapDumpOnOutOfMemoryError -XX:+ExitOnOutOfMemoryError}
       SERVER_PORT: "12345"
@@ -104,7 +104,7 @@ services:
     environment:
       MULTIMODAL_API_BASE: http://api:12345/yak-ops
       MULTIMODAL_WORKER_TOKEN: ${MULTIMODAL_WORKER_TOKEN:?Set MULTIMODAL_WORKER_TOKEN in .env}
-      MULTIMODAL_WORKER_ID: ${MULTIMODAL_WORKER_ID:-multimodal-worker-1}
+      MULTIMODAL_WORKER_ID: ${MULTIMODAL_WORKER_ID:-}
       MULTIMODAL_POLL_INTERVAL: ${MULTIMODAL_POLL_INTERVAL:-2.0}
     depends_on:
       api:

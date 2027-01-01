@@ -100,10 +100,11 @@ class HttpUtils {
     );
   }
 
-  static download(url: string): Promise<Blob> {
+  static download(url: string, options?: { signal?: AbortSignal }): Promise<Blob> {
     return request<Blob>(url, {
       method: "GET",
       responseType: "blob",
+      signal: options?.signal,
     });
   }
 }

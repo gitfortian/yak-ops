@@ -3,7 +3,6 @@ package io.yak.ops.multimodal.source;
 import io.yak.ops.dao.entity.MultimodalSourcePO;
 
 import java.io.File;
-import java.util.List;
 
 public interface FileSourceConnector {
 
@@ -11,7 +10,7 @@ public interface FileSourceConnector {
 
     void test(MultimodalSourcePO source);
 
-    List<RemoteObject> list(MultimodalSourcePO source, String prefix, int maxObjects);
+    SourceObjectPage listPage(MultimodalSourcePO source, String prefix, String continuationToken, int limit);
 
     void download(MultimodalSourcePO source, String key, File target);
 }

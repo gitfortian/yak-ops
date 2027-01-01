@@ -7,6 +7,7 @@ import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalJobPO;
 import io.yak.ops.dao.entity.MultimodalProviderPO;
 import io.yak.ops.dao.entity.MultimodalRunPO;
+import io.yak.ops.dao.entity.MultimodalScanPO;
 import io.yak.ops.dao.entity.MultimodalSourcePO;
 import io.yak.ops.multimodal.api.dto.DatasetConfig;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
@@ -15,6 +16,7 @@ import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.JobVO;
 import io.yak.ops.multimodal.api.vo.ProviderVO;
 import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.api.vo.SourceScanVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.config.MultimodalProperties;
 
@@ -86,6 +88,40 @@ public class MultimodalViewFactory {
 
     public String importRequestJson(ImportRequest request) {
         return JSONUtils.toJsonString(request);
+    }
+
+    public String mapJson(Map<String, Object> map) {
+        return JSONUtils.toJsonString(map == null ? new HashMap<>() : map);
+    }
+
+    public SourceScanVO toScanVO(MultimodalScanPO po) {
+        SourceScanVO vo = new SourceScanVO();
+        vo.setId(po.getId());
+        vo.setProjectCode(po.getProjectCode());
+        vo.setSourceId(po.getSourceId());
+        vo.setDatasetId(po.getDatasetId());
+        vo.setTriggerType(po.getTriggerType());
+        vo.setStatus(po.getStatus());
+        ImportRequest config = parseImportRequest(po.getConfigJson());
+        if (config != null) {
+            vo.setPrefix(config.getPrefix());
+            vo.setIncludeExtensions(config.getIncludeExtensions());
+            vo.setExcludeExtensions(config.getExcludeExtensions());
+            vo.setMaxObjects(config.getMaxObjects());
+            vo.setDeleteMissing(Boolean.TRUE.equals(config.getDeleteMissing()));
+        }
+        vo.setPages(po.getPages());
+        vo.setHasMore(!MultimodalConstants.STATUS_SUCCEEDED.equalsIgnoreCase(po.getStatus())
+                && !MultimodalConstants.STATUS_CANCELLED.equalsIgnoreCase(po.getStatus()));
+        vo.setCounters(parseMap(po.getCountersJson()));
+        vo.setLastRunId(po.getLastRunId());
+        vo.setError(po.getError());
+        vo.setCreatedBy(po.getCreatedBy());
+        vo.setStartedAt(po.getStartedAt());
+        vo.setFinishedAt(po.getFinishedAt());
+        vo.setCreateTime(po.getCreateTime());
+        vo.setUpdateTime(po.getUpdateTime());
+        return vo;
     }
 
     public DatasetVO toDatasetVO(MultimodalDatasetPO po) {

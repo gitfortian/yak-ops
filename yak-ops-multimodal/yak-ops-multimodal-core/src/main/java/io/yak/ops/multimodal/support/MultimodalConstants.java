@@ -30,6 +30,8 @@ public final class MultimodalConstants {
     public static final String STATUS_DELETED = "DELETED";
     public static final String STATUS_ACTIVE = "ACTIVE";
 
+    public static final String STATUS_CANCELLED = "CANCELLED";
+
     public static final String PROVIDER_EMBEDDING = "EMBEDDING";
     public static final String PROVIDER_ASR = "ASR";
     public static final String PROVIDER_VISION = "VISION";

@@ -46,14 +46,20 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MultimodalAssetServiceImpl extends BaseServiceImpl implements MultimodalAssetService {
@@ -67,6 +73,7 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
     private final MultimodalPayloadBuilder payloadBuilder;
     private final MultimodalViewFactory viewFactory;
     private final MultimodalProperties properties;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     public IPage<AssetVO> listAssets(long projectCode, Long datasetId, String keyword, String status, String modality,
@@ -104,6 +111,9 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
             throw new IllegalArgumentException("数据集不可用");
         }
+        if (StringUtils.isNotBlank(dataset.getPendingIndexTable())) {
+            throw new IllegalArgumentException("数据集索引重建中，请稍后再试");
+        }
         if (assetDao.countAssetsByDataset(projectCode, datasetId) >= properties.getMaxAssetsPerDataset()) {
             throw new IllegalArgumentException("数据集资产数量已达上限");
         }
@@ -120,7 +130,9 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
             if (duplicated != null) {
                 MultimodalAssetPO existing = assetDao.queryAssetByIdAndProject(
                         duplicated.getAssetId(), projectCode);
-                if (existing != null && !MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(existing.getStatus())) {
+                if (existing != null
+                        && !MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(existing.getStatus())
+                        && !MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(existing.getStatus())) {
                     return viewFactory.toAssetVO(existing, duplicated);
                 }
             }
@@ -252,7 +264,7 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AssetVO reprocess(long projectCode, long assetId, String userName) {
-        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(assetId, projectCode);
+        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProjectForUpdate(assetId, projectCode);
         if (asset == null) {
             throw new MultimodalNotFoundException("资产不存在: " + assetId);
         }
@@ -264,17 +276,20 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
             throw new IllegalArgumentException("数据集不可用");
         }
+        if (StringUtils.isNotBlank(dataset.getPendingIndexTable())) {
+            throw new IllegalArgumentException("数据集索引重建中，请稍后再试");
+        }
         MultimodalAssetVersionPO version = asset.getCurrentVersionId() == null ? null
                 : assetDao.queryVersionById(asset.getCurrentVersionId());
         if (version == null) {
             throw new IllegalStateException("资产没有可重处理的版本");
         }
+        jobService.cancelJobsForAsset(projectCode, assetId);
         List<MultimodalArtifactPO> artifacts = assetDao.listArtifactsByVersion(version.getId());
+        List<String> artifactKeys = new ArrayList<>();
         for (MultimodalArtifactPO artifact : artifacts) {
-            try {
-                blobStorageService.delete(artifact.getStorageKey());
-            } catch (Exception ignored) {
-                // 产物文件已被清理时忽略。
+            if (StringUtils.isNotBlank(artifact.getStorageKey())) {
+                artifactKeys.add(artifact.getStorageKey());
             }
         }
         assetDao.deleteChunksByVersion(version.getId());
@@ -292,6 +307,7 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
                 MultimodalConstants.JOB_EXTRACT,
                 payloadBuilder.extractPayload(dataset, asset, version, asset.getName()));
         jobService.refreshRun(run.getId());
+        deleteBlobsAfterCommit(artifactKeys);
         return viewFactory.toAssetVO(asset, version);
     }
 
@@ -322,7 +338,7 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(long projectCode, long assetId, String userName) {
-        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(assetId, projectCode);
+        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProjectForUpdate(assetId, projectCode);
         if (asset == null) {
             throw new MultimodalNotFoundException("资产不存在: " + assetId);
         }
@@ -369,17 +385,21 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         if (uniqueIds.size() > properties.getMaxBatchSize()) {
             throw new IllegalArgumentException("单次批量操作数量不能超过 " + properties.getMaxBatchSize());
         }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
         int submitted = 0;
         int skipped = 0;
         int failed = 0;
         List<Map<String, Object>> errors = new ArrayList<>();
         for (Long assetId : uniqueIds) {
             try {
-                if (reprocess) {
-                    reprocess(projectCode, assetId, userName);
-                } else {
-                    delete(projectCode, assetId, userName);
-                }
+                template.execute(status -> {
+                    if (reprocess) {
+                        reprocess(projectCode, assetId, userName);
+                    } else {
+                        delete(projectCode, assetId, userName);
+                    }
+                    return null;
+                });
                 submitted++;
             } catch (MultimodalNotFoundException exception) {
                 skipped++;
@@ -399,6 +419,34 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
         result.put("failed", failed);
         result.put("errors", errors);
         return result;
+    }
+
+    private void deleteBlobsAfterCommit(List<String> keys) {
+        if (keys == null || keys.isEmpty()) {
+            return;
+        }
+        Runnable task = () -> {
+            for (String key : keys) {
+                try {
+                    if (blobStorageService.exists(key)) {
+                        blobStorageService.delete(key);
+                    }
+                } catch (Exception exception) {
+                    log.warn("清理产物文件失败 key={}: {}", key, exception.getMessage());
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
     }
 
     private void insertAssetVersionLineage(long projectCode, long assetId, long versionId, Date now) {
@@ -443,10 +491,17 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
             upload.sha256 = MultimodalDigest.sha256(temp);
             return upload;
         } catch (IOException exception) {
-            if (temp != null && temp.exists()) {
-                temp.delete();
-            }
+            deleteTempQuietly(temp);
             throw new IllegalStateException("保存上传文件失败: " + exception.getMessage(), exception);
+        } catch (RuntimeException exception) {
+            deleteTempQuietly(temp);
+            throw exception;
+        }
+    }
+
+    private void deleteTempQuietly(File temp) {
+        if (temp != null && temp.exists()) {
+            temp.delete();
         }
     }
 

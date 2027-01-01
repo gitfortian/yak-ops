@@ -59,32 +59,39 @@ public class DorisRetrievalIndex implements RetrievalIndex {
     @Override
     public void replaceAssetChunks(MultimodalDatasetPO dataset, DataSource dataSource, long assetId, long versionId,
                                    List<IndexChunk> chunks) {
-        deleteAsset(dataset, dataSource, assetId);
-        if (chunks == null || chunks.isEmpty()) {
-            return;
-        }
         String table = requireTable(dataset);
-        String insertPrefix = "INSERT INTO `" + table + "` (`project_code`, `dataset_id`, `asset_id`, `version_id`, "
-                + "`chunk_id`, `modality`, `text`, `embedding`, `locator_json`, `metadata_json`, `create_time`) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ";
-        String insertSuffix = ", ?, ?, NOW())";
         try (Connection connection = open(dataSource)) {
             connection.setAutoCommit(false);
             try {
-                for (IndexChunk chunk : chunks) {
-                    String vector = vectorLiteral(chunk.getEmbedding());
-                    String sql = insertPrefix + (vector == null ? "NULL" : vector) + insertSuffix;
-                    try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                        statement.setLong(1, dataset.getProjectCode());
-                        statement.setLong(2, dataset.getId());
-                        statement.setLong(3, assetId);
-                        statement.setLong(4, versionId);
-                        statement.setString(5, chunk.getChunkId());
-                        statement.setString(6, chunk.getModality());
-                        statement.setString(7, chunk.getText());
-                        statement.setString(8, chunk.getLocatorJson());
-                        statement.setString(9, chunk.getMetadataJson());
-                        statement.executeUpdate();
+                try (
+                        PreparedStatement delete = connection.prepareStatement(
+                                "DELETE FROM `" + table
+                                        + "` WHERE project_code = ? AND dataset_id = ? AND asset_id = ?")) {
+                    delete.setLong(1, dataset.getProjectCode());
+                    delete.setLong(2, dataset.getId());
+                    delete.setLong(3, assetId);
+                    delete.executeUpdate();
+                }
+                if (chunks != null) {
+                    String insertPrefix = "INSERT INTO `" + table + "` (`project_code`, `dataset_id`, `asset_id`, "
+                            + "`version_id`, `chunk_id`, `modality`, `text`, `embedding`, `locator_json`, "
+                            + "`metadata_json`, `create_time`) VALUES (?, ?, ?, ?, ?, ?, ?, ";
+                    String insertSuffix = ", ?, ?, NOW())";
+                    for (IndexChunk chunk : chunks) {
+                        String vector = vectorLiteral(chunk.getEmbedding());
+                        String sql = insertPrefix + (vector == null ? "NULL" : vector) + insertSuffix;
+                        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                            statement.setLong(1, dataset.getProjectCode());
+                            statement.setLong(2, dataset.getId());
+                            statement.setLong(3, assetId);
+                            statement.setLong(4, versionId);
+                            statement.setString(5, chunk.getChunkId());
+                            statement.setString(6, chunk.getModality());
+                            statement.setString(7, chunk.getText());
+                            statement.setString(8, chunk.getLocatorJson());
+                            statement.setString(9, chunk.getMetadataJson());
+                            statement.executeUpdate();
+                        }
                     }
                 }
                 connection.commit();
@@ -150,8 +157,8 @@ public class DorisRetrievalIndex implements RetrievalIndex {
             if (i > 0) {
                 sql.append(" OR ");
             }
-            sql.append("LOWER(text) LIKE ?");
-            params.add("%" + terms.get(i).toLowerCase(Locale.ROOT) + "%");
+            sql.append("LOWER(text) LIKE ? ESCAPE '!'");
+            params.add("%" + likeTerm(terms.get(i).toLowerCase(Locale.ROOT)) + "%");
         }
         sql.append(") LIMIT ?");
         params.add(Math.max(limit * 5, 50));
@@ -287,6 +294,10 @@ public class DorisRetrievalIndex implements RetrievalIndex {
             }
         }
         return score;
+    }
+
+    private String likeTerm(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     private List<String> terms(String query) {

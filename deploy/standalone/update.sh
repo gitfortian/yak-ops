@@ -70,6 +70,7 @@ deployment_bootstrap
 deployment_tags
 export YAK_OPS_IMAGE_TAG="${NEW_COMMIT}"
 export YAK_OPS_ASSET_VERSION="${NEW_COMMIT}"
+export YAK_MULTIMODAL_WORKER_IMAGE_TAG="${NEW_COMMIT}"
 
 compose() {
   docker compose \
@@ -93,6 +94,14 @@ if [[ -n "${PREVIOUS_CONTAINER}" ]]; then
     PREVIOUS_TAG="${PREVIOUS_IMAGE#yak-ops-standalone:}"
   fi
 fi
+PREVIOUS_WORKER_TAG=""
+PREVIOUS_WORKER_CONTAINER="$(compose ps -a -q yak-ops-multimodal-worker 2>/dev/null || true)"
+if [[ -n "${PREVIOUS_WORKER_CONTAINER}" ]]; then
+  PREVIOUS_WORKER_IMAGE="$(docker inspect --format '{{.Config.Image}}' "${PREVIOUS_WORKER_CONTAINER}" 2>/dev/null || true)"
+  if [[ "${PREVIOUS_WORKER_IMAGE}" == yak-ops-multimodal-worker:* ]]; then
+    PREVIOUS_WORKER_TAG="${PREVIOUS_WORKER_IMAGE#yak-ops-multimodal-worker:}"
+  fi
+fi
 
 # Pull and validate the gateway before changing any running services.
 if ! docker image inspect nginx:1.28-alpine >/dev/null 2>&1; then
@@ -104,10 +113,14 @@ if [[ -n "${PREVIOUS_CONTAINER}" && "${PREVIOUS_TAG}" == "${NEW_COMMIT}" ]]; the
   docker image tag "$(docker inspect --format '{{.Image}}' "${PREVIOUS_CONTAINER}")" "yak-ops-standalone:rollback-${NEW_COMMIT}"
   PREVIOUS_TAG="rollback-${NEW_COMMIT}"
 fi
+if [[ -n "${PREVIOUS_WORKER_CONTAINER}" && "${PREVIOUS_WORKER_TAG}" == "${NEW_COMMIT}" ]]; then
+  docker image tag "$(docker inspect --format '{{.Image}}' "${PREVIOUS_WORKER_CONTAINER}")" "yak-ops-multimodal-worker:rollback-${NEW_COMMIT}"
+  PREVIOUS_WORKER_TAG="rollback-${NEW_COMMIT}"
+fi
 
-echo "[2/5] Building image yak-ops-standalone:${NEW_COMMIT}..."
-if ! compose build yak-ops; then
-  echo "Docker image build failed. The currently running container was not replaced." >&2
+echo "[2/5] Building images yak-ops-standalone:${NEW_COMMIT} and yak-ops-multimodal-worker:${NEW_COMMIT}..."
+if ! compose build yak-ops yak-ops-multimodal-worker; then
+  echo "Docker image build failed. The currently running containers were not replaced." >&2
   exit 1
 fi
 
@@ -180,11 +193,17 @@ rollback_application() {
       && docker image inspect "yak-ops-standalone:${PREVIOUS_TAG}" >/dev/null 2>&1; then
     echo "Rolling back the application image to ${PREVIOUS_TAG}..."
     export YAK_OPS_IMAGE_TAG="${PREVIOUS_TAG}"
-    if ! compose up -d --no-build --no-deps --force-recreate yak-ops \
+    local rollback_services=(yak-ops)
+    if [[ -n "${PREVIOUS_WORKER_TAG}" && "${PREVIOUS_WORKER_TAG}" != "${NEW_COMMIT}" ]] \
+        && docker image inspect "yak-ops-multimodal-worker:${PREVIOUS_WORKER_TAG}" >/dev/null 2>&1; then
+      export YAK_MULTIMODAL_WORKER_IMAGE_TAG="${PREVIOUS_WORKER_TAG}"
+      rollback_services+=(yak-ops-multimodal-worker)
+    fi
+    if ! compose up -d --no-build --no-deps --force-recreate "${rollback_services[@]}" \
         || ! compose up -d --no-build --no-deps gateway \
         || ! wait_for_healthy; then
       echo "The previous application image was restored, but its health check did not pass." >&2
-      compose logs --tail=120 yak-ops >&2 || true
+      compose logs --tail=120 yak-ops yak-ops-multimodal-worker >&2 || true
     fi
   else
     echo "No previous application image is available for automatic rollback." >&2
@@ -192,10 +211,10 @@ rollback_application() {
 }
 
 echo "[4/5] Recreating the application and gateway (persistent data are retained)..."
-if ! compose up -d --no-build mysql yak-ops \
+if ! compose up -d --no-build mysql yak-ops yak-ops-multimodal-worker \
     || ! compose up -d --no-build --no-deps --force-recreate gateway \
     || ! wait_for_healthy; then
-  compose logs --tail=120 yak-ops gateway >&2 || true
+  compose logs --tail=120 yak-ops yak-ops-multimodal-worker gateway >&2 || true
   rollback_application
   exit 1
 fi
@@ -261,6 +280,7 @@ fi
 
 printf '%s\n' "${NEW_COMMIT}" > "${VERSION_FILE}"
 printf '%s\n' "${NEW_COMMIT}" > "${BACKEND_VERSION}"
+printf '%s\n' "${NEW_COMMIT}" > "${MULTIMODAL_WORKER_VERSION}"
 
 if [[ -f "${AGENT_ENABLED}" ]]; then
   if ! agent_deploy "${NEW_COMMIT}"; then

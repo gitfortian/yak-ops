@@ -15,9 +15,10 @@ from yak_ops_mm_worker.client import (
 
 
 class FakeResponse:
-    def __init__(self, payload=b"", chunks=None):
+    def __init__(self, payload=b"", chunks=None, headers=None):
         self.payload = payload
         self.chunks = list(chunks) if chunks is not None else None
+        self.headers = headers or {}
 
     def read(self, amount=-1):
         if self.chunks is not None:
@@ -188,6 +189,20 @@ class ClientProtocolTest(unittest.TestCase):
             "http://platform.test/yak-ops/internal/multimodal/blobs?key=multimodal%2F1%2Fa%20b.txt",
         )
         self.assertEqual(headers_lower(request)["x-multimodal-worker-token"], "token-1")
+
+    def test_download_blob_rejects_json_error_envelope(self):
+        client = self.make_client()
+        response = FakeResponse(
+            b'{"code":1406001,"msg":"blob missing"}',
+            headers={"Content-Type": "application/json;charset=UTF-8"},
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            destination = Path(temp_dir) / "raw.txt"
+            with mock.patch("urllib.request.urlopen", return_value=response):
+                with self.assertRaises(ClientError) as context:
+                    client.download_blob("multimodal/1/raw/a.txt", destination)
+            self.assertIn("blob missing", str(context.exception))
+            self.assertFalse(destination.exists())
 
     def test_heartbeat_complete_and_fail_payloads(self):
         client = self.make_client()

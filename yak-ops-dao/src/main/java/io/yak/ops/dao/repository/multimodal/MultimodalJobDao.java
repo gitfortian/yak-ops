@@ -18,6 +18,8 @@ public interface MultimodalJobDao {
 
     MultimodalRunPO queryRunById(long id);
 
+    MultimodalRunPO queryRunByIdForUpdate(long id);
+
     MultimodalRunPO queryRunByIdAndProject(long id, long projectCode);
 
     IPage<MultimodalRunPO> queryRunPage(Page<MultimodalRunPO> page, long projectCode, Long datasetId,
@@ -30,6 +32,8 @@ public interface MultimodalJobDao {
     MultimodalJobPO queryJobByIdAndProject(long id, long projectCode);
 
     List<MultimodalJobPO> listJobsByRun(long runId);
+
+    List<MultimodalJobPO> listJobsByAsset(long projectCode, long assetId);
 
     List<MultimodalJobPO> listJobsByRunAndStatus(long runId, String status);
 
@@ -45,7 +49,11 @@ public interface MultimodalJobDao {
 
     boolean failJobFinal(long jobId, String workerId, String error, Date now);
 
-    boolean requeueJob(long jobId, String error, Date now);
+    boolean requeueJob(long jobId, String workerId, String error, Date now);
+
+    boolean failExpiredJob(long jobId, String leaseOwner, String error, Date now);
+
+    boolean requeueExpiredJob(long jobId, String leaseOwner, String error, Date now);
 
     int requeueExpired(Date now);
 

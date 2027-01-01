@@ -12,4 +12,6 @@ public interface MultimodalLineageDao {
                                            List<Long> artifactIds);
 
     int deleteByAsset(long projectCode, long assetId, List<Long> versionIds, List<Long> artifactIds);
+
+    int deleteChunkEdgesByVersion(long projectCode, long versionId);
 }

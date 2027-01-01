@@ -47,6 +47,11 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     }
 
     @Override
+    public MultimodalRunPO queryRunByIdForUpdate(long id) {
+        return runMapper.selectOne(new QueryWrapper<MultimodalRunPO>().eq("id", id).last("FOR UPDATE"));
+    }
+
+    @Override
     public MultimodalRunPO queryRunByIdAndProject(long id, long projectCode) {
         return runMapper.selectOne(new QueryWrapper<MultimodalRunPO>()
                 .eq("id", id).eq("project_code", projectCode));
@@ -88,6 +93,12 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     public List<MultimodalJobPO> listJobsByRun(long runId) {
         return jobMapper.selectList(new QueryWrapper<MultimodalJobPO>()
                 .eq("run_id", runId).orderByAsc("id"));
+    }
+
+    @Override
+    public List<MultimodalJobPO> listJobsByAsset(long projectCode, long assetId) {
+        return jobMapper.selectList(new QueryWrapper<MultimodalJobPO>()
+                .eq("project_code", projectCode).eq("asset_id", assetId));
     }
 
     @Override
@@ -169,6 +180,7 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     public boolean failJobFinal(long jobId, String workerId, String error, Date now) {
         UpdateWrapper<MultimodalJobPO> update = new UpdateWrapper<MultimodalJobPO>()
                 .eq("id", jobId)
+                .eq("status", "RUNNING")
                 .set("status", "FAILED")
                 .set("error", error)
                 .set("lease_owner", null)
@@ -182,15 +194,54 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     }
 
     @Override
-    public boolean requeueJob(long jobId, String error, Date now) {
-        return jobMapper.update(null, new UpdateWrapper<MultimodalJobPO>()
+    public boolean requeueJob(long jobId, String workerId, String error, Date now) {
+        UpdateWrapper<MultimodalJobPO> update = new UpdateWrapper<MultimodalJobPO>()
                 .eq("id", jobId)
-                .in("status", "RUNNING", "PENDING")
+                .eq("status", "RUNNING")
                 .set("status", "PENDING")
                 .set("error", error)
                 .set("lease_owner", null)
                 .set("lease_expires_at", null)
-                .set("update_time", now)) > 0;
+                .set("update_time", now);
+        if (workerId != null) {
+            update.eq("lease_owner", workerId);
+        }
+        return jobMapper.update(null, update) > 0;
+    }
+
+    @Override
+    public boolean failExpiredJob(long jobId, String leaseOwner, String error, Date now) {
+        UpdateWrapper<MultimodalJobPO> update = new UpdateWrapper<MultimodalJobPO>()
+                .eq("id", jobId)
+                .eq("status", "RUNNING")
+                .lt("lease_expires_at", now)
+                .set("status", "FAILED")
+                .set("error", error)
+                .set("lease_owner", null)
+                .set("lease_expires_at", null)
+                .set("finished_at", now)
+                .set("update_time", now);
+        if (leaseOwner != null) {
+            update.eq("lease_owner", leaseOwner);
+        }
+        return jobMapper.update(null, update) > 0;
+    }
+
+    @Override
+    public boolean requeueExpiredJob(long jobId, String leaseOwner, String error, Date now) {
+        UpdateWrapper<MultimodalJobPO> update = new UpdateWrapper<MultimodalJobPO>()
+                .eq("id", jobId)
+                .eq("status", "RUNNING")
+                .lt("lease_expires_at", now)
+                .set("status", "PENDING")
+                .set("error", error)
+                .set("lease_owner", null)
+                .set("lease_expires_at", null)
+                .set("update_time", now);
+        if (leaseOwner != null) {
+            update.eq("lease_owner", leaseOwner);
+        }
+        return jobMapper.update(null, update) > 0;
     }
 
     @Override
@@ -226,7 +277,8 @@ public class MultimodalJobDaoImpl implements MultimodalJobDao {
     @Override
     public int deleteJobsByAsset(long projectCode, long assetId) {
         return jobMapper.delete(new QueryWrapper<MultimodalJobPO>()
-                .eq("project_code", projectCode).eq("asset_id", assetId));
+                .eq("project_code", projectCode).eq("asset_id", assetId)
+                .in("status", "PENDING", "RUNNING"));
     }
 
     @Override

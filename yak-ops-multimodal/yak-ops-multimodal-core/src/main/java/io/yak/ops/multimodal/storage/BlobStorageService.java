@@ -99,12 +99,17 @@ public class BlobStorageService {
 
     public File downloadToTemp(String logicalKey) {
         validateKey(logicalKey);
+        File temp = null;
         try {
-            File temp = File.createTempFile("yak-mm-read-", ".tmp");
+            temp = File.createTempFile("yak-mm-read-", ".tmp");
             storageOperator.download(resolve(logicalKey), temp.getAbsolutePath(), true);
             return temp;
         } catch (IOException exception) {
+            deleteQuietly(temp);
             throw new IllegalStateException("读取临时文件失败: " + exception.getMessage(), exception);
+        } catch (RuntimeException exception) {
+            deleteQuietly(temp);
+            throw exception;
         }
     }
 

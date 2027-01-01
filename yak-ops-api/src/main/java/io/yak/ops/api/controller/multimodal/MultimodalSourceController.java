@@ -10,7 +10,8 @@ import io.yak.ops.dao.entity.User;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
 import io.yak.ops.multimodal.api.dto.SourceScheduleRequest;
-import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.api.vo.SourceImportResultVO;
+import io.yak.ops.multimodal.api.vo.SourceScanVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.service.MultimodalSourceService;
 import io.yak.ops.multimodal.source.RemoteObject;
@@ -122,15 +123,51 @@ public class MultimodalSourceController extends BaseController {
         return Result.success(sourceService.testSource(projectCode, id));
     }
 
-    @Operation(summary = "importMultimodalSource", description = "Import files from a source into a multimodal dataset")
+    @Operation(summary = "importMultimodalSource", description = "Start a paged import scan from a source into a multimodal dataset")
     @PostMapping("/{id}/import")
     @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_IMPORT)
-    public Result<RunVO> importSource(
-                                      @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
-                                      @PathVariable("projectCode") long projectCode,
-                                      @PathVariable("id") long id,
-                                      @RequestBody ImportRequest request) {
+    public Result<SourceImportResultVO> importSource(
+                                                     @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                     @PathVariable("projectCode") long projectCode,
+                                                     @PathVariable("id") long id,
+                                                     @RequestBody ImportRequest request) {
         projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
         return Result.success(sourceService.importObjects(projectCode, id, request, loginUser.getUserName()));
+    }
+
+    @Operation(summary = "listMultimodalSourceScans", description = "List recent scan sessions of a file source")
+    @GetMapping("/{id}/scans")
+    public Result<List<SourceScanVO>> listScans(
+                                                @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                @PathVariable("projectCode") long projectCode,
+                                                @PathVariable("id") long id,
+                                                @RequestParam(value = "limit", required = false) Integer limit) {
+        projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
+        return Result.success(sourceService.listScans(projectCode, id, limit));
+    }
+
+    @Operation(summary = "resumeMultimodalSourceScan", description = "Process the next page of a scan session")
+    @PostMapping("/{id}/scans/{scanId}/resume")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_SCAN_RESUME)
+    public Result<SourceImportResultVO> resumeScan(
+                                                   @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                   @PathVariable("projectCode") long projectCode,
+                                                   @PathVariable("id") long id,
+                                                   @PathVariable("scanId") long scanId) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.resumeScan(
+                projectCode, id, scanId, loginUser.getUserName()));
+    }
+
+    @Operation(summary = "cancelMultimodalSourceScan", description = "Cancel an unfinished scan session")
+    @PostMapping("/{id}/scans/{scanId}/cancel")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_SCAN_CANCEL)
+    public Result<SourceScanVO> cancelScan(
+                                           @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                           @PathVariable("projectCode") long projectCode,
+                                           @PathVariable("id") long id,
+                                           @PathVariable("scanId") long scanId) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.cancelScan(projectCode, id, scanId));
     }
 }

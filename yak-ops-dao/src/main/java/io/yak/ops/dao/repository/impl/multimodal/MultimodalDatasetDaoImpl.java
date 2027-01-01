@@ -7,11 +7,13 @@ import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.Date;
 import java.util.List;
 
 import org.springframework.stereotype.Repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
@@ -30,6 +32,21 @@ public class MultimodalDatasetDaoImpl extends BaseDao<MultimodalDatasetPO, Multi
     public MultimodalDatasetPO queryByIdAndProject(long id, long projectCode) {
         return mybatisMapper.selectOne(new QueryWrapper<MultimodalDatasetPO>()
                 .eq("id", id).eq("project_code", projectCode));
+    }
+
+    @Override
+    public MultimodalDatasetPO queryByIdAndProjectForUpdate(long id, long projectCode) {
+        return mybatisMapper.selectOne(new QueryWrapper<MultimodalDatasetPO>()
+                .eq("id", id).eq("project_code", projectCode).last("FOR UPDATE"));
+    }
+
+    @Override
+    public int updateIndexTable(long id, long projectCode, int generation, String table, Date now) {
+        return mybatisMapper.update(null, new UpdateWrapper<MultimodalDatasetPO>()
+                .eq("id", id).eq("project_code", projectCode)
+                .set("index_generation", generation)
+                .set("index_table", table)
+                .set("update_time", now));
     }
 
     @Override

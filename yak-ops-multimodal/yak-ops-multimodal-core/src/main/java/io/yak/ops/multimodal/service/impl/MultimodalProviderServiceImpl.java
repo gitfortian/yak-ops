@@ -1,7 +1,9 @@
 package io.yak.ops.multimodal.service.impl;
 
 import io.yak.ops.common.service.BaseServiceImpl;
+import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalProviderPO;
+import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalProviderDao;
 import io.yak.ops.multimodal.api.dto.ProviderRequest;
 import io.yak.ops.multimodal.api.vo.ProviderVO;
@@ -35,6 +37,7 @@ import lombok.RequiredArgsConstructor;
 public class MultimodalProviderServiceImpl extends BaseServiceImpl implements MultimodalProviderService {
 
     private final MultimodalProviderDao providerDao;
+    private final MultimodalDatasetDao datasetDao;
     private final MultimodalViewFactory viewFactory;
     private final EmbeddingProvider embeddingProvider;
     private final AsrProvider asrProvider;
@@ -75,6 +78,13 @@ public class MultimodalProviderServiceImpl extends BaseServiceImpl implements Mu
             throw new MultimodalNotFoundException("模型 Provider 不存在: " + id);
         }
         ValidatedProvider values = validate(projectCode, request, id);
+        boolean bindingChange = !StringUtils.equalsIgnoreCase(existing.getType(), values.type)
+                || !StringUtils.equals(existing.getModel(), values.model)
+                || (MultimodalConstants.PROVIDER_EMBEDDING.equals(values.type)
+                        && !java.util.Objects.equals(existing.getDimensions(), values.dimensions));
+        if (bindingChange && isReferenced(projectCode, id)) {
+            throw new IllegalArgumentException("Provider 正被数据集引用，不能修改类型、模型或向量维度");
+        }
         existing.setName(values.name);
         existing.setType(values.type);
         existing.setBaseUrl(values.baseUrl);
@@ -95,6 +105,9 @@ public class MultimodalProviderServiceImpl extends BaseServiceImpl implements Mu
         MultimodalProviderPO existing = providerDao.queryByIdAndProject(id, projectCode);
         if (existing == null) {
             throw new MultimodalNotFoundException("模型 Provider 不存在: " + id);
+        }
+        if (isReferenced(projectCode, id)) {
+            throw new IllegalArgumentException("Provider 正被数据集引用，无法删除");
         }
         providerDao.deleteById(id);
     }
@@ -131,6 +144,16 @@ public class MultimodalProviderServiceImpl extends BaseServiceImpl implements Mu
             throw new IllegalArgumentException("模型 Provider 类型不匹配，需要 " + expectedType);
         }
         return provider;
+    }
+
+    private boolean isReferenced(long projectCode, long providerId) {
+        for (MultimodalDatasetPO dataset : datasetDao.listByProject(projectCode)) {
+            if (Long.valueOf(providerId).equals(dataset.getEmbeddingProviderId())
+                    || Long.valueOf(providerId).equals(dataset.getAsrProviderId())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ValidatedProvider validate(long projectCode, ProviderRequest request, Long excludeId) {

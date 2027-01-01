@@ -50,7 +50,7 @@ public class MultimodalWorkerServiceImpl implements MultimodalWorkerService {
 
     @Override
     public void downloadBlob(String key, HttpServletResponse response) {
-        blobStorageService.validateKey(key);
+        validateWorkerKey(key, false);
         File temp = blobStorageService.downloadToTemp(key);
         try {
             response.setStatus(HttpServletResponse.SC_OK);
@@ -79,12 +79,25 @@ public class MultimodalWorkerServiceImpl implements MultimodalWorkerService {
 
     @Override
     public Map<String, Object> uploadBlob(String key, InputStream inputStream) {
-        blobStorageService.validateKey(key);
+        validateWorkerKey(key, true);
         BlobStorageService.StoredBlob blob = blobStorageService.store(inputStream, key);
         Map<String, Object> result = new HashMap<>();
         result.put("key", blob.getKey());
         result.put("sha256", blob.getSha256());
         result.put("size", blob.getSize());
         return result;
+    }
+
+    private void validateWorkerKey(String key, boolean artifactOnly) {
+        blobStorageService.validateKey(key);
+        if (artifactOnly) {
+            if (!key.matches("multimodal/\\d+/artifacts/.+")) {
+                throw new IllegalArgumentException("Worker 仅允许写入解析产物目录");
+            }
+            return;
+        }
+        if (!key.matches("multimodal/\\d+/(raw|artifacts)/.+")) {
+            throw new IllegalArgumentException("Worker 仅允许读取多模态文件");
+        }
     }
 }

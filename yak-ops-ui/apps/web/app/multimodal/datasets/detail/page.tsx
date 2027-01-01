@@ -28,6 +28,7 @@ import {
 import {
   datasetStatusLabel,
   formatFileSize,
+  runStatusLabel,
   statusTone,
   visibilityLabel,
 } from "@/service/multimodal/format";
@@ -207,6 +208,7 @@ export function MultimodalDatasetDetailPage() {
             <Button
               size="sm"
               variant="secondary"
+              isDisabled={dataset.status === "DELETING"}
               isPending={toggleMutation.isPending}
               onClick={() => toggleMutation.mutate(dataset.status !== "ACTIVE")}
             >
@@ -214,6 +216,7 @@ export function MultimodalDatasetDetailPage() {
             </Button>
             <Button
               size="sm"
+              isDisabled={dataset.status !== "ACTIVE"}
               isPending={rebuildMutation.isPending}
               onClick={() => rebuildMutation.mutate(dataset.id)}
             >
@@ -294,7 +297,7 @@ export function MultimodalDatasetDetailPage() {
                   value={
                     statsQuery.data.lastRunStatus ? (
                       <Badge tone={statusTone(statsQuery.data.lastRunStatus)}>
-                        {statsQuery.data.lastRunStatus}
+                        {runStatusLabel(statsQuery.data.lastRunStatus)}
                       </Badge>
                     ) : (
                       "-"

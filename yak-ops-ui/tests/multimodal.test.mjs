@@ -20,6 +20,7 @@ import {
   parseListInput,
   providerTypeLabel,
   runStatusLabel,
+  scanStatusLabel,
   searchModeLabel,
   sourceTypeLabel,
   statusTone,
@@ -51,10 +52,19 @@ test("multimodal labels and status tones stay user-facing", () => {
   assert.equal(modalityLabel("UNKNOWN"), "UNKNOWN");
   assert.equal(assetStatusLabel("READY"), "已就绪");
   assert.equal(datasetStatusLabel("ACTIVE"), "可用");
+  assert.equal(datasetStatusLabel("DISABLED"), "已停用");
   assert.equal(runStatusLabel("PARTIAL"), "部分成功");
   assert.equal(triggerTypeLabel("IMPORT"), "文件源导入");
   assert.equal(triggerTypeLabel("SCHEDULE"), "定时扫描");
+  assert.equal(triggerTypeLabel("DELETE"), "删除");
+  assert.equal(triggerTypeLabel("RETRY"), "重试任务");
   assert.equal(runStatusLabel("SKIPPED"), "已跳过");
+  assert.equal(scanStatusLabel("RUNNING"), "进行中");
+  assert.equal(scanStatusLabel("SUCCEEDED"), "已完成");
+  assert.equal(scanStatusLabel("FAILED"), "失败");
+  assert.equal(scanStatusLabel("CANCELLED"), "已取消");
+  assert.equal(scanStatusLabel("PARTIAL"), "部分成功");
+  assert.equal(scanStatusLabel("SKIPPED"), "已跳过");
   assert.equal(jobTypeLabel("ENRICH_INDEX"), "索引写入");
   assert.equal(providerTypeLabel("EMBEDDING"), "Embedding 向量");
   assert.equal(sourceTypeLabel("OSS"), "OSS");

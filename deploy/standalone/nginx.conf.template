@@ -38,6 +38,10 @@ server {
         add_header X-Accel-Buffering no;
     }
 
+    location ^~ /yak-ops/internal/multimodal/ {
+        return 404;
+    }
+
     location / {
         set $backend_upstream yak-ops:${SERVER_PORT};
         proxy_pass http://$backend_upstream;

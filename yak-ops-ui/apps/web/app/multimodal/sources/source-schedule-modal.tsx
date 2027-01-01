@@ -18,7 +18,7 @@ import {
 import { useState } from "react";
 
 import { formatApiTime } from "@/utils/time";
-import { parseExtensionList, runStatusLabel, statusTone } from "@/service/multimodal/format";
+import { parseExtensionList, scanStatusLabel, statusTone } from "@/service/multimodal/format";
 import {
   updateSourceSchedule,
   type DatasetVO,
@@ -78,9 +78,11 @@ export function SourceScheduleModal({
     const maxObjectsValue = maxObjects.trim() ? Number(maxObjects) : undefined;
     if (
       maxObjectsValue !== undefined &&
-      (!Number.isInteger(maxObjectsValue) || maxObjectsValue <= 0)
+      (!Number.isInteger(maxObjectsValue) ||
+        maxObjectsValue <= 0 ||
+        maxObjectsValue > 1000)
     ) {
-      next.maxObjects = "请输入大于 0 的整数";
+      next.maxObjects = "请输入 1-1000 的整数";
     }
     setErrors(next);
     if (Object.keys(next).length > 0) return;
@@ -123,7 +125,7 @@ export function SourceScheduleModal({
               <div className="flex flex-wrap items-center gap-2">
                 <span>上次扫描 {formatApiTime(source.lastScanTime)}</span>
                 <Badge tone={statusTone(source.lastScanStatus)}>
-                  {runStatusLabel(source.lastScanStatus)}
+                  {scanStatusLabel(source.lastScanStatus)}
                 </Badge>
                 {source.lastScanRunId ? <span>运行 #{source.lastScanRunId}</span> : null}
               </div>
@@ -211,15 +213,16 @@ export function SourceScheduleModal({
             onChange={(event) => setExcludeExtensions(event.target.value)}
           />
         </FormRow>
-        <FormRow label="最大对象数" error={errors.maxObjects}>
+        <FormRow label="每页对象数" error={errors.maxObjects}>
           <Input
             size="small"
             variant="outlined"
             type="number"
             min={1}
+            max={1000}
             value={maxObjects}
             aria-invalid={Boolean(errors.maxObjects) || undefined}
-            placeholder="默认 200"
+            placeholder="默认 200，最大 1000"
             onChange={(event) => setMaxObjects(event.target.value)}
           />
         </FormRow>
@@ -232,7 +235,7 @@ export function SourceScheduleModal({
               onCheckedChange={(checked) => setDeleteMissing(checked === true)}
             />
             <span className="text-xs text-black/45">
-              源端前缀下不存在的文件同步删除（对象数达到上限时跳过删除）
+              全部页面扫描完成后，删除源端已不存在的文件
             </span>
           </div>
         </FormRow>

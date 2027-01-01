@@ -2,6 +2,7 @@ package io.yak.ops.multimodal.service.impl;
 
 import io.yak.ops.common.service.BaseServiceImpl;
 import io.yak.ops.common.utils.JSONUtils;
+import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.MultimodalArtifactPO;
 import io.yak.ops.dao.entity.MultimodalAssetPO;
 import io.yak.ops.dao.entity.MultimodalAssetVersionPO;
@@ -18,8 +19,11 @@ import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.WorkerJobVO;
 import io.yak.ops.multimodal.config.MultimodalProperties;
 import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
+import io.yak.ops.multimodal.index.RetrievalIndex;
 import io.yak.ops.multimodal.service.MultimodalJobService;
+import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalIndexSupport;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
 import io.yak.ops.multimodal.support.MultimodalVisibility;
 
@@ -34,12 +38,16 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MultimodalJobServiceImpl extends BaseServiceImpl implements MultimodalJobService {
@@ -49,6 +57,9 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
     private final MultimodalAssetDao assetDao;
     private final MultimodalLineageDao lineageDao;
     private final MultimodalViewFactory viewFactory;
+    private final BlobStorageService blobStorageService;
+    private final RetrievalIndex retrievalIndex;
+    private final MultimodalIndexSupport indexSupport;
     private final MultimodalProperties properties;
 
     @Override
@@ -135,10 +146,24 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         if (version == null) {
             throw new MultimodalNotFoundException("资产版本不存在: " + job.getVersionId());
         }
+        MultimodalAssetPO asset = job.getAssetId() == null ? null
+                : assetDao.queryAssetByIdAndProjectForUpdate(job.getAssetId(), job.getProjectCode());
+        Date now = new Date();
+        if (asset == null
+                || MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
+                || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())
+                || !version.getId().equals(asset.getCurrentVersionId())) {
+            Map<String, Object> staleResult = new HashMap<>();
+            staleResult.put("stale", true);
+            if (!jobDao.completeJob(jobId, workerId, JSONUtils.toJsonString(staleResult), now)) {
+                throw new IllegalArgumentException("任务状态更新失败");
+            }
+            refreshRun(job.getRunId());
+            return;
+        }
         String expectedPrefix = "multimodal/" + job.getProjectCode() + "/artifacts/"
                 + job.getAssetId() + "/v" + version.getVersionNo() + "/";
         boolean hasContentIr = false;
-        Date now = new Date();
         for (Map<String, Object> item : artifacts) {
             String type = stringValue(item.get("type"));
             String storageKey = stringValue(item.get("storageKey"));
@@ -148,6 +173,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
             if (!storageKey.startsWith(expectedPrefix)) {
                 throw new IllegalArgumentException("解析产物存储键非法: " + storageKey);
             }
+            blobStorageService.validateKey(storageKey);
             MultimodalArtifactPO artifact = new MultimodalArtifactPO();
             artifact.setProjectCode(job.getProjectCode());
             artifact.setDatasetId(job.getDatasetId());
@@ -190,13 +216,10 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         version.setUpdateTime(now);
         assetDao.updateVersion(version);
 
-        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(job.getAssetId(), job.getProjectCode());
-        if (asset != null) {
-            asset.setStatus(MultimodalConstants.STATUS_INDEXING);
-            asset.setLastError(null);
-            asset.setUpdateTime(now);
-            assetDao.updateById(asset);
-        }
+        asset.setStatus(MultimodalConstants.STATUS_INDEXING);
+        asset.setLastError(null);
+        asset.setUpdateTime(now);
+        assetDao.updateById(asset);
         if (!jobDao.completeJob(jobId, workerId, JSONUtils.toJsonString(resultMap), now)) {
             throw new IllegalArgumentException("任务状态更新失败");
         }
@@ -215,7 +238,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         if (job == null) {
             return;
         }
-        if (workerId != null && job.getLeaseOwner() != null && !workerId.equals(job.getLeaseOwner())) {
+        if (StringUtils.isBlank(workerId) || !StringUtils.equals(workerId, job.getLeaseOwner())) {
             throw new IllegalArgumentException("任务租约不属于当前 Worker");
         }
         failOrRequeue(job, workerId, error);
@@ -272,7 +295,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
 
     @Override
     public void refreshRun(long runId) {
-        MultimodalRunPO run = jobDao.queryRunById(runId);
+        MultimodalRunPO run = jobDao.queryRunByIdForUpdate(runId);
         if (run == null) {
             return;
         }
@@ -321,6 +344,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         }
         run.setUpdateTime(now);
         jobDao.updateRun(run);
+        finalizeRebuildIfNeeded(run, status);
     }
 
     @Override
@@ -329,26 +353,49 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         Date now = new Date();
         List<MultimodalJobPO> expired = jobDao.listExpiredJobs(now);
         java.util.Set<Long> runIds = new java.util.HashSet<>();
+        int changed = 0;
         for (MultimodalJobPO job : expired) {
             int attempts = job.getAttempts() == null ? 0 : job.getAttempts();
             int maxAttempts = job.getMaxAttempts() == null ? properties.getMaxJobAttempts() : job.getMaxAttempts();
             if (attempts >= maxAttempts) {
-                jobDao.failJobFinal(job.getId(), null, "任务租约超时且超过最大重试次数", now);
-                markAssetFailed(job, "任务租约超时且超过最大重试次数");
-            } else {
-                jobDao.requeueJob(job.getId(), "任务租约超时，重新入队", now);
+                if (jobDao.failExpiredJob(job.getId(), job.getLeaseOwner(),
+                        "任务租约超时且超过最大重试次数", now)) {
+                    if (!isRebuildJob(job)) {
+                        markAssetFailed(job, "任务租约超时且超过最大重试次数");
+                    }
+                    runIds.add(job.getRunId());
+                    changed++;
+                }
+            } else if (jobDao.requeueExpiredJob(job.getId(), job.getLeaseOwner(),
+                    "任务租约超时，重新入队", now)) {
+                runIds.add(job.getRunId());
+                changed++;
             }
-            runIds.add(job.getRunId());
         }
         for (Long runId : runIds) {
             refreshRun(runId);
         }
-        return expired.size();
+        return changed;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void cancelJobsForAsset(long projectCode, long assetId) {
+        List<MultimodalJobPO> jobs = jobDao.listJobsByAsset(projectCode, assetId);
+        if (jobs.isEmpty()) {
+            return;
+        }
+        java.util.Set<Long> runIds = new java.util.HashSet<>();
+        for (MultimodalJobPO job : jobs) {
+            if (MultimodalConstants.STATUS_PENDING.equals(job.getStatus())
+                    || MultimodalConstants.STATUS_RUNNING.equals(job.getStatus())) {
+                runIds.add(job.getRunId());
+            }
+        }
         jobDao.deleteJobsByAsset(projectCode, assetId);
+        for (Long runId : runIds) {
+            refreshRun(runId);
+        }
     }
 
     @Override
@@ -367,7 +414,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
 
     @Override
     public void mergeRunCounters(long runId, Map<String, Object> counters) {
-        MultimodalRunPO run = jobDao.queryRunById(runId);
+        MultimodalRunPO run = jobDao.queryRunByIdForUpdate(runId);
         if (run == null || counters == null || counters.isEmpty()) {
             return;
         }
@@ -434,26 +481,35 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         }
         MultimodalRunPO newRun = createRun(projectCode, run.getDatasetId(), "RETRY", userName);
         Date now = new Date();
+        int enqueued = 0;
         for (MultimodalJobPO job : failedJobs) {
-            resetFailedAsset(projectCode, job, now);
+            if (!resetFailedAsset(projectCode, job, now)) {
+                continue;
+            }
             Map<String, Object> payload = viewFactory.parseMap(job.getPayloadJson());
             enqueue(projectCode, run.getDatasetId(), newRun.getId(), job.getAssetId(), job.getVersionId(),
                     job.getJobType(), payload);
+            enqueued++;
+        }
+        if (enqueued == 0) {
+            throw new IllegalArgumentException("当前运行没有可重试的任务");
         }
         refreshRun(newRun.getId());
         return getRun(projectCode, newRun.getId());
     }
 
-    private void resetFailedAsset(long projectCode, MultimodalJobPO job, Date now) {
+    private boolean resetFailedAsset(long projectCode, MultimodalJobPO job, Date now) {
         if (job.getAssetId() == null
                 || MultimodalConstants.JOB_CLEANUP.equals(job.getJobType())) {
-            return;
+            return true;
         }
         MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(job.getAssetId(), projectCode);
         if (asset == null
                 || MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
-                || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
-            return;
+                || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())
+                || (job.getVersionId() != null
+                        && !job.getVersionId().equals(asset.getCurrentVersionId()))) {
+            return false;
         }
         String assetStatus = MultimodalConstants.JOB_ENRICH_INDEX.equals(job.getJobType())
                 ? MultimodalConstants.STATUS_INDEXING
@@ -471,6 +527,7 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
                 assetDao.updateVersion(version);
             }
         }
+        return true;
     }
 
     private void failOrRequeue(MultimodalJobPO job, String owner, String error) {
@@ -478,13 +535,84 @@ public class MultimodalJobServiceImpl extends BaseServiceImpl implements Multimo
         int attempts = job.getAttempts() == null ? 0 : job.getAttempts();
         int maxAttempts = job.getMaxAttempts() == null ? properties.getMaxJobAttempts() : job.getMaxAttempts();
         String message = StringUtils.left(StringUtils.defaultString(error, "处理失败"), 2000);
+        boolean transitioned;
         if (attempts >= maxAttempts) {
-            jobDao.failJobFinal(job.getId(), owner, message, now);
-            markAssetFailed(job, message);
+            transitioned = jobDao.failJobFinal(job.getId(), owner, message, now);
+            if (transitioned && !isRebuildJob(job)) {
+                markAssetFailed(job, message);
+            }
         } else {
-            jobDao.requeueJob(job.getId(), message, now);
+            transitioned = jobDao.requeueJob(job.getId(), owner, message, now);
+        }
+        if (!transitioned) {
+            throw new IllegalArgumentException("任务状态已变更，操作未生效");
         }
         refreshRun(job.getRunId());
+    }
+
+    private boolean isRebuildJob(MultimodalJobPO job) {
+        if (job.getRunId() == null) {
+            return false;
+        }
+        MultimodalRunPO run = jobDao.queryRunById(job.getRunId());
+        return run != null && "REBUILD".equalsIgnoreCase(run.getTriggerType());
+    }
+
+    private void finalizeRebuildIfNeeded(MultimodalRunPO run, String status) {
+        if (!"REBUILD".equalsIgnoreCase(run.getTriggerType())) {
+            return;
+        }
+        if (!MultimodalConstants.STATUS_SUCCEEDED.equalsIgnoreCase(status)
+                && !MultimodalConstants.STATUS_PARTIAL.equalsIgnoreCase(status)
+                && !MultimodalConstants.STATUS_FAILED.equalsIgnoreCase(status)) {
+            return;
+        }
+        MultimodalDatasetPO dataset = datasetDao.queryByIdAndProjectForUpdate(
+                run.getDatasetId(), run.getProjectCode());
+        if (dataset == null || StringUtils.isBlank(dataset.getPendingIndexTable())) {
+            return;
+        }
+        String pendingTable = dataset.getPendingIndexTable();
+        String oldTable = dataset.getIndexTable();
+        Integer pendingGeneration = dataset.getPendingIndexGeneration();
+        dataset.setPendingIndexTable(null);
+        dataset.setPendingIndexGeneration(null);
+        dataset.setUpdateTime(new Date());
+        if (MultimodalConstants.STATUS_SUCCEEDED.equalsIgnoreCase(status)) {
+            dataset.setIndexTable(pendingTable);
+            if (pendingGeneration != null) {
+                dataset.setIndexGeneration(pendingGeneration);
+            }
+            datasetDao.updateById(dataset);
+            if (StringUtils.isNotBlank(oldTable) && !oldTable.equals(pendingTable)) {
+                dropTableAfterCommit(oldTable, dataset);
+            }
+        } else {
+            datasetDao.updateById(dataset);
+            dropTableAfterCommit(pendingTable, dataset);
+        }
+    }
+
+    private void dropTableAfterCommit(String tableName, MultimodalDatasetPO dataset) {
+        Runnable dropTask = () -> {
+            try {
+                DataSource dataSource = indexSupport.requireDorisDataSource(dataset.getProjectCode(), dataset);
+                retrievalIndex.dropTable(tableName, dataSource);
+            } catch (Exception exception) {
+                log.warn("删除 Doris 检索表失败 table={}: {}", tableName, exception.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+
+                @Override
+                public void afterCommit() {
+                    dropTask.run();
+                }
+            });
+        } else {
+            dropTask.run();
+        }
     }
 
     private MultimodalJobPO requireOwnedJob(long jobId, String workerId) {

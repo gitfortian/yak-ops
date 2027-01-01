@@ -18,7 +18,9 @@ import type {
   RunVO,
   SearchRequest,
   SearchResponse,
+  SourceImportResultVO,
   SourceRequest,
+  SourceScanVO,
   SourceScheduleRequest,
   SourceVO,
   TestConnectionResult,
@@ -68,8 +70,8 @@ export const setDatasetEnabled = (id: number, enabled: boolean): Promise<Dataset
 export const getDatasetStats = (id: number, signal?: AbortSignal): Promise<DatasetStatsVO> =>
   HttpUtils.getData<DatasetStatsVO>(apiUrl(`/datasets/${id}/stats`), { signal });
 
-export const downloadAsset = (assetId: number): Promise<Blob> =>
-  HttpUtils.download(apiUrl(`/assets/${assetId}/download`));
+export const downloadAsset = (assetId: number, signal?: AbortSignal): Promise<Blob> =>
+  HttpUtils.download(apiUrl(`/assets/${assetId}/download`), { signal });
 
 export const searchDataset = (
   id: number,
@@ -139,8 +141,24 @@ export const updateSourceSchedule = (
 export const testSource = (id: number): Promise<TestConnectionResult> =>
   HttpUtils.postData<TestConnectionResult>(apiUrl(`/sources/${id}/test`), {});
 
-export const importSource = (id: number, payload: ImportRequest): Promise<RunVO> =>
-  HttpUtils.postData<RunVO>(apiUrl(`/sources/${id}/import`), payload);
+export const importSource = (id: number, payload: ImportRequest): Promise<SourceImportResultVO> =>
+  HttpUtils.postData<SourceImportResultVO>(apiUrl(`/sources/${id}/import`), payload);
+
+export const listSourceScans = (
+  id: number,
+  limit?: number,
+  signal?: AbortSignal,
+): Promise<SourceScanVO[]> =>
+  HttpUtils.getData<SourceScanVO[]>(
+    apiUrl(`/sources/${id}/scans${buildQueryString({ limit })}`),
+    { signal },
+  );
+
+export const resumeSourceScan = (id: number, scanId: number): Promise<SourceImportResultVO> =>
+  HttpUtils.postData<SourceImportResultVO>(apiUrl(`/sources/${id}/scans/${scanId}/resume`), {});
+
+export const cancelSourceScan = (id: number, scanId: number): Promise<SourceScanVO> =>
+  HttpUtils.postData<SourceScanVO>(apiUrl(`/sources/${id}/scans/${scanId}/cancel`), {});
 
 export const listProviders = (signal?: AbortSignal): Promise<ProviderVO[]> =>
   HttpUtils.getData<ProviderVO[]>(apiUrl("/providers"), { signal });

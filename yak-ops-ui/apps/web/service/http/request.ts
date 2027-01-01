@@ -172,7 +172,28 @@ export default async function request<T>(url: string, options: RequestOptions = 
 
   if (responseType === "blob") {
     if (!response.ok) {
-      throw new Error(HTTP_MESSAGES[response.status] ?? `HTTP ${response.status}`);
+      const message = HTTP_MESSAGES[response.status] ?? `HTTP ${response.status}`;
+      if (response.status === 401 && !skipErrorHandler) handleAuthenticationFailure(message);
+      throw new Error(message);
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.toLowerCase().includes("application/json")) {
+      const text = await response.text();
+      let payload: unknown;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        const fileBlob = new Blob([text], { type: contentType });
+        return (getResponse ? { data: fileBlob, response } : fileBlob) as T;
+      }
+      if (isApiResponse(payload)) {
+        const message = extractUnknownErrorMessage(payload, "请求失败");
+        const error = new BizError(message, payload.code, payload);
+        handleBusinessError(error, skipErrorHandler);
+        throw error;
+      }
+      const fileBlob = new Blob([text], { type: contentType });
+      return (getResponse ? { data: fileBlob, response } : fileBlob) as T;
     }
     const blob = await response.blob();
     return (getResponse ? { data: blob, response } : blob) as T;

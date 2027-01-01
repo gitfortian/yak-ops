@@ -24,6 +24,10 @@ DEFAULT_VIDEO_KEYFRAME_INTERVAL_SECONDS = 10
 PROCESSOR_FIELD_LIMIT = 64
 FFMPEG_VERSION_LIMIT = 64
 COMMAND_DETAIL_LIMIT = 500
+COMMAND_TIMEOUT_SECONDS = 600
+MAX_VIDEO_KEYFRAMES = 300
+MAX_TEXT_PARSE_BYTES = 64 * 1024 * 1024
+MAX_PDF_PAGES = 500
 
 
 class ParserError(Exception):
@@ -299,6 +303,8 @@ class _HTMLTextExtractor(HTMLParser):
     ),
 )
 def parse_text(path: Path, context: ParseContext) -> ParseResult:
+    if Path(path).stat().st_size > MAX_TEXT_PARSE_BYTES:
+        raise ParserError("文本文件超过解析大小限制（64 MB）")
     raw = Path(path).read_bytes()
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff").strip()
     if not text:
@@ -315,6 +321,8 @@ def parse_text(path: Path, context: ParseContext) -> ParseResult:
     mime_types=("text/html", "application/xhtml+xml"),
 )
 def parse_html(path: Path, context: ParseContext) -> ParseResult:
+    if Path(path).stat().st_size > MAX_TEXT_PARSE_BYTES:
+        raise ParserError("HTML 文件超过解析大小限制（64 MB）")
     raw = Path(path).read_bytes()
     source = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     extractor = _HTMLTextExtractor()
@@ -386,6 +394,8 @@ def parse_pdf(path: Path, context: ParseContext) -> ParseResult:
     try:
         segments: List[Dict[str, Any]] = []
         page_count = int(getattr(document, "page_count", 0) or 0)
+        if page_count > MAX_PDF_PAGES:
+            raise ParserError("PDF 页数超过解析上限（%s 页）" % MAX_PDF_PAGES)
         ocr_pages = 0
         for page_index in range(page_count):
             page_no = page_index + 1
@@ -629,10 +639,14 @@ def _run_command(args: List[str], action: str) -> Tuple[str, str]:
     try:
         completed = subprocess.run(
             args,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
+            timeout=COMMAND_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise ParserError("%s: 命令执行超时（%ss）" % (action, COMMAND_TIMEOUT_SECONDS)) from exc
     except OSError as exc:
         raise ParserError("%s: %s" % (action, exc)) from exc
     stdout = completed.stdout.decode("utf-8", errors="replace") if completed.stdout else ""
@@ -765,7 +779,13 @@ def parse_video(path: Path, context: ParseContext) -> ParseResult:
     duration_ms = _ffprobe_duration_ms(path)
     work_dir = _resolve_work_dir(context, path)
     wav_path = work_dir / "audio.wav"
-    _extract_wav(path, wav_path, drop_video=True)
+    has_audio = True
+    try:
+        _extract_wav(path, wav_path, drop_video=True)
+    except ParserError:
+        has_audio = False
+        if wav_path.exists():
+            wav_path.unlink()
     try:
         interval = int(context.video_keyframe_interval_seconds)
     except (TypeError, ValueError):
@@ -783,6 +803,7 @@ def parse_video(path: Path, context: ParseContext) -> ParseResult:
                 str(path),
                 "-vf",
                 "fps=1/%s" % interval,
+                "-frames:v", str(MAX_VIDEO_KEYFRAMES),
                 str(frames_dir / "frame-%06d.png"),
             ],
             "ffmpeg 抽取视频关键帧失败",
@@ -790,7 +811,9 @@ def parse_video(path: Path, context: ParseContext) -> ParseResult:
         frames = sorted(frames_dir.glob("frame-*.png"))
         if context.ocr_enabled:
             modules = _video_ocr_modules()
-            if modules is not None:
+            if modules is None:
+                logger.warning("视频 OCR 依赖不可用，跳过关键帧 OCR")
+            else:
                 image_module, pytesseract = modules
                 for index, frame_path in enumerate(frames):
                     try:
@@ -821,14 +844,17 @@ def parse_video(path: Path, context: ParseContext) -> ParseResult:
         "keyframeIntervalSeconds": interval,
         "keyframes": len(frames),
         "ocrKeyframes": len(segments),
+        "hasAudio": has_audio,
     }
-    audio = AudioArtifact(
-        path=wav_path,
-        format="wav",
-        processor="ffmpeg",
-        processor_version=version,
-        metadata={"durationMs": duration_ms},
-    )
+    audio = None
+    if has_audio:
+        audio = AudioArtifact(
+            path=wav_path,
+            format="wav",
+            processor="ffmpeg",
+            processor_version=version,
+            metadata={"durationMs": duration_ms},
+        )
     ir = make_ir(MODALITY_VIDEO, segments, metadata)
     return ParseResult(
         ir=ir,

@@ -49,19 +49,22 @@ public class S3SourceConnector implements FileSourceConnector {
     }
 
     @Override
-    public List<RemoteObject> list(MultimodalSourcePO source, String prefix, int maxObjects) {
+    public SourceObjectPage listPage(MultimodalSourcePO source, String prefix, String continuationToken,
+                                     int limit) {
         AmazonS3 client = client(source);
-        List<RemoteObject> result = new ArrayList<>();
         try {
-            String continuation = null;
-            int limit = Math.max(1, maxObjects);
-            do {
+            int pageSize = Math.max(1, Math.min(1000, limit));
+            String token = StringUtils.trimToNull(continuationToken);
+            while (true) {
                 ListObjectsV2Request request = new ListObjectsV2Request()
                         .withBucketName(source.getBucket())
                         .withPrefix(StringUtils.defaultString(prefix))
-                        .withMaxKeys(Math.min(1000, limit))
-                        .withContinuationToken(continuation);
+                        .withMaxKeys(pageSize);
+                if (token != null) {
+                    request.withContinuationToken(token);
+                }
                 ListObjectsV2Result listing = client.listObjectsV2(request);
+                List<RemoteObject> objects = new ArrayList<>();
                 for (S3ObjectSummary summary : listing.getObjectSummaries()) {
                     if (summary.getKey() != null && summary.getKey().endsWith("/")) {
                         continue;
@@ -71,14 +74,16 @@ public class S3SourceConnector implements FileSourceConnector {
                     object.setSize(summary.getSize());
                     object.setEtag(summary.getETag());
                     object.setLastModified(summary.getLastModified());
-                    result.add(object);
-                    if (result.size() >= limit) {
-                        return result;
-                    }
+                    objects.add(object);
                 }
-                continuation = listing.isTruncated() ? listing.getNextContinuationToken() : null;
-            } while (StringUtils.isNotBlank(continuation));
-            return result;
+                token = listing.isTruncated() ? StringUtils.trimToNull(listing.getNextContinuationToken()) : null;
+                if (!objects.isEmpty() || token == null) {
+                    SourceObjectPage page = new SourceObjectPage();
+                    page.setObjects(objects);
+                    page.setNextToken(token);
+                    return page;
+                }
+            }
         } catch (Exception exception) {
             throw new IllegalStateException("S3 列举对象失败: " + exception.getMessage(), exception);
         } finally {

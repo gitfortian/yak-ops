@@ -64,6 +64,8 @@ export const ASSET_STATUS_LABELS: Record<string, string> = {
 
 export const DATASET_STATUS_LABELS: Record<string, string> = {
   ACTIVE: "可用",
+  DISABLED: "已停用",
+  DELETING: "删除中",
 };
 
 export const RUN_STATUS_LABELS: Record<string, string> = {
@@ -75,12 +77,23 @@ export const RUN_STATUS_LABELS: Record<string, string> = {
   SKIPPED: "已跳过",
 };
 
+export const SCAN_STATUS_LABELS: Record<string, string> = {
+  RUNNING: "进行中",
+  SUCCEEDED: "已完成",
+  PARTIAL: "部分成功",
+  FAILED: "失败",
+  SKIPPED: "已跳过",
+  CANCELLED: "已取消",
+};
+
 export const RUN_TRIGGER_LABELS: Record<string, string> = {
   UPLOAD: "文件上传",
   REPROCESS: "重新处理",
   REBUILD: "重建索引",
   IMPORT: "文件源导入",
   SCHEDULE: "定时扫描",
+  DELETE: "删除",
+  RETRY: "重试任务",
   CLEANUP: "清理",
 };
 
@@ -113,6 +126,7 @@ export const COUNTER_LABELS: Record<string, string> = {
   running: "运行中",
   succeeded: "成功",
   failed: "失败",
+  importFailed: "导入失败",
 };
 
 const STATUS_TONES: Record<string, StatusTone> = {
@@ -204,6 +218,7 @@ export const modalityLabel = (value?: string | null) => labelOf(MODALITY_LABELS,
 export const datasetStatusLabel = (value?: string | null) => labelOf(DATASET_STATUS_LABELS, value);
 export const assetStatusLabel = (value?: string | null) => labelOf(ASSET_STATUS_LABELS, value);
 export const runStatusLabel = (value?: string | null) => labelOf(RUN_STATUS_LABELS, value);
+export const scanStatusLabel = (value?: string | null) => labelOf(SCAN_STATUS_LABELS, value);
 export const triggerTypeLabel = (value?: string | null) => labelOf(RUN_TRIGGER_LABELS, value);
 export const jobTypeLabel = (value?: string | null) => labelOf(JOB_TYPE_LABELS, value);
 export const providerTypeLabel = (value?: string | null) => labelOf(PROVIDER_TYPE_LABELS, value);

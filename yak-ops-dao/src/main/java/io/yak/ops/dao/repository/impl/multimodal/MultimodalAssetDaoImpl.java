@@ -13,11 +13,13 @@ import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.Date;
 import java.util.List;
 
 import org.springframework.stereotype.Repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
@@ -46,6 +48,12 @@ public class MultimodalAssetDaoImpl extends BaseDao<MultimodalAssetPO, Multimoda
     public MultimodalAssetPO queryAssetByIdAndProject(long id, long projectCode) {
         return mybatisMapper.selectOne(new QueryWrapper<MultimodalAssetPO>()
                 .eq("id", id).eq("project_code", projectCode));
+    }
+
+    @Override
+    public MultimodalAssetPO queryAssetByIdAndProjectForUpdate(long id, long projectCode) {
+        return mybatisMapper.selectOne(new QueryWrapper<MultimodalAssetPO>()
+                .eq("id", id).eq("project_code", projectCode).last("FOR UPDATE"));
     }
 
     @Override
@@ -91,7 +99,20 @@ public class MultimodalAssetDaoImpl extends BaseDao<MultimodalAssetPO, Multimoda
     public MultimodalAssetPO findAssetBySource(long projectCode, long datasetId, long sourceId, String sourcePath) {
         return mybatisMapper.selectOne(new QueryWrapper<MultimodalAssetPO>()
                 .eq("project_code", projectCode).eq("dataset_id", datasetId)
-                .eq("source_id", sourceId).eq("source_path", sourcePath).last("LIMIT 1"));
+                .eq("source_id", sourceId).eq("source_path", sourcePath)
+                .notIn("status", "DELETING", "DELETED").last("LIMIT 1"));
+    }
+
+    @Override
+    public int markSourceAssetSeen(long projectCode, long datasetId, long sourceId, String sourcePath,
+                                   long scanId) {
+        UpdateWrapper<MultimodalAssetPO> wrapper = new UpdateWrapper<MultimodalAssetPO>()
+                .eq("project_code", projectCode)
+                .eq("dataset_id", datasetId)
+                .eq("source_id", sourceId)
+                .eq("source_path", sourcePath)
+                .set("last_seen_scan_id", scanId);
+        return mybatisMapper.update(null, wrapper);
     }
 
     @Override

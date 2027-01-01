@@ -6,14 +6,18 @@ import io.yak.ops.dao.entity.MultimodalAssetVersionPO;
 import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalLineagePO;
 import io.yak.ops.dao.entity.MultimodalRunPO;
+import io.yak.ops.dao.entity.MultimodalScanPO;
 import io.yak.ops.dao.entity.MultimodalSourcePO;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalScanDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalSourceDao;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
 import io.yak.ops.multimodal.api.dto.SourceScheduleRequest;
 import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.api.vo.SourceImportResultVO;
+import io.yak.ops.multimodal.api.vo.SourceScanVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.config.MultimodalProperties;
 import io.yak.ops.multimodal.domain.MultimodalNotFoundException;
@@ -23,6 +27,7 @@ import io.yak.ops.multimodal.service.MultimodalSourceService;
 import io.yak.ops.multimodal.source.FileSourceConnector;
 import io.yak.ops.multimodal.source.RemoteObject;
 import io.yak.ops.multimodal.source.SourceConnectorRegistry;
+import io.yak.ops.multimodal.source.SourceObjectPage;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
 import io.yak.ops.multimodal.support.MultimodalCron;
@@ -38,6 +43,8 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,7 +55,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -58,9 +68,17 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class MultimodalSourceServiceImpl extends BaseServiceImpl implements MultimodalSourceService {
 
+    private static final String TRIGGER_IMPORT = "IMPORT";
+
+    private static final String TRIGGER_SCHEDULE = "SCHEDULE";
+
+    private static final List<String> COUNTER_KEYS = Arrays.asList(
+            "objects", "imported", "skipped", "failed", "deleted");
+
     private final MultimodalSourceDao sourceDao;
     private final MultimodalAssetDao assetDao;
     private final MultimodalLineageDao lineageDao;
+    private final MultimodalScanDao scanDao;
     private final MultimodalDatasetService datasetService;
     private final MultimodalJobService jobService;
     private final BlobStorageService blobStorageService;
@@ -68,6 +86,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     private final MultimodalPayloadBuilder payloadBuilder;
     private final MultimodalViewFactory viewFactory;
     private final MultimodalProperties properties;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     public List<SourceVO> listSources(long projectCode) {
@@ -127,9 +146,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         if (request == null) {
             throw new IllegalArgumentException("请求参数不能为空");
         }
-        if (request.getMaxObjects() != null && request.getMaxObjects() <= 0) {
-            throw new IllegalArgumentException("最大对象数必须大于 0");
-        }
+        resolvePageSize(request.getMaxObjects());
         boolean enabled = Boolean.TRUE.equals(request.getEnabled());
         String cron = StringUtils.trimToNull(request.getCron());
         if (enabled && cron == null) {
@@ -147,6 +164,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         } else if (enabled) {
             throw new IllegalArgumentException("启用定时同步必须选择数据集");
         }
+        scanDao.cancelActiveScans(projectCode, id, TRIGGER_SCHEDULE, now);
         existing.setScheduleEnabled(enabled);
         existing.setScheduleCron(cron);
         existing.setScheduleConfigJson(config == null ? null : viewFactory.importRequestJson(config));
@@ -160,6 +178,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     @Transactional(rollbackFor = Exception.class)
     public void deleteSource(long projectCode, long id) {
         requireSource(projectCode, id);
+        scanDao.deleteBySource(projectCode, id);
         sourceDao.deleteById(id);
     }
 
@@ -177,29 +196,86 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     public List<RemoteObject> listObjects(long projectCode, long id, String prefix, Integer maxObjects) {
         MultimodalSourcePO source = requireSource(projectCode, id);
         FileSourceConnector connector = connectorRegistry.require(source);
-        int limit = maxObjects == null ? properties.getMaxObjectsPerImport() : Math.max(1, maxObjects);
-        return connector.list(source, joinPrefix(source.getBasePrefix(), prefix), limit);
+        int limit = maxObjects == null
+                ? properties.getMaxObjectsPerImport()
+                : Math.max(1, Math.min(properties.getMaxObjectsPerPage(), maxObjects));
+        SourceObjectPage page = connector.listPage(source, joinPrefix(source.getBasePrefix(), prefix), null, limit);
+        return page == null || page.getObjects() == null ? Collections.emptyList() : page.getObjects();
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public RunVO importObjects(long projectCode, long id, ImportRequest request, String userName) {
-        return doImport(projectCode, id, request, userName, "IMPORT");
+    public SourceImportResultVO importObjects(long projectCode, long id, ImportRequest request, String userName) {
+        if (request == null || request.getDatasetId() == null) {
+            throw new IllegalArgumentException("datasetId 不能为空");
+        }
+        MultimodalSourcePO source = requireSource(projectCode, id);
+        ImportRequest config = normalizeImportConfig(request);
+        validateImportTarget(projectCode, config);
+        MultimodalScanPO scan = createScan(projectCode, source, config, TRIGGER_IMPORT, userName);
+        insertScan(scan);
+        return processScanPageWithFailureHandling(projectCode, source.getId(), scan.getId(), userName);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public RunVO runScheduledScan(long projectCode, long sourceId) {
+    public SourceImportResultVO resumeScan(long projectCode, long sourceId, long scanId, String userName) {
+        MultimodalSourcePO source = requireSource(projectCode, sourceId);
+        MultimodalScanPO scan = scanDao.queryByIdAndProject(scanId, projectCode);
+        if (scan == null || !source.getId().equals(scan.getSourceId())) {
+            throw new MultimodalNotFoundException("扫描任务不存在: " + scanId);
+        }
+        if (isScanFinished(scan.getStatus())) {
+            throw new IllegalArgumentException("扫描任务已结束: " + scanId);
+        }
+        return processScanPageWithFailureHandling(projectCode, source.getId(), scanId, userName);
+    }
+
+    @Override
+    public List<SourceScanVO> listScans(long projectCode, long sourceId, Integer limit) {
+        requireSource(projectCode, sourceId);
+        int max = limit == null ? 20 : Math.max(1, Math.min(100, limit));
+        return scanDao.listBySource(projectCode, sourceId, max).stream().map(viewFactory::toScanVO)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public SourceScanVO cancelScan(long projectCode, long sourceId, long scanId) {
+        MultimodalSourcePO source = requireSource(projectCode, sourceId);
+        MultimodalScanPO scan = scanDao.queryByIdAndProject(scanId, projectCode);
+        if (scan == null || !source.getId().equals(scan.getSourceId())) {
+            throw new MultimodalNotFoundException("扫描任务不存在: " + scanId);
+        }
+        if (!MultimodalConstants.STATUS_CANCELLED.equalsIgnoreCase(scan.getStatus())) {
+            if (isScanFinished(scan.getStatus())) {
+                throw new IllegalArgumentException("扫描任务已结束: " + scanId);
+            }
+            int updated = scanDao.cancelById(scanId, new Date());
+            if (updated == 0) {
+                throw new IllegalArgumentException("扫描任务已结束: " + scanId);
+            }
+            scan = scanDao.queryByIdAndProject(scanId, projectCode);
+        }
+        return viewFactory.toScanVO(scan);
+    }
+
+    @Override
+    public SourceImportResultVO runScheduledScan(long projectCode, long sourceId) {
         MultimodalSourcePO source = requireSource(projectCode, sourceId);
         if (!Boolean.TRUE.equals(source.getScheduleEnabled())) {
             return null;
         }
-        ImportRequest config = viewFactory.parseImportRequest(source.getScheduleConfigJson());
-        if (config == null || config.getDatasetId() == null) {
-            throw new IllegalArgumentException("定时同步未配置导入数据集");
+        MultimodalScanPO active = scanDao.findActiveScheduledScan(projectCode, sourceId);
+        if (active == null) {
+            ImportRequest rawConfig = viewFactory.parseImportRequest(source.getScheduleConfigJson());
+            if (rawConfig == null || rawConfig.getDatasetId() == null) {
+                throw new IllegalArgumentException("定时同步未配置导入数据集");
+            }
+            ImportRequest config = normalizeImportConfig(rawConfig);
+            validateImportTarget(projectCode, config);
+            active = createScan(projectCode, source, config, TRIGGER_SCHEDULE,
+                    StringUtils.defaultIfBlank(source.getOwner(), "system"));
+            insertScan(active);
         }
-        return doImport(projectCode, sourceId, config,
-                StringUtils.defaultIfBlank(source.getOwner(), "system"), "SCHEDULE");
+        return processScanPageWithFailureHandling(projectCode, source.getId(), active.getId(), active.getCreatedBy());
     }
 
     @Override
@@ -213,38 +289,86 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     }
 
     @Override
-    public void recordScheduledScan(long sourceId, String status, String message, Long runId) {
+    public void recordScheduledScan(long sourceId, String status, String message, Long runId, Date nextScanTime) {
         sourceDao.updateScanResult(sourceId, new Date(), status,
-                StringUtils.left(StringUtils.defaultString(message), 1000), runId);
+                StringUtils.left(StringUtils.defaultString(message), 1000), runId, nextScanTime);
     }
 
-    private RunVO doImport(long projectCode, long id, ImportRequest request, String userName, String triggerType) {
-        if (request == null || request.getDatasetId() == null) {
-            throw new IllegalArgumentException("datasetId 不能为空");
+    private void insertScan(MultimodalScanPO scan) {
+        transactionTemplate().executeWithoutResult(status -> scanDao.insert(scan));
+    }
+
+    private TransactionTemplate transactionTemplate() {
+        return new TransactionTemplate(transactionManager);
+    }
+
+    private SourceImportResultVO processScanPageWithFailureHandling(long projectCode, long sourceId,
+                                                                    long scanId, String userName) {
+        try {
+            return transactionTemplate().execute(
+                    status -> processScanPage(projectCode, sourceId, scanId, userName));
+        } catch (RuntimeException exception) {
+            try {
+                String message = StringUtils.left(
+                        StringUtils.defaultIfBlank(exception.getMessage(), "扫描失败"), 1000);
+                scanDao.markFailed(scanId, message, new Date());
+            } catch (Exception markException) {
+                log.warn("记录扫描任务失败状态失败 scanId={}: {}", scanId, markException.getMessage());
+            }
+            throw exception;
         }
-        MultimodalSourcePO source = requireSource(projectCode, id);
-        MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, request.getDatasetId());
+    }
+
+    private SourceImportResultVO processScanPage(long projectCode, long sourceId, long scanId, String userName) {
+        MultimodalScanPO scan = scanDao.queryByIdAndProjectForUpdate(scanId, projectCode);
+        if (scan == null) {
+            throw new MultimodalNotFoundException("扫描任务不存在: " + scanId);
+        }
+        if (isScanFinished(scan.getStatus())) {
+            throw new IllegalArgumentException("扫描任务已结束: " + scanId);
+        }
+        MultimodalSourcePO source = sourceDao.queryByIdAndProjectForUpdate(sourceId, projectCode);
+        if (source == null) {
+            throw new MultimodalNotFoundException("文件源不存在: " + sourceId);
+        }
+        ImportRequest config = viewFactory.parseImportRequest(scan.getConfigJson());
+        if (config == null || config.getDatasetId() == null) {
+            throw new IllegalArgumentException("扫描任务配置缺失");
+        }
+        MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, config.getDatasetId());
         if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
             throw new IllegalArgumentException("数据集不可用");
         }
-        FileSourceConnector connector = connectorRegistry.require(source);
-        int maxObjects = request.getMaxObjects() == null
-                ? properties.getMaxObjectsPerImport()
-                : Math.max(1, request.getMaxObjects());
-        String prefix = joinPrefix(source.getBasePrefix(), request.getPrefix());
-        List<RemoteObject> objects = connector.list(source, prefix, maxObjects);
-        if (Boolean.TRUE.equals(request.getDeleteMissing()) && objects.size() >= maxObjects) {
-            throw new IllegalArgumentException("对象数量达到最大扫描数量，无法确认全量列表，不能执行删除同步");
+        if (StringUtils.isNotBlank(dataset.getPendingIndexTable())) {
+            throw new IllegalArgumentException("数据集索引重建中，请稍后再试");
         }
-        Set<String> listedKeys = objects.stream().map(RemoteObject::getKey).collect(Collectors.toSet());
-        Set<String> extensions = includeExtensions(request.getIncludeExtensions());
-        Set<String> excluded = normalizeExtensions(request.getExcludeExtensions());
-        MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), triggerType, userName);
+        FileSourceConnector connector = connectorRegistry.require(source);
+        int pageSize = resolvePageSize(config.getMaxObjects());
+        String prefix = joinPrefix(source.getBasePrefix(), config.getPrefix());
+        SourceObjectPage page = connector.listPage(source, prefix, scan.getContinuationToken(), pageSize);
+        if (page == null) {
+            page = new SourceObjectPage();
+        }
+        String nextToken = StringUtils.trimToNull(page.getNextToken());
+        boolean hasMore = nextToken != null;
+        List<RemoteObject> objects = page.getObjects() == null ? Collections.emptyList() : page.getObjects();
+        Set<String> extensions = includeExtensions(config.getIncludeExtensions());
+        Set<String> excluded = normalizeExtensions(config.getExcludeExtensions());
+        String operator = StringUtils.defaultIfBlank(userName, scan.getCreatedBy());
+        MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), scan.getTriggerType(), operator);
+        TransactionTemplate objectTransaction = transactionTemplate();
+        objectTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
         int imported = 0;
         int skipped = 0;
         int failed = 0;
         int deleted = 0;
         for (RemoteObject object : objects) {
+            if (StringUtils.isBlank(object.getKey())) {
+                skipped++;
+                continue;
+            }
+            String sourcePath = StringUtils.left(object.getKey(), 1000);
+            assetDao.markSourceAssetSeen(projectCode, dataset.getId(), source.getId(), sourcePath, scanId);
             String extension = MultimodalConstants.extension(object.getKey());
             if (!extensions.contains(extension) || excluded.contains(extension)) {
                 skipped++;
@@ -255,59 +379,106 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                 skipped++;
                 continue;
             }
+            if (object.getSize() > properties.getMaxUploadBytes()) {
+                failed++;
+                log.warn("导入对象超过大小限制 sourceId={} key={} size={}", source.getId(), object.getKey(),
+                        object.getSize());
+                continue;
+            }
             try {
-                boolean created = importObject(projectCode, dataset, source, connector, object, extension,
-                        modality, userName, run.getId());
-                if (created) {
+                Boolean created = objectTransaction.execute(status -> {
+                    try {
+                        return importObject(projectCode, dataset, source, connector, object, extension,
+                                modality, operator, run.getId(), scanId);
+                    } catch (RuntimeException exception) {
+                        throw exception;
+                    } catch (Exception exception) {
+                        throw new IllegalStateException(exception.getMessage(), exception);
+                    }
+                });
+                if (Boolean.TRUE.equals(created)) {
                     imported++;
                 } else {
                     skipped++;
                 }
-            } catch (Exception exception) {
+            } catch (RuntimeException exception) {
                 failed++;
                 log.warn("导入对象失败 sourceId={} key={}: {}", source.getId(), object.getKey(),
                         exception.getMessage());
             }
         }
-        if (Boolean.TRUE.equals(request.getDeleteMissing())) {
-            List<MultimodalAssetPO> assets = assetDao.listAssetsByDataset(projectCode, dataset.getId());
-            for (MultimodalAssetPO asset : assets) {
-                if (!"SOURCE".equalsIgnoreCase(asset.getSourceType())
-                        || asset.getSourceId() == null || !asset.getSourceId().equals(source.getId())
-                        || StringUtils.isBlank(asset.getSourcePath())
-                        || !asset.getSourcePath().startsWith(prefix)
-                        || listedKeys.contains(asset.getSourcePath())
-                        || MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
-                        || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
-                    continue;
-                }
-                jobService.cancelJobsForAsset(projectCode, asset.getId());
-                asset.setStatus(MultimodalConstants.STATUS_DELETING);
-                asset.setUpdateTime(new Date());
-                assetDao.updateById(asset);
-                Map<String, Object> cleanupPayload = new HashMap<>();
-                cleanupPayload.put("assetId", asset.getId());
-                jobService.enqueue(projectCode, dataset.getId(), run.getId(), asset.getId(),
-                        asset.getCurrentVersionId(), MultimodalConstants.JOB_CLEANUP, cleanupPayload);
-                deleted++;
-            }
+        if (!hasMore && Boolean.TRUE.equals(config.getDeleteMissing())) {
+            deleted = deleteMissingAssets(projectCode, dataset, source, prefix, scanId, run.getId());
         }
+        Map<String, Object> pageCounters = new HashMap<>();
+        pageCounters.put("objects", objects.size());
+        pageCounters.put("imported", imported);
+        pageCounters.put("skipped", skipped);
+        pageCounters.put("failed", failed);
+        pageCounters.put("deleted", deleted);
         jobService.refreshRun(run.getId());
-        Map<String, Object> counters = new HashMap<>();
-        counters.put("objects", objects.size());
-        counters.put("imported", imported);
-        counters.put("skipped", skipped);
-        counters.put("failed", failed);
-        counters.put("deleted", deleted);
-        jobService.mergeRunCounters(run.getId(), counters);
-        return jobService.getRun(projectCode, run.getId());
+        Map<String, Object> runCounters = new HashMap<>(pageCounters);
+        Object importFailed = runCounters.remove("failed");
+        if (intValue(importFailed) > 0) {
+            runCounters.put("importFailed", importFailed);
+        }
+        jobService.mergeRunCounters(run.getId(), runCounters);
+
+        Map<String, Object> totals = viewFactory.parseMap(scan.getCountersJson());
+        for (String key : COUNTER_KEYS) {
+            totals.put(key, intValue(totals.get(key)) + intValue(pageCounters.get(key)));
+        }
+        Date now = new Date();
+        scan.setStatus(hasMore ? MultimodalConstants.STATUS_RUNNING : MultimodalConstants.STATUS_SUCCEEDED);
+        scan.setContinuationToken(hasMore ? nextToken : null);
+        scan.setPages((scan.getPages() == null ? 0 : scan.getPages()) + 1);
+        scan.setCountersJson(viewFactory.mapJson(totals));
+        scan.setLastRunId(run.getId());
+        scan.setError(null);
+        scan.setFinishedAt(hasMore ? null : now);
+        scan.setUpdateTime(now);
+        scanDao.updateById(scan);
+
+        RunVO runVO = jobService.getRun(projectCode, run.getId());
+        SourceImportResultVO result = new SourceImportResultVO();
+        result.setScan(viewFactory.toScanVO(scan));
+        result.setRun(runVO);
+        return result;
+    }
+
+    private int deleteMissingAssets(long projectCode, MultimodalDatasetPO dataset, MultimodalSourcePO source,
+                                    String prefix, long scanId, long runId) {
+        int deleted = 0;
+        List<MultimodalAssetPO> assets = assetDao.listAssetsByDataset(projectCode, dataset.getId());
+        for (MultimodalAssetPO asset : assets) {
+            if (!"SOURCE".equalsIgnoreCase(asset.getSourceType())
+                    || asset.getSourceId() == null || !asset.getSourceId().equals(source.getId())
+                    || StringUtils.isBlank(asset.getSourcePath())
+                    || !asset.getSourcePath().startsWith(prefix)
+                    || asset.getLastSeenScanId() != null && asset.getLastSeenScanId() >= scanId
+                    || MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
+                    || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
+                continue;
+            }
+            jobService.cancelJobsForAsset(projectCode, asset.getId());
+            asset.setStatus(MultimodalConstants.STATUS_DELETING);
+            asset.setUpdateTime(new Date());
+            assetDao.updateById(asset);
+            Map<String, Object> cleanupPayload = new HashMap<>();
+            cleanupPayload.put("assetId", asset.getId());
+            jobService.enqueue(projectCode, dataset.getId(), runId, asset.getId(),
+                    asset.getCurrentVersionId(), MultimodalConstants.JOB_CLEANUP, cleanupPayload);
+            deleted++;
+        }
+        return deleted;
     }
 
     private boolean importObject(long projectCode, MultimodalDatasetPO dataset, MultimodalSourcePO source,
                                  FileSourceConnector connector, RemoteObject object, String extension,
-                                 String modality, String userName, long runId) throws Exception {
+                                 String modality, String userName, long runId, long scanId) throws Exception {
+        String sourcePath = StringUtils.left(object.getKey(), 1000);
         MultimodalAssetPO existing = assetDao.findAssetBySource(
-                projectCode, dataset.getId(), source.getId(), object.getKey());
+                projectCode, dataset.getId(), source.getId(), sourcePath);
         MultimodalAssetVersionPO existingVersion = existing == null || existing.getCurrentVersionId() == null
                 ? null
                 : assetDao.queryVersionById(existing.getCurrentVersionId());
@@ -318,6 +489,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
             return false;
         }
         File temp = File.createTempFile("yak-mm-source-", ".tmp");
+        String storedKey = null;
         try {
             connector.download(source, object.getKey(), temp);
             String sha256 = MultimodalDigest.sha256(temp);
@@ -349,16 +521,18 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                 asset.setExtension(extension);
                 asset.setSourceType("SOURCE");
                 asset.setSourceId(source.getId());
-                asset.setSourcePath(StringUtils.left(object.getKey(), 1000));
+                asset.setSourcePath(sourcePath);
                 asset.setStatus(MultimodalConstants.STATUS_PROCESSING);
                 asset.setSensitivity(properties.getDefaultSensitivity());
                 asset.setOwner(userName);
+                asset.setLastSeenScanId(scanId);
                 asset.setCreateTime(now);
                 asset.setUpdateTime(now);
                 assetDao.insert(asset);
                 versionNo = 1;
             } else {
                 asset = existing;
+                asset.setLastSeenScanId(scanId);
                 versionNo = (existing.getCurrentVersionNo() == null ? 0 : existing.getCurrentVersionNo()) + 1;
             }
             String storageKey = "multimodal/" + projectCode + "/raw/" + asset.getId() + "/v" + versionNo
@@ -366,6 +540,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
             try (InputStream input = new FileInputStream(temp)) {
                 blobStorageService.store(input, storageKey);
             }
+            storedKey = storageKey;
             MultimodalAssetVersionPO version = new MultimodalAssetVersionPO();
             version.setProjectCode(projectCode);
             version.setDatasetId(dataset.getId());
@@ -400,11 +575,87 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                     MultimodalConstants.JOB_EXTRACT,
                     payloadBuilder.extractPayload(dataset, asset, version, asset.getName()));
             return true;
+        } catch (RuntimeException exception) {
+            if (storedKey != null) {
+                try {
+                    blobStorageService.delete(storedKey);
+                } catch (Exception ignored) {
+                    // 嵌套事务回滚后尽力清理已写入的原始文件。
+                }
+            }
+            throw exception;
         } finally {
             if (temp.exists()) {
                 Files.deleteIfExists(temp.toPath());
             }
         }
+    }
+
+    private MultimodalScanPO createScan(long projectCode, MultimodalSourcePO source, ImportRequest config,
+                                        String triggerType, String userName) {
+        Date now = new Date();
+        MultimodalScanPO scan = new MultimodalScanPO();
+        scan.setProjectCode(projectCode);
+        scan.setSourceId(source.getId());
+        scan.setDatasetId(config.getDatasetId());
+        scan.setTriggerType(triggerType);
+        scan.setStatus(MultimodalConstants.STATUS_RUNNING);
+        scan.setConfigJson(viewFactory.importRequestJson(config));
+        scan.setPages(0);
+        scan.setCountersJson("{}");
+        scan.setCreatedBy(userName);
+        scan.setStartedAt(now);
+        scan.setCreateTime(now);
+        scan.setUpdateTime(now);
+        return scan;
+    }
+
+    private ImportRequest normalizeImportConfig(ImportRequest request) {
+        ImportRequest config = new ImportRequest();
+        config.setDatasetId(request.getDatasetId());
+        config.setPrefix(StringUtils.trimToNull(request.getPrefix()));
+        config.setIncludeExtensions(normalizeExtensionList(request.getIncludeExtensions()));
+        config.setExcludeExtensions(normalizeExtensionList(request.getExcludeExtensions()));
+        config.setMaxObjects(resolvePageSize(request.getMaxObjects()));
+        config.setDeleteMissing(Boolean.TRUE.equals(request.getDeleteMissing()));
+        return config;
+    }
+
+    private int resolvePageSize(Integer requested) {
+        int value = requested == null ? properties.getMaxObjectsPerImport() : requested;
+        if (value <= 0) {
+            throw new IllegalArgumentException("每页对象数必须大于 0");
+        }
+        if (value > properties.getMaxObjectsPerPage()) {
+            throw new IllegalArgumentException("每页对象数不能超过 " + properties.getMaxObjectsPerPage());
+        }
+        return value;
+    }
+
+    private void validateImportTarget(long projectCode, ImportRequest config) {
+        MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, config.getDatasetId());
+        if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
+            throw new IllegalArgumentException("数据集不可用");
+        }
+    }
+
+    private boolean isScanFinished(String status) {
+        return MultimodalConstants.STATUS_SUCCEEDED.equalsIgnoreCase(status)
+                || MultimodalConstants.STATUS_CANCELLED.equalsIgnoreCase(status);
+    }
+
+    private int intValue(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        if (value instanceof String) {
+            try {
+                return Integer.parseInt((String) value);
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
     }
 
     private ImportRequest buildScheduleConfig(SourceScheduleRequest request) {

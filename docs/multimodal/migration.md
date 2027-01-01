@@ -74,3 +74,92 @@ CREATE INDEX IF NOT EXISTS idx_yak_ops_mm_source_schedule
 定时同步由后端 `MultimodalSourceScheduler` 轮询执行，默认每 30 秒检查一次，可通过
 `multimodal.schedule-enabled`、`multimodal.schedule-poll-interval-ms`、`multimodal.schedule-batch-size`
 调整；Cron 支持 5 段（分 时 日 月 周）或 6 段（秒 分 时 日 月 周）表达式。
+
+## 已有库升级：大文件源分页与断点扫描
+
+新增扫描会话表 `t_yak_ops_mm_scan`，并为资产表增加扫描标记列 `last_seen_scan_id`（用于在完整扫描结束后安全执行同步删除）。
+
+MySQL：
+
+```sql
+ALTER TABLE `t_yak_ops_mm_asset`
+  ADD COLUMN `last_seen_scan_id` BIGINT DEFAULT NULL;
+
+CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_scan` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `project_code` BIGINT NOT NULL,
+  `source_id` BIGINT NOT NULL,
+  `dataset_id` BIGINT NOT NULL,
+  `trigger_type` VARCHAR(32) NOT NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'RUNNING',
+  `config_json` TEXT,
+  `continuation_token` TEXT,
+  `pages` INT NOT NULL DEFAULT 0,
+  `counters_json` TEXT,
+  `last_run_id` BIGINT DEFAULT NULL,
+  `error` VARCHAR(1000) DEFAULT NULL,
+  `created_by` VARCHAR(64) DEFAULT NULL,
+  `started_at` DATETIME(3) DEFAULT NULL,
+  `finished_at` DATETIME(3) DEFAULT NULL,
+  `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_yak_ops_mm_scan_source` (`project_code`, `source_id`, `id`),
+  KEY `idx_yak_ops_mm_scan_dataset` (`project_code`, `dataset_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+PostgreSQL：
+
+```sql
+ALTER TABLE t_yak_ops_mm_asset
+  ADD COLUMN IF NOT EXISTS last_seen_scan_id BIGINT;
+
+CREATE TABLE IF NOT EXISTS t_yak_ops_mm_scan (
+  id BIGSERIAL PRIMARY KEY,
+  project_code BIGINT NOT NULL,
+  source_id BIGINT NOT NULL,
+  dataset_id BIGINT NOT NULL,
+  trigger_type VARCHAR(32) NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'RUNNING',
+  config_json TEXT,
+  continuation_token TEXT,
+  pages INT NOT NULL DEFAULT 0,
+  counters_json TEXT,
+  last_run_id BIGINT,
+  error VARCHAR(1000),
+  created_by VARCHAR(64),
+  started_at TIMESTAMP(3),
+  finished_at TIMESTAMP(3),
+  create_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_yak_ops_mm_scan_source
+  ON t_yak_ops_mm_scan (project_code, source_id, id);
+CREATE INDEX IF NOT EXISTS idx_yak_ops_mm_scan_dataset
+  ON t_yak_ops_mm_scan (project_code, dataset_id, id);
+```
+
+扫描按页处理并持久化 `continuation_token` 断点；手动导入每次处理一页并通过“继续扫描”推进，
+定时同步每个调度周期最多处理 `multimodal.schedule-pages-per-run`（默认 10）页，未完成时自动在下一轮继续。
+同步删除只在整个扫描列表读取完成后执行，避免分页中途误删后续页资产。
+
+## 已有库升级：索引重建切换字段
+
+索引重建改为在独立的待切换索引表中构建，完成后再原子切换，旧索引在切换前保持可检索。
+
+MySQL：
+
+```sql
+ALTER TABLE `t_yak_ops_mm_dataset`
+  ADD COLUMN `pending_index_table` VARCHAR(128) DEFAULT NULL,
+  ADD COLUMN `pending_index_generation` INT DEFAULT NULL;
+```
+
+PostgreSQL：
+
+```sql
+ALTER TABLE t_yak_ops_mm_dataset
+  ADD COLUMN IF NOT EXISTS pending_index_table VARCHAR(128),
+  ADD COLUMN IF NOT EXISTS pending_index_generation INT;
+```

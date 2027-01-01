@@ -60,7 +60,7 @@ public class MultimodalRunController extends BaseController {
                                          @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
                                          @PathVariable("projectCode") long projectCode,
                                          @PathVariable("runId") long runId) {
-        projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
         boolean includePrivate = projectService.hasProjectWritePermission(loginUser, projectCode);
         return Result.success(jobService.retryFailedJobs(
                 projectCode, runId, loginUser.getUserName(), includePrivate, loginUser.getUserName()));

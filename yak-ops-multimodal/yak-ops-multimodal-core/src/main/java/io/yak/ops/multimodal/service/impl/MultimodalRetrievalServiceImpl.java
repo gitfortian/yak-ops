@@ -16,6 +16,7 @@ import io.yak.ops.multimodal.index.RetrievalIndex;
 import io.yak.ops.multimodal.provider.EmbeddingProvider;
 import io.yak.ops.multimodal.service.MultimodalDatasetService;
 import io.yak.ops.multimodal.service.MultimodalRetrievalService;
+import io.yak.ops.multimodal.support.MultimodalConstants;
 import io.yak.ops.multimodal.support.MultimodalIndexSupport;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
 
@@ -106,7 +107,15 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
         if (request.getScoreThreshold() != null) {
             ordered.removeIf(item -> item.getScore() < request.getScoreThreshold());
         }
-        Map<Long, MultimodalAssetPO> assets = loadAssets(ordered);
+        Map<Long, MultimodalAssetPO> assets = loadAssets(projectCode, dataset.getId(), ordered);
+        ordered.removeIf(item -> {
+            MultimodalAssetPO asset = assets.get(item.getChunk().getAssetId());
+            return asset == null || !MultimodalConstants.STATUS_READY.equalsIgnoreCase(asset.getStatus());
+        });
+        if (request.getTimeFromMs() != null && request.getTimeToMs() != null
+                && request.getTimeToMs() < request.getTimeFromMs()) {
+            throw new IllegalArgumentException("结束时间不能小于开始时间");
+        }
         List<String> filterTags = request.getTags();
         if (filterTags != null && !filterTags.isEmpty()) {
             ordered.removeIf(item -> {
@@ -165,7 +174,7 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
         }
     }
 
-    private Map<Long, MultimodalAssetPO> loadAssets(List<MergedChunk> ordered) {
+    private Map<Long, MultimodalAssetPO> loadAssets(long projectCode, long datasetId, List<MergedChunk> ordered) {
         List<Long> assetIds = new ArrayList<>();
         for (MergedChunk item : ordered) {
             if (item.getChunk().getAssetId() != null && !assetIds.contains(item.getChunk().getAssetId())) {
@@ -177,7 +186,10 @@ public class MultimodalRetrievalServiceImpl extends BaseServiceImpl implements M
             return assets;
         }
         for (MultimodalAssetPO asset : assetDao.queryByIds(assetIds)) {
-            assets.put(asset.getId(), asset);
+            if (Long.valueOf(projectCode).equals(asset.getProjectCode())
+                    && Long.valueOf(datasetId).equals(asset.getDatasetId())) {
+                assets.put(asset.getId(), asset);
+            }
         }
         return assets;
     }

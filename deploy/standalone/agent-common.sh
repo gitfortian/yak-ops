@@ -5,6 +5,7 @@ AGENT_DATA="${DEPLOY_DIR}/data/agent"
 AGENT_ENABLED="${DEPLOY_DIR}/data/agent-enabled"
 AGENT_VERSION="${DEPLOY_DIR}/data/agent-version"
 BACKEND_VERSION="${DEPLOY_DIR}/data/backend-version"
+MULTIMODAL_WORKER_VERSION="${DEPLOY_DIR}/data/worker-version"
 
 deployment_commands() {
   local name script action
@@ -52,6 +53,19 @@ deployment_bootstrap() {
     return 1
   fi
   export YAK_AGENT_SERVICE_TOKEN="$token"
+  if ! grep -q '^MULTIMODAL_WORKER_TOKEN=' "$ENV_FILE"; then
+    printf '\nMULTIMODAL_WORKER_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$ENV_FILE"
+  fi
+  local worker_token
+  worker_token="$(deployment_env MULTIMODAL_WORKER_TOKEN)"
+  if [[ ! "$worker_token" =~ ^[a-zA-Z0-9_-]{32,}$ ]]; then
+    echo "Set a random MULTIMODAL_WORKER_TOKEN (at least 32 URL-safe characters) in $ENV_FILE." >&2
+    return 1
+  fi
+  export MULTIMODAL_WORKER_TOKEN="$worker_token"
+  if ! grep -q '^YAK_MULTIMODAL_WORKER_IMAGE_TAG=' "$ENV_FILE"; then
+    printf '\nYAK_MULTIMODAL_WORKER_IMAGE_TAG=latest\n' >> "$ENV_FILE"
+  fi
   deployment_commands
 }
 
@@ -96,6 +110,7 @@ deployment_current_tag() {
 deployment_tags() {
   export YAK_OPS_IMAGE_TAG="$(deployment_current_tag yak-ops yak-ops-standalone "$BACKEND_VERSION")"
   export YAK_AGENT_IMAGE_TAG="$(deployment_current_tag yak-ops-agent yak-ops-agent "$AGENT_VERSION")"
+  export YAK_MULTIMODAL_WORKER_IMAGE_TAG="$(deployment_current_tag yak-ops-multimodal-worker yak-ops-multimodal-worker "$MULTIMODAL_WORKER_VERSION")"
 }
 
 deployment_compose() {

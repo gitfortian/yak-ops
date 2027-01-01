@@ -48,5 +48,9 @@ public class MultimodalProperties {
 
     private int maxObjectsPerImport = 200;
 
+    private int maxObjectsPerPage = 1000;
+
+    private int schedulePagesPerRun = 10;
+
     private String defaultSensitivity = "INTERNAL";
 }

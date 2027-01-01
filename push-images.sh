@@ -23,7 +23,7 @@ if [[ -z "${IMAGE_PREFIX}" ]]; then
   exit 2
 fi
 
-SERVICES=(api master worker alert data-service agent)
+SERVICES=(api master worker alert data-service agent multimodal-worker)
 
 echo "Yak Ops Docker image push"
 echo "Registry: ${IMAGE_PREFIX}"

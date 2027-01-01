@@ -20,13 +20,16 @@ export function AssetPreviewPane({
   const kind = assetPreviewKind(asset.modality, asset.extension, asset.mimeType);
   const query = useQuery({
     queryKey: ["multimodal", scope, "asset-preview", asset.id, asset.currentVersionId],
-    queryFn: () => downloadAsset(asset.id),
+    queryFn: ({ signal }) => downloadAsset(asset.id, signal),
     enabled: enabled && Boolean(scope) && kind !== "none",
     staleTime: 60_000,
+    gcTime: 60_000,
   });
   const [url, setUrl] = useState<string>();
   const [text, setText] = useState<string>();
   const [textTruncated, setTextTruncated] = useState(false);
+  const [textError, setTextError] = useState<string>();
+  const [textVersion, setTextVersion] = useState(0);
 
   useEffect(() => {
     if (!query.data) {
@@ -42,23 +45,33 @@ export function AssetPreviewPane({
     if (kind !== "text" || !query.data) {
       setText(undefined);
       setTextTruncated(false);
+      setTextError(undefined);
       return;
     }
     if (query.data.size > MAX_TEXT_PREVIEW_BYTES) {
       setText("文件超过 2 MB，请下载原文件查看。");
       setTextTruncated(false);
+      setTextError(undefined);
       return;
     }
     let cancelled = false;
-    void query.data.text().then((value) => {
-      if (cancelled) return;
-      setText(value.slice(0, MAX_TEXT_PREVIEW_CHARS));
-      setTextTruncated(value.length > MAX_TEXT_PREVIEW_CHARS);
-    });
+    setTextError(undefined);
+    void query.data
+      .text()
+      .then((value) => {
+        if (cancelled) return;
+        setText(value.slice(0, MAX_TEXT_PREVIEW_CHARS));
+        setTextTruncated(value.length > MAX_TEXT_PREVIEW_CHARS);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setText(undefined);
+        setTextError(error instanceof Error ? error.message : "读取文本内容失败");
+      });
     return () => {
       cancelled = true;
     };
-  }, [kind, query.data]);
+  }, [kind, query.data, textVersion]);
 
   if (kind === "none") {
     return (
@@ -125,7 +138,21 @@ export function AssetPreviewPane({
   }
   return (
     <div className="space-y-2">
-      {text === undefined ? (
+      {textError ? (
+        <Empty
+          title="文本内容读取失败"
+          description={textError}
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setTextVersion((version) => version + 1)}
+            >
+              重试
+            </Button>
+          }
+        />
+      ) : text === undefined ? (
         <div className="flex items-center gap-2 py-6 text-xs text-black/45">
           <Spinner label="读取文本内容" />
           读取文本内容…

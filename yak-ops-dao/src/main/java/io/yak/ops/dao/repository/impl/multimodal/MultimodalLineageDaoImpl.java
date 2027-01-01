@@ -62,4 +62,13 @@ public class MultimodalLineageDaoImpl implements MultimodalLineageDao {
         });
         return mapper.delete(wrapper);
     }
+
+    @Override
+    public int deleteChunkEdgesByVersion(long projectCode, long versionId) {
+        return mapper.delete(new QueryWrapper<MultimodalLineagePO>()
+                .eq("project_code", projectCode)
+                .eq("from_type", "ASSET_VERSION")
+                .eq("from_id", versionId)
+                .eq("to_type", "CHUNK"));
+    }
 }

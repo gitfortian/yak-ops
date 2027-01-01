@@ -43,6 +43,12 @@ public class MultimodalDatasetPO {
     @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String indexTable;
 
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private String pendingIndexTable;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private Integer pendingIndexGeneration;
+
     private String status;
 
     private Date createTime;

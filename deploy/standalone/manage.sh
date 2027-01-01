@@ -12,7 +12,7 @@ case "${1:-status}" in
     deployment_bootstrap
     deployment_tags
     echo "Starting Yak Ops Standalone..."
-    deployment_compose up -d --no-build mysql yak-ops gateway
+    deployment_compose up -d --no-build mysql yak-ops yak-ops-multimodal-worker gateway
     if [[ -f "$AGENT_ENABLED" ]]; then
       agent_start_existing
     else
@@ -31,9 +31,9 @@ case "${1:-status}" in
     deployment_bootstrap
     deployment_tags
     echo "Ensuring core services are running..."
-    deployment_compose up -d --no-build mysql yak-ops gateway
+    deployment_compose up -d --no-build mysql yak-ops yak-ops-multimodal-worker gateway
     echo "Restarting Yak Ops application and gateway (MySQL is not restarted)..."
-    deployment_compose restart yak-ops gateway
+    deployment_compose restart yak-ops yak-ops-multimodal-worker gateway
     if [[ -f "$AGENT_ENABLED" ]]; then
       agent_restart_enabled
     else
@@ -50,7 +50,7 @@ case "${1:-status}" in
     ;;
   logs)
     deployment_tags
-    agent_compose logs -f --tail="${2:-200}" yak-ops gateway yak-ops-agent
+    agent_compose logs -f --tail="${2:-200}" yak-ops yak-ops-multimodal-worker gateway yak-ops-agent
     ;;
   *) echo "Usage: $0 {start|stop|restart|status|logs}" >&2; exit 2 ;;
 esac

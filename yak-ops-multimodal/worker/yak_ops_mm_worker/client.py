@@ -155,6 +155,17 @@ class MultimodalClient:
         destination_path = Path(destination)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                content_type = ""
+                if getattr(response, "headers", None) is not None:
+                    content_type = response.headers.get("Content-Type", "") or ""
+                if "json" in content_type.lower():
+                    raw = response.read()
+                    try:
+                        payload = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, ValueError) as exc:
+                        raise ClientError("GET blob 响应不是合法 JSON") from exc
+                    _envelope_data(payload, "GET blob")
+                    raise ClientError("GET blob 未返回文件内容")
                 with open(destination_path, "wb") as output:
                     shutil.copyfileobj(response, output, 1024 * 128)
         except urllib.error.HTTPError as exc:

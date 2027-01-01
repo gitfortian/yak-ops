@@ -16,7 +16,7 @@ import {
   type TableColumns,
 } from "@yak-ops/yak-ui";
 import { RefreshCw, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import {
@@ -53,6 +53,7 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
   const [search, setSearch] = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<AssetVO | null>(null);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
   const pageNo = Math.max(1, Number(search.get("assetPage")) || 1);
   const keyword = search.get("assetKeyword") ?? "";
@@ -111,6 +112,14 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
     },
   });
 
+  useEffect(() => {
+    setSelectedRowKeys([]);
+  }, [dataset.id, keyword, status, modality, pageNo]);
+  useEffect(() => {
+    const visibleIds = new Set((query.data?.totalList ?? []).map((asset) => asset.id));
+    setSelectedRowKeys((current) => current.filter((id) => visibleIds.has(id)));
+  }, [query.data]);
+
   const uploadMutation = useMutation({
     mutationFn: async (files: File[]) => {
       let uploaded = 0;
@@ -166,6 +175,7 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
     onSuccess: async (result) => {
       toast.success(`已提交 ${result.submitted} 个文件删除`);
       if (result.failed > 0) toast.error(`${result.failed} 个文件提交失败`);
+      setBatchDeleteOpen(false);
       setSelectedRowKeys([]);
       await queryClient.invalidateQueries({ queryKey: ["multimodal", effectiveScope] });
     },
@@ -342,6 +352,7 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
             <Button
               size="sm"
               variant="secondary"
+              isDisabled={batchDeleteOpen}
               isPending={batchReprocessMutation.isPending}
               onClick={() => batchReprocessMutation.mutate(selectedRowKeys)}
             >
@@ -350,8 +361,9 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
             <Button
               size="sm"
               variant="secondary"
+              isDisabled={batchDeleteOpen}
               isPending={batchDeleteMutation.isPending}
-              onClick={() => batchDeleteMutation.mutate(selectedRowKeys)}
+              onClick={() => setBatchDeleteOpen(true)}
             >
               批量删除 ({selectedRowKeys.length})
             </Button>
@@ -429,6 +441,14 @@ export function DatasetFilesTab({ dataset, scope }: { dataset: DatasetVO; scope:
         onConfirm={() => {
           if (deleteTarget) deleteMutation.mutate(deleteTarget);
         }}
+      />
+      <ConfirmModal
+        open={batchDeleteOpen}
+        title="批量删除资产"
+        description={`确认删除选中的 ${selectedRowKeys.length} 个资产？删除后其解析产物与索引将一并清理。`}
+        pending={batchDeleteMutation.isPending}
+        onCancel={() => setBatchDeleteOpen(false)}
+        onConfirm={() => batchDeleteMutation.mutate(selectedRowKeys)}
       />
     </div>
   );

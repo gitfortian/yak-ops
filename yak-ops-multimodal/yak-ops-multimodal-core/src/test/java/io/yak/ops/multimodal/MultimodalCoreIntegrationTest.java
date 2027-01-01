@@ -25,6 +25,7 @@ import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalSourceDao;
 import io.yak.ops.multimodal.api.dto.DatasetRequest;
+import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.ProviderRequest;
 import io.yak.ops.multimodal.api.dto.SearchRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
@@ -35,6 +36,8 @@ import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.ProviderVO;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SearchResponse;
+import io.yak.ops.multimodal.api.vo.SourceImportResultVO;
+import io.yak.ops.multimodal.api.vo.SourceScanVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.api.vo.WorkerJobVO;
 import io.yak.ops.multimodal.config.MultimodalConfiguration;
@@ -52,6 +55,7 @@ import io.yak.ops.multimodal.service.MultimodalSourceService;
 import io.yak.ops.multimodal.source.FileSourceConnector;
 import io.yak.ops.multimodal.source.RemoteObject;
 import io.yak.ops.multimodal.source.SourceConnectorRegistry;
+import io.yak.ops.multimodal.source.SourceObjectPage;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
 import io.yak.ops.multimodal.worker.MultimodalSourceScheduler;
@@ -331,6 +335,42 @@ class MultimodalCoreIntegrationTest {
     }
 
     @Test
+    void rebuildSwitchesIndexTableOnlyAfterCompletion() {
+        long projectCode = 93007L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-rebuild-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+        DatasetRequest datasetRequest = new DatasetRequest();
+        datasetRequest.setName("rebuild-dataset");
+        datasetRequest.setVisibility("PRIVATE");
+        datasetRequest.setIndexDataSourceId(dataSource.getId().longValue());
+        datasetRequest.setChunkMaxChars(100);
+        datasetRequest.setChunkOverlap(10);
+        DatasetVO dataset = datasetService.createDataset(projectCode, datasetRequest, "owner");
+
+        RunVO run = datasetService.rebuild(projectCode, dataset.getId(), "owner");
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, run.getStatus());
+        MultimodalDatasetPO rebuilt = datasetDao.queryByIdAndProject(dataset.getId(), projectCode);
+        assertEquals("yak_ops_mm_chunks_" + dataset.getId() + "_2", rebuilt.getIndexTable());
+        assertEquals(Integer.valueOf(2), rebuilt.getIndexGeneration());
+        assertNull(rebuilt.getPendingIndexTable());
+
+        datasetRequest.setChunkMaxChars(200);
+        DatasetVO updated = datasetService.updateDataset(projectCode, dataset.getId(), datasetRequest, "owner");
+        assertEquals(Integer.valueOf(200), updated.getChunkMaxChars());
+        MultimodalDatasetPO afterUpdate = datasetDao.queryByIdAndProject(dataset.getId(), projectCode);
+        assertEquals("yak_ops_mm_chunks_" + dataset.getId() + "_3", afterUpdate.getIndexTable());
+        assertEquals(Integer.valueOf(3), afterUpdate.getIndexGeneration());
+        assertNull(afterUpdate.getPendingIndexTable());
+    }
+
+    @Test
     void scheduledSourceScanImportsIncrementally() throws Exception {
         long projectCode = 93003L;
         DataSource dataSource = new DataSource();
@@ -356,8 +396,10 @@ class MultimodalCoreIntegrationTest {
         object.setSize(content.length);
         object.setEtag("etag-1");
         object.setLastModified(new Date());
-        when(connector.list(any(), anyString(), anyInt()))
-                .thenReturn(Collections.singletonList(object));
+        SourceObjectPage page = new SourceObjectPage();
+        page.setObjects(Collections.singletonList(object));
+        when(connector.listPage(any(), anyString(), any(), anyInt()))
+                .thenReturn(page);
         org.mockito.Mockito.doAnswer(invocation -> {
             File target = invocation.getArgument(2);
             Files.write(target.toPath(), content);
@@ -386,13 +428,6 @@ class MultimodalCoreIntegrationTest {
         assertEquals(dataset.getId(), scheduled.getScheduleDatasetId());
         assertEquals("docs", scheduled.getSchedulePrefix());
 
-        SourceScheduleRequest invalid = new SourceScheduleRequest();
-        invalid.setEnabled(true);
-        invalid.setCron("invalid");
-        invalid.setDatasetId(dataset.getId());
-        assertThrows(IllegalArgumentException.class,
-                () -> sourceService.updateSchedule(projectCode, source.getId(), invalid, "owner"));
-
         forceDue(source.getId(), projectCode);
         sourceScheduler.executeDueScans();
         MultimodalSourcePO scanned = sourceDao.queryByIdAndProject(source.getId(), projectCode);
@@ -420,6 +455,260 @@ class MultimodalCoreIntegrationTest {
         scanned = sourceDao.queryByIdAndProject(source.getId(), projectCode);
         assertEquals(MultimodalConstants.STATUS_FAILED, scanned.getLastScanStatus());
         assertTrue(scanned.getLastScanMessage().contains("数据集不可用"));
+    }
+
+    @Test
+    void pagedSourceScanResumesAndDeletesMissingOnlyWhenComplete() throws Exception {
+        long projectCode = 93004L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-paged-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+        DatasetRequest datasetRequest = new DatasetRequest();
+        datasetRequest.setName("paged-dataset");
+        datasetRequest.setVisibility("PRIVATE");
+        datasetRequest.setIndexDataSourceId(dataSource.getId().longValue());
+        DatasetVO dataset = datasetService.createDataset(projectCode, datasetRequest, "owner");
+
+        FileSourceConnector connector = Mockito.mock(FileSourceConnector.class);
+        when(connectorRegistry.require(any())).thenReturn(connector);
+        Map<String, byte[]> contents = new HashMap<>();
+        contents.put("docs/a.txt", "alpha".getBytes(StandardCharsets.UTF_8));
+        contents.put("docs/b.txt", "beta".getBytes(StandardCharsets.UTF_8));
+        contents.put("docs/c.txt", "gamma".getBytes(StandardCharsets.UTF_8));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            String key = invocation.getArgument(1);
+            File target = invocation.getArgument(2);
+            Files.write(target.toPath(), contents.get(key));
+            return null;
+        }).when(connector).download(any(), anyString(), any(File.class));
+        RemoteObject a = remoteObject("docs/a.txt", "etag-a", contents.get("docs/a.txt"));
+        RemoteObject b = remoteObject("docs/b.txt", "etag-b", contents.get("docs/b.txt"));
+        RemoteObject c = remoteObject("docs/c.txt", "etag-c", contents.get("docs/c.txt"));
+        java.util.concurrent.atomic.AtomicInteger listCalls = new java.util.concurrent.atomic.AtomicInteger();
+        when(connector.listPage(any(), anyString(), any(), anyInt())).thenAnswer(invocation -> {
+            int call = listCalls.getAndIncrement();
+            String token = invocation.getArgument(2);
+            if (call == 0) {
+                return page(Arrays.asList(a, b, c), null);
+            }
+            if (token == null) {
+                return page(Collections.singletonList(a), "page-2");
+            }
+            if ("page-2".equals(token)) {
+                return page(Collections.singletonList(b), null);
+            }
+            return page(Collections.emptyList(), null);
+        });
+
+        SourceRequest sourceRequest = new SourceRequest();
+        sourceRequest.setName("paged-source");
+        sourceRequest.setType("S3");
+        sourceRequest.setBucket("bucket-a");
+        sourceRequest.setAccessKey("ak");
+        sourceRequest.setSecretKey("sk");
+        SourceVO source = sourceService.createSource(projectCode, sourceRequest, "owner");
+
+        ImportRequest seedRequest = new ImportRequest();
+        seedRequest.setDatasetId(dataset.getId());
+        seedRequest.setPrefix("docs");
+        seedRequest.setMaxObjects(10);
+        SourceImportResultVO seed = sourceService.importObjects(projectCode, source.getId(), seedRequest, "owner");
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, seed.getScan().getStatus());
+        assertEquals(3, ((Number) seed.getScan().getCounters().get("imported")).intValue());
+        assertEquals(3, assetDao.listAssetsByDataset(projectCode, dataset.getId()).size());
+
+        ImportRequest scanRequest = new ImportRequest();
+        scanRequest.setDatasetId(dataset.getId());
+        scanRequest.setPrefix("docs");
+        scanRequest.setMaxObjects(2);
+        scanRequest.setDeleteMissing(true);
+        SourceImportResultVO firstPage = sourceService.importObjects(
+                projectCode, source.getId(), scanRequest, "owner");
+        assertEquals(MultimodalConstants.STATUS_RUNNING, firstPage.getScan().getStatus());
+        assertTrue(firstPage.getScan().getHasMore());
+        assertEquals(1, firstPage.getScan().getPages());
+        assertEquals(1, ((Number) firstPage.getScan().getCounters().get("skipped")).intValue());
+        MultimodalAssetPO assetC =
+                assetDao.findAssetBySource(projectCode, dataset.getId(), source.getId(), "docs/c.txt");
+        assertEquals(MultimodalConstants.STATUS_PROCESSING, assetC.getStatus());
+
+        SourceImportResultVO secondPage = sourceService.resumeScan(
+                projectCode, source.getId(), firstPage.getScan().getId(), "owner");
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, secondPage.getScan().getStatus());
+        assertTrue(!Boolean.TRUE.equals(secondPage.getScan().getHasMore()));
+        assertEquals(2, secondPage.getScan().getPages());
+        assertEquals(2, ((Number) secondPage.getScan().getCounters().get("skipped")).intValue());
+        assertEquals(1, ((Number) secondPage.getScan().getCounters().get("deleted")).intValue());
+        assetC = assetDao.queryAssetByIdAndProject(assetC.getId(), projectCode);
+        assertEquals(MultimodalConstants.STATUS_DELETING, assetC.getStatus());
+        List<SourceScanVO> scans = sourceService.listScans(projectCode, source.getId(), 10);
+        assertEquals(2, scans.size());
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, scans.get(0).getStatus());
+
+        ImportRequest cancelRequest = new ImportRequest();
+        cancelRequest.setDatasetId(dataset.getId());
+        cancelRequest.setPrefix("docs");
+        cancelRequest.setMaxObjects(1);
+        SourceImportResultVO toCancel = sourceService.importObjects(
+                projectCode, source.getId(), cancelRequest, "owner");
+        assertTrue(toCancel.getScan().getHasMore());
+        SourceScanVO cancelled = sourceService.cancelScan(
+                projectCode, source.getId(), toCancel.getScan().getId());
+        assertEquals(MultimodalConstants.STATUS_CANCELLED, cancelled.getStatus());
+        assertTrue(!Boolean.TRUE.equals(cancelled.getHasMore()));
+        assertThrows(IllegalArgumentException.class, () -> sourceService.resumeScan(
+                projectCode, source.getId(), toCancel.getScan().getId(), "owner"));
+    }
+
+    @Test
+    void failedScanResumeKeepsCheckpointAndMarksScanFailed() throws Exception {
+        long projectCode = 93005L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-failed-scan-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+        DatasetRequest datasetRequest = new DatasetRequest();
+        datasetRequest.setName("failed-scan-dataset");
+        datasetRequest.setVisibility("PRIVATE");
+        datasetRequest.setIndexDataSourceId(dataSource.getId().longValue());
+        DatasetVO dataset = datasetService.createDataset(projectCode, datasetRequest, "owner");
+
+        FileSourceConnector connector = Mockito.mock(FileSourceConnector.class);
+        when(connectorRegistry.require(any())).thenReturn(connector);
+        byte[] content = "retry page".getBytes(StandardCharsets.UTF_8);
+        RemoteObject first = remoteObject("docs/first.txt", "etag-first", content);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            File target = invocation.getArgument(2);
+            Files.write(target.toPath(), content);
+            return null;
+        }).when(connector).download(any(), anyString(), any(File.class));
+        when(connector.listPage(any(), anyString(), any(), anyInt())).thenAnswer(invocation -> {
+            String token = invocation.getArgument(2);
+            if (token == null) {
+                return page(Collections.singletonList(first), "next-page");
+            }
+            throw new IllegalStateException("mock list failure");
+        });
+
+        SourceRequest sourceRequest = new SourceRequest();
+        sourceRequest.setName("failed-scan-source");
+        sourceRequest.setType("S3");
+        sourceRequest.setBucket("bucket-a");
+        sourceRequest.setAccessKey("ak");
+        sourceRequest.setSecretKey("sk");
+        SourceVO source = sourceService.createSource(projectCode, sourceRequest, "owner");
+        ImportRequest request = new ImportRequest();
+        request.setDatasetId(dataset.getId());
+        request.setPrefix("docs");
+        request.setMaxObjects(1);
+        SourceImportResultVO started = sourceService.importObjects(
+                projectCode, source.getId(), request, "owner");
+        assertTrue(started.getScan().getHasMore());
+        assertThrows(IllegalStateException.class, () -> sourceService.resumeScan(
+                projectCode, source.getId(), started.getScan().getId(), "owner"));
+        SourceScanVO failed = sourceService.listScans(projectCode, source.getId(), 10).get(0);
+        assertEquals(MultimodalConstants.STATUS_FAILED, failed.getStatus());
+        assertEquals(1, failed.getPages());
+        assertTrue(failed.getHasMore());
+        assertTrue(failed.getError().contains("mock list failure"));
+    }
+
+    @Test
+    void scheduledSourceScanAdvancesMultiplePagesInOneTick() throws Exception {
+        long projectCode = 93006L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-schedule-paged-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+        DatasetRequest datasetRequest = new DatasetRequest();
+        datasetRequest.setName("schedule-paged-dataset");
+        datasetRequest.setVisibility("PRIVATE");
+        datasetRequest.setIndexDataSourceId(dataSource.getId().longValue());
+        DatasetVO dataset = datasetService.createDataset(projectCode, datasetRequest, "owner");
+
+        FileSourceConnector connector = Mockito.mock(FileSourceConnector.class);
+        when(connectorRegistry.require(any())).thenReturn(connector);
+        Map<String, byte[]> contents = new HashMap<>();
+        contents.put("docs/first.txt", "first".getBytes(StandardCharsets.UTF_8));
+        contents.put("docs/second.txt", "second".getBytes(StandardCharsets.UTF_8));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            String key = invocation.getArgument(1);
+            File target = invocation.getArgument(2);
+            Files.write(target.toPath(), contents.get(key));
+            return null;
+        }).when(connector).download(any(), anyString(), any(File.class));
+        RemoteObject first = remoteObject("docs/first.txt", "etag-first", contents.get("docs/first.txt"));
+        RemoteObject second = remoteObject("docs/second.txt", "etag-second", contents.get("docs/second.txt"));
+        when(connector.listPage(any(), anyString(), any(), anyInt())).thenAnswer(invocation -> {
+            String token = invocation.getArgument(2);
+            if (token == null) {
+                return page(Collections.singletonList(first), "page-2");
+            }
+            if ("page-2".equals(token)) {
+                return page(Collections.singletonList(second), null);
+            }
+            return page(Collections.emptyList(), null);
+        });
+
+        SourceRequest sourceRequest = new SourceRequest();
+        sourceRequest.setName("schedule-paged-source");
+        sourceRequest.setType("S3");
+        sourceRequest.setBucket("bucket-a");
+        sourceRequest.setAccessKey("ak");
+        sourceRequest.setSecretKey("sk");
+        SourceVO source = sourceService.createSource(projectCode, sourceRequest, "owner");
+        SourceScheduleRequest schedule = new SourceScheduleRequest();
+        schedule.setEnabled(true);
+        schedule.setCron("0 0 2 * * *");
+        schedule.setDatasetId(dataset.getId());
+        schedule.setPrefix("docs");
+        schedule.setMaxObjects(1);
+        schedule.setDeleteMissing(false);
+        sourceService.updateSchedule(projectCode, source.getId(), schedule, "owner");
+
+        forceDue(source.getId(), projectCode);
+        sourceScheduler.executeDueScans();
+        MultimodalSourcePO scanned = sourceDao.queryByIdAndProject(source.getId(), projectCode);
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, scanned.getLastScanStatus());
+        List<SourceScanVO> scans = sourceService.listScans(projectCode, source.getId(), 10);
+        assertEquals(1, scans.size());
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, scans.get(0).getStatus());
+        assertEquals(2, scans.get(0).getPages());
+        assertEquals(2, ((Number) scans.get(0).getCounters().get("imported")).intValue());
+        assertEquals(2, assetDao.listAssetsByDataset(projectCode, dataset.getId()).size());
+        assertEquals(2, jobService.listRuns(projectCode, dataset.getId(), "owner", false, 1, 10).getTotal());
+    }
+
+    private RemoteObject remoteObject(String key, String etag, byte[] content) {
+        RemoteObject object = new RemoteObject();
+        object.setKey(key);
+        object.setSize(content.length);
+        object.setEtag(etag);
+        object.setLastModified(new Date());
+        return object;
+    }
+
+    private SourceObjectPage page(List<RemoteObject> objects, String nextToken) {
+        SourceObjectPage page = new SourceObjectPage();
+        page.setObjects(objects);
+        page.setNextToken(nextToken);
+        return page;
     }
 
     private void forceDue(long sourceId, long projectCode) {

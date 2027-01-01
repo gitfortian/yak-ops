@@ -155,7 +155,7 @@ HTTPS_PROXY=
 MAVEN_OPTS=
 NO_PROXY=localhost,127.0.0.1,mysql
 MULTIMODAL_WORKER_TOKEN=${MULTIMODAL_WORKER_TOKEN}
-MULTIMODAL_WORKER_ID=multimodal-worker-1
+YAK_MULTIMODAL_WORKER_IMAGE_TAG=latest
 EOF
   chmod 0600 "${ENV_FILE}"
   echo "Generated database credentials in ${ENV_FILE}."

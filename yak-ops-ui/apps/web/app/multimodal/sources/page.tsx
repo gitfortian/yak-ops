@@ -14,7 +14,7 @@ import {
   type SourceRequest,
   type SourceVO,
 } from "@/service/multimodal";
-import { runStatusLabel, sourceTypeLabel } from "@/service/multimodal/format";
+import { scanStatusLabel, sourceTypeLabel } from "@/service/multimodal/format";
 import { formatApiTime } from "@/utils/time";
 
 import { ConfirmModal } from "../components/confirm-modal";
@@ -138,7 +138,7 @@ export function MultimodalSourcesPage() {
           {record.lastScanStatus ? (
             <div className="truncate" title={record.lastScanMessage ?? undefined}>
               <span className="text-black/45">上次: </span>
-              {runStatusLabel(record.lastScanStatus)}
+              {scanStatusLabel(record.lastScanStatus)}
               {record.lastScanTime ? (
                 <span className="text-black/45"> · {formatApiTime(record.lastScanTime)}</span>
               ) : null}

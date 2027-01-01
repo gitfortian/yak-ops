@@ -46,21 +46,26 @@ public class OssSourceConnector implements FileSourceConnector {
     }
 
     @Override
-    public List<RemoteObject> list(MultimodalSourcePO source, String prefix, int maxObjects) {
+    public SourceObjectPage listPage(MultimodalSourcePO source, String prefix, String continuationToken,
+                                     int limit) {
         OSS client = client(source);
-        List<RemoteObject> result = new ArrayList<>();
         try {
-            String marker = null;
-            int limit = Math.max(1, maxObjects);
-            do {
+            int pageSize = Math.max(1, Math.min(1000, limit));
+            String marker = StringUtils.trimToNull(continuationToken);
+            while (true) {
                 ListObjectsRequest request = new ListObjectsRequest(source.getBucket());
                 request.setPrefix(StringUtils.defaultString(prefix));
-                request.setMaxKeys(Math.min(1000, limit));
-                if (StringUtils.isNotBlank(marker)) {
+                request.setMaxKeys(pageSize);
+                if (marker != null) {
                     request.setMarker(marker);
                 }
                 ObjectListing listing = client.listObjects(request);
+                List<RemoteObject> objects = new ArrayList<>();
+                String lastKey = null;
                 for (OSSObjectSummary summary : listing.getObjectSummaries()) {
+                    if (StringUtils.isNotBlank(summary.getKey())) {
+                        lastKey = summary.getKey();
+                    }
                     if (summary.getKey() != null && summary.getKey().endsWith("/")) {
                         continue;
                     }
@@ -69,14 +74,23 @@ public class OssSourceConnector implements FileSourceConnector {
                     object.setSize(summary.getSize());
                     object.setEtag(summary.getETag());
                     object.setLastModified(summary.getLastModified());
-                    result.add(object);
-                    if (result.size() >= limit) {
-                        return result;
-                    }
+                    objects.add(object);
                 }
-                marker = listing.isTruncated() ? listing.getNextMarker() : null;
-            } while (StringUtils.isNotBlank(marker));
-            return result;
+                if (listing.isTruncated()) {
+                    marker = StringUtils.trimToNull(listing.getNextMarker());
+                    if (marker == null) {
+                        marker = lastKey;
+                    }
+                } else {
+                    marker = null;
+                }
+                if (!objects.isEmpty() || marker == null) {
+                    SourceObjectPage page = new SourceObjectPage();
+                    page.setObjects(objects);
+                    page.setNextToken(marker);
+                    return page;
+                }
+            }
         } catch (Exception exception) {
             throw new IllegalStateException("OSS 列举对象失败: " + exception.getMessage(), exception);
         } finally {

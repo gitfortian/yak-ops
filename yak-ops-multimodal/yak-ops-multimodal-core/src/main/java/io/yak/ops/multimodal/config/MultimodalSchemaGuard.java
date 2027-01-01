@@ -26,6 +26,7 @@ public class MultimodalSchemaGuard implements InitializingBean {
 
     private static final String[] REQUIRED_TABLES = {
             "t_yak_ops_mm_source",
+            "t_yak_ops_mm_scan",
             "t_yak_ops_mm_provider",
             "t_yak_ops_mm_dataset",
             "t_yak_ops_mm_asset",

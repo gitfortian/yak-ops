@@ -54,6 +54,8 @@ public class MultimodalAssetPO {
     @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String lastError;
 
+    private Long lastSeenScanId;
+
     private Date createTime;
 
     private Date updateTime;

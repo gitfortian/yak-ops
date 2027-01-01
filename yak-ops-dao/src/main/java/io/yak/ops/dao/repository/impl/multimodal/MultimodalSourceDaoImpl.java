@@ -31,6 +31,12 @@ public class MultimodalSourceDaoImpl extends BaseDao<MultimodalSourcePO, Multimo
     }
 
     @Override
+    public MultimodalSourcePO queryByIdAndProjectForUpdate(long id, long projectCode) {
+        return mybatisMapper.selectOne(new QueryWrapper<MultimodalSourcePO>()
+                .eq("id", id).eq("project_code", projectCode).last("FOR UPDATE"));
+    }
+
+    @Override
     public List<MultimodalSourcePO> listByProject(long projectCode) {
         return mybatisMapper.selectList(new QueryWrapper<MultimodalSourcePO>()
                 .eq("project_code", projectCode).orderByDesc("id"));
@@ -69,13 +75,15 @@ public class MultimodalSourceDaoImpl extends BaseDao<MultimodalSourcePO, Multimo
     }
 
     @Override
-    public void updateScanResult(long id, Date scanTime, String status, String message, Long runId) {
+    public void updateScanResult(long id, Date scanTime, String status, String message, Long runId,
+                                 Date nextScanTime) {
         UpdateWrapper<MultimodalSourcePO> wrapper = new UpdateWrapper<MultimodalSourcePO>()
                 .eq("id", id)
                 .set("last_scan_time", scanTime)
                 .set("last_scan_status", status)
                 .set("last_scan_message", message)
                 .set("last_scan_run_id", runId)
+                .set(nextScanTime != null, "next_scan_time", nextScanTime)
                 .set("update_time", scanTime);
         mybatisMapper.update(null, wrapper);
     }

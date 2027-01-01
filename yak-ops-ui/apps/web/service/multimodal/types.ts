@@ -205,6 +205,35 @@ export interface ImportRequest {
   deleteMissing?: boolean | null;
 }
 
+export interface SourceScanVO {
+  id: number;
+  projectCode: number;
+  sourceId: number;
+  datasetId: number;
+  triggerType?: string | null;
+  status?: string | null;
+  prefix?: string | null;
+  includeExtensions?: string[] | null;
+  excludeExtensions?: string[] | null;
+  maxObjects?: number | null;
+  deleteMissing?: boolean | null;
+  pages?: number | null;
+  hasMore?: boolean | null;
+  counters?: Record<string, unknown> | null;
+  lastRunId?: number | null;
+  error?: string | null;
+  createdBy?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  createTime?: string | null;
+  updateTime?: string | null;
+}
+
+export interface SourceImportResultVO {
+  scan: SourceScanVO;
+  run?: RunVO | null;
+}
+
 export interface BatchAssetResult {
   submitted: number;
   skipped: number;

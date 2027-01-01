@@ -4,7 +4,8 @@ import io.yak.ops.dao.entity.MultimodalSourcePO;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
 import io.yak.ops.multimodal.api.dto.SourceScheduleRequest;
-import io.yak.ops.multimodal.api.vo.RunVO;
+import io.yak.ops.multimodal.api.vo.SourceImportResultVO;
+import io.yak.ops.multimodal.api.vo.SourceScanVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.source.RemoteObject;
 
@@ -26,7 +27,13 @@ public interface MultimodalSourceService {
 
     List<RemoteObject> listObjects(long projectCode, long id, String prefix, Integer maxObjects);
 
-    RunVO importObjects(long projectCode, long id, ImportRequest request, String userName);
+    SourceImportResultVO importObjects(long projectCode, long id, ImportRequest request, String userName);
+
+    SourceImportResultVO resumeScan(long projectCode, long sourceId, long scanId, String userName);
+
+    List<SourceScanVO> listScans(long projectCode, long sourceId, Integer limit);
+
+    SourceScanVO cancelScan(long projectCode, long sourceId, long scanId);
 
     SourceVO updateSchedule(long projectCode, long id, SourceScheduleRequest request, String userName);
 
@@ -34,7 +41,7 @@ public interface MultimodalSourceService {
 
     boolean claimScheduledScan(long sourceId, Date now, Date nextScanTime);
 
-    RunVO runScheduledScan(long projectCode, long sourceId);
+    SourceImportResultVO runScheduledScan(long projectCode, long sourceId);
 
-    void recordScheduledScan(long sourceId, String status, String message, Long runId);
+    void recordScheduledScan(long sourceId, String status, String message, Long runId, Date nextScanTime);
 }
