@@ -9,6 +9,7 @@ import io.yak.ops.dao.entity.MultimodalProviderPO;
 import io.yak.ops.dao.entity.MultimodalRunPO;
 import io.yak.ops.dao.entity.MultimodalSourcePO;
 import io.yak.ops.multimodal.api.dto.DatasetConfig;
+import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.vo.AssetVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.JobVO;
@@ -72,6 +73,21 @@ public class MultimodalViewFactory {
         return JSONUtils.toJsonString(config);
     }
 
+    public ImportRequest parseImportRequest(String json) {
+        if (StringUtils.isBlank(json)) {
+            return null;
+        }
+        try {
+            return JSONUtils.parseObject(json, ImportRequest.class);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    public String importRequestJson(ImportRequest request) {
+        return JSONUtils.toJsonString(request);
+    }
+
     public DatasetVO toDatasetVO(MultimodalDatasetPO po) {
         DatasetConfig config = parseConfig(po.getConfigJson());
         DatasetVO vo = new DatasetVO();
@@ -111,6 +127,24 @@ public class MultimodalViewFactory {
         vo.setSecretKeyMasked(mask(po.getSecretKey()));
         vo.setDescription(po.getDescription());
         vo.setOwner(po.getOwner());
+        vo.setScheduleEnabled(Boolean.TRUE.equals(po.getScheduleEnabled()));
+        vo.setScheduleCron(po.getScheduleCron());
+        ImportRequest schedule = parseImportRequest(po.getScheduleConfigJson());
+        if (schedule != null) {
+            vo.setScheduleDatasetId(schedule.getDatasetId());
+            vo.setSchedulePrefix(schedule.getPrefix());
+            vo.setScheduleIncludeExtensions(schedule.getIncludeExtensions());
+            vo.setScheduleExcludeExtensions(schedule.getExcludeExtensions());
+            vo.setScheduleMaxObjects(schedule.getMaxObjects());
+            vo.setScheduleDeleteMissing(Boolean.TRUE.equals(schedule.getDeleteMissing()));
+        } else {
+            vo.setScheduleDeleteMissing(false);
+        }
+        vo.setLastScanTime(po.getLastScanTime());
+        vo.setNextScanTime(po.getNextScanTime());
+        vo.setLastScanStatus(po.getLastScanStatus());
+        vo.setLastScanMessage(po.getLastScanMessage());
+        vo.setLastScanRunId(po.getLastScanRunId());
         vo.setCreateTime(po.getCreateTime());
         vo.setUpdateTime(po.getUpdateTime());
         return vo;

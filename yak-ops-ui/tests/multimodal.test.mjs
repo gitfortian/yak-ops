@@ -52,6 +52,8 @@ test("multimodal labels and status tones stay user-facing", () => {
   assert.equal(datasetStatusLabel("ACTIVE"), "可用");
   assert.equal(runStatusLabel("PARTIAL"), "部分成功");
   assert.equal(triggerTypeLabel("IMPORT"), "文件源导入");
+  assert.equal(triggerTypeLabel("SCHEDULE"), "定时扫描");
+  assert.equal(runStatusLabel("SKIPPED"), "已跳过");
   assert.equal(jobTypeLabel("ENRICH_INDEX"), "索引写入");
   assert.equal(providerTypeLabel("EMBEDDING"), "Embedding 向量");
   assert.equal(sourceTypeLabel("OSS"), "OSS");

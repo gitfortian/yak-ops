@@ -12,6 +12,7 @@ import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalSourceDao;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
+import io.yak.ops.multimodal.api.dto.SourceScheduleRequest;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.config.MultimodalProperties;
@@ -24,6 +25,7 @@ import io.yak.ops.multimodal.source.RemoteObject;
 import io.yak.ops.multimodal.source.SourceConnectorRegistry;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.support.MultimodalCron;
 import io.yak.ops.multimodal.support.MultimodalDigest;
 import io.yak.ops.multimodal.support.MultimodalPayloadBuilder;
 import io.yak.ops.multimodal.support.MultimodalViewFactory;
@@ -35,6 +37,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -89,6 +92,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         source.setSecretKey(PasswordUtils.encodePassword(request.getSecretKey()));
         source.setDescription(StringUtils.trimToNull(request.getDescription()));
         source.setOwner(userName);
+        source.setScheduleEnabled(false);
         source.setCreateTime(now);
         source.setUpdateTime(now);
         sourceDao.insert(source);
@@ -112,6 +116,42 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         }
         existing.setDescription(StringUtils.trimToNull(request.getDescription()));
         existing.setUpdateTime(new Date());
+        sourceDao.updateById(existing);
+        return viewFactory.toSourceVO(existing);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SourceVO updateSchedule(long projectCode, long id, SourceScheduleRequest request, String userName) {
+        MultimodalSourcePO existing = requireSource(projectCode, id);
+        if (request == null) {
+            throw new IllegalArgumentException("请求参数不能为空");
+        }
+        if (request.getMaxObjects() != null && request.getMaxObjects() <= 0) {
+            throw new IllegalArgumentException("最大对象数必须大于 0");
+        }
+        boolean enabled = Boolean.TRUE.equals(request.getEnabled());
+        String cron = StringUtils.trimToNull(request.getCron());
+        if (enabled && cron == null) {
+            throw new IllegalArgumentException("启用定时同步必须配置 Cron 表达式");
+        }
+        Date now = new Date();
+        Date nextScanTime = cron == null ? null : MultimodalCron.next(cron, now);
+        ImportRequest config = null;
+        if (request.getDatasetId() != null) {
+            MultimodalDatasetPO dataset = datasetService.requireDataset(projectCode, request.getDatasetId());
+            if (!MultimodalConstants.STATUS_ACTIVE.equalsIgnoreCase(dataset.getStatus())) {
+                throw new IllegalArgumentException("数据集不可用");
+            }
+            config = buildScheduleConfig(request);
+        } else if (enabled) {
+            throw new IllegalArgumentException("启用定时同步必须选择数据集");
+        }
+        existing.setScheduleEnabled(enabled);
+        existing.setScheduleCron(cron);
+        existing.setScheduleConfigJson(config == null ? null : viewFactory.importRequestJson(config));
+        existing.setNextScanTime(enabled ? nextScanTime : null);
+        existing.setUpdateTime(now);
         sourceDao.updateById(existing);
         return viewFactory.toSourceVO(existing);
     }
@@ -144,6 +184,41 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
     @Override
     @Transactional(rollbackFor = Exception.class)
     public RunVO importObjects(long projectCode, long id, ImportRequest request, String userName) {
+        return doImport(projectCode, id, request, userName, "IMPORT");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RunVO runScheduledScan(long projectCode, long sourceId) {
+        MultimodalSourcePO source = requireSource(projectCode, sourceId);
+        if (!Boolean.TRUE.equals(source.getScheduleEnabled())) {
+            return null;
+        }
+        ImportRequest config = viewFactory.parseImportRequest(source.getScheduleConfigJson());
+        if (config == null || config.getDatasetId() == null) {
+            throw new IllegalArgumentException("定时同步未配置导入数据集");
+        }
+        return doImport(projectCode, sourceId, config,
+                StringUtils.defaultIfBlank(source.getOwner(), "system"), "SCHEDULE");
+    }
+
+    @Override
+    public List<MultimodalSourcePO> listDueScheduledSources(Date now, int limit) {
+        return sourceDao.listDueScheduled(now, limit);
+    }
+
+    @Override
+    public boolean claimScheduledScan(long sourceId, Date now, Date nextScanTime) {
+        return sourceDao.claimDueScan(sourceId, now, nextScanTime);
+    }
+
+    @Override
+    public void recordScheduledScan(long sourceId, String status, String message, Long runId) {
+        sourceDao.updateScanResult(sourceId, new Date(), status,
+                StringUtils.left(StringUtils.defaultString(message), 1000), runId);
+    }
+
+    private RunVO doImport(long projectCode, long id, ImportRequest request, String userName, String triggerType) {
         if (request == null || request.getDatasetId() == null) {
             throw new IllegalArgumentException("datasetId 不能为空");
         }
@@ -164,7 +239,7 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
         Set<String> listedKeys = objects.stream().map(RemoteObject::getKey).collect(Collectors.toSet());
         Set<String> extensions = includeExtensions(request.getIncludeExtensions());
         Set<String> excluded = normalizeExtensions(request.getExcludeExtensions());
-        MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), "IMPORT", userName);
+        MultimodalRunPO run = jobService.createRun(projectCode, dataset.getId(), triggerType, userName);
         int imported = 0;
         int skipped = 0;
         int failed = 0;
@@ -330,6 +405,28 @@ public class MultimodalSourceServiceImpl extends BaseServiceImpl implements Mult
                 Files.deleteIfExists(temp.toPath());
             }
         }
+    }
+
+    private ImportRequest buildScheduleConfig(SourceScheduleRequest request) {
+        ImportRequest config = new ImportRequest();
+        config.setDatasetId(request.getDatasetId());
+        config.setPrefix(StringUtils.trimToNull(request.getPrefix()));
+        config.setIncludeExtensions(normalizeExtensionList(request.getIncludeExtensions()));
+        config.setExcludeExtensions(normalizeExtensionList(request.getExcludeExtensions()));
+        config.setMaxObjects(request.getMaxObjects());
+        config.setDeleteMissing(Boolean.TRUE.equals(request.getDeleteMissing()));
+        return config;
+    }
+
+    private List<String> normalizeExtensionList(List<String> requested) {
+        if (requested == null) {
+            return null;
+        }
+        Set<String> normalized = normalizeExtensions(requested);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        return new ArrayList<>(normalized);
     }
 
     private MultimodalSourcePO requireSource(long projectCode, long id) {

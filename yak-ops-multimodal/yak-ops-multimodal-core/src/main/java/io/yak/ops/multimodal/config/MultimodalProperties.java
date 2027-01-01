@@ -17,6 +17,12 @@ public class MultimodalProperties {
 
     private int coordinatorBatchSize = 5;
 
+    private boolean scheduleEnabled = true;
+
+    private long schedulePollIntervalMs = 30000L;
+
+    private int scheduleBatchSize = 5;
+
     private int workerLeaseSeconds = 300;
 
     private int maxJobAttempts = 3;

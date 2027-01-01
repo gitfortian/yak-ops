@@ -35,3 +35,42 @@ Python 抽取 Worker 为独立 CPU 服务，通过内部接口领取任务并读
   `multimodal.worker-token` 一致）、`MULTIMODAL_WORKER_ID`；
 - 内部接口路径：`/internal/multimodal/jobs/*` 与 `/internal/multimodal/blobs`，网关不应对外暴露；
 - 模型调用（Embedding/ASR）由 Java 控制面通过 Provider 配置发起，Worker 不持有模型与存储凭证。
+
+## 已有库升级：文件源定时同步
+
+如果数据库已按早期版本创建过 `t_yak_ops_mm_source`，需补充定时同步字段与索引。
+
+MySQL：
+
+```sql
+ALTER TABLE `t_yak_ops_mm_source`
+  ADD COLUMN `schedule_enabled` TINYINT(1) NOT NULL DEFAULT 0,
+  ADD COLUMN `schedule_cron` VARCHAR(64) DEFAULT NULL,
+  ADD COLUMN `schedule_config_json` TEXT,
+  ADD COLUMN `last_scan_time` DATETIME(3) DEFAULT NULL,
+  ADD COLUMN `next_scan_time` DATETIME(3) DEFAULT NULL,
+  ADD COLUMN `last_scan_status` VARCHAR(16) DEFAULT NULL,
+  ADD COLUMN `last_scan_message` VARCHAR(1000) DEFAULT NULL,
+  ADD COLUMN `last_scan_run_id` BIGINT DEFAULT NULL,
+  ADD INDEX `idx_yak_ops_mm_source_schedule` (`schedule_enabled`, `next_scan_time`);
+```
+
+PostgreSQL：
+
+```sql
+ALTER TABLE t_yak_ops_mm_source
+  ADD COLUMN IF NOT EXISTS schedule_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS schedule_cron VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS schedule_config_json TEXT,
+  ADD COLUMN IF NOT EXISTS last_scan_time TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS next_scan_time TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS last_scan_status VARCHAR(16),
+  ADD COLUMN IF NOT EXISTS last_scan_message VARCHAR(1000),
+  ADD COLUMN IF NOT EXISTS last_scan_run_id BIGINT;
+CREATE INDEX IF NOT EXISTS idx_yak_ops_mm_source_schedule
+  ON t_yak_ops_mm_source (schedule_enabled, next_scan_time);
+```
+
+定时同步由后端 `MultimodalSourceScheduler` 轮询执行，默认每 30 秒检查一次，可通过
+`multimodal.schedule-enabled`、`multimodal.schedule-poll-interval-ms`、`multimodal.schedule-batch-size`
+调整；Cron 支持 5 段（分 时 日 月 周）或 6 段（秒 分 时 日 月 周）表达式。

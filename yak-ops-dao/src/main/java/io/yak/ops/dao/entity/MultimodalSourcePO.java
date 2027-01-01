@@ -41,6 +41,29 @@ public class MultimodalSourcePO {
 
     private String owner;
 
+    private Boolean scheduleEnabled;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private String scheduleCron;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private String scheduleConfigJson;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private Date lastScanTime;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private Date nextScanTime;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private String lastScanStatus;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private String lastScanMessage;
+
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private Long lastScanRunId;
+
     private Date createTime;
 
     private Date updateTime;

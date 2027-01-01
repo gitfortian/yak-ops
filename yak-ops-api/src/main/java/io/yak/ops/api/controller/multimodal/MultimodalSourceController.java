@@ -9,6 +9,7 @@ import io.yak.ops.common.constants.Constants;
 import io.yak.ops.dao.entity.User;
 import io.yak.ops.multimodal.api.dto.ImportRequest;
 import io.yak.ops.multimodal.api.dto.SourceRequest;
+import io.yak.ops.multimodal.api.dto.SourceScheduleRequest;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.service.MultimodalSourceService;
@@ -72,6 +73,18 @@ public class MultimodalSourceController extends BaseController {
                                          @RequestBody SourceRequest request) {
         projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
         return Result.success(sourceService.updateSource(projectCode, id, request, loginUser.getUserName()));
+    }
+
+    @Operation(summary = "updateMultimodalSourceSchedule", description = "Update scheduled scan settings of a file source")
+    @PutMapping("/{id}/schedule")
+    @OperatorLog(auditType = AuditType.MULTIMODAL_SOURCE_SCHEDULE)
+    public Result<SourceVO> updateSourceSchedule(
+                                                 @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                 @PathVariable("projectCode") long projectCode,
+                                                 @PathVariable("id") long id,
+                                                 @RequestBody SourceScheduleRequest request) {
+        projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
+        return Result.success(sourceService.updateSchedule(projectCode, id, request, loginUser.getUserName()));
     }
 
     @Operation(summary = "deleteMultimodalSource", description = "Delete a file source")

@@ -129,6 +129,17 @@ export interface SourceRequest {
   description?: string | null;
 }
 
+export interface SourceScheduleRequest {
+  enabled: boolean;
+  cron?: string | null;
+  datasetId?: number | null;
+  prefix?: string | null;
+  includeExtensions?: string[] | null;
+  excludeExtensions?: string[] | null;
+  maxObjects?: number | null;
+  deleteMissing?: boolean | null;
+}
+
 export interface SourceVO {
   id: number;
   projectCode: number;
@@ -142,6 +153,19 @@ export interface SourceVO {
   secretKeyMasked?: string | null;
   description?: string | null;
   owner?: string | null;
+  scheduleEnabled?: boolean | null;
+  scheduleCron?: string | null;
+  scheduleDatasetId?: number | null;
+  schedulePrefix?: string | null;
+  scheduleIncludeExtensions?: string[] | null;
+  scheduleExcludeExtensions?: string[] | null;
+  scheduleMaxObjects?: number | null;
+  scheduleDeleteMissing?: boolean | null;
+  lastScanTime?: string | null;
+  nextScanTime?: string | null;
+  lastScanStatus?: string | null;
+  lastScanMessage?: string | null;
+  lastScanRunId?: number | null;
   createTime?: string | null;
   updateTime?: string | null;
 }

@@ -1,6 +1,7 @@
 package io.yak.ops.multimodal.api.vo;
 
 import java.util.Date;
+import java.util.List;
 
 import lombok.Data;
 
@@ -30,6 +31,32 @@ public class SourceVO {
     private String description;
 
     private String owner;
+
+    private Boolean scheduleEnabled;
+
+    private String scheduleCron;
+
+    private Long scheduleDatasetId;
+
+    private String schedulePrefix;
+
+    private List<String> scheduleIncludeExtensions;
+
+    private List<String> scheduleExcludeExtensions;
+
+    private Integer scheduleMaxObjects;
+
+    private Boolean scheduleDeleteMissing;
+
+    private Date lastScanTime;
+
+    private Date nextScanTime;
+
+    private String lastScanStatus;
+
+    private String lastScanMessage;
+
+    private Long lastScanRunId;
 
     private Date createTime;
 

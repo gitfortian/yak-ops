@@ -313,6 +313,8 @@ public enum AuditType {
             new String[]{PROJECT_CODE}, new String[]{}),
     MULTIMODAL_SOURCE_IMPORT(MULTIMODAL, IMPORT, ProjectAuditOperatorImpl.class,
             new String[]{PROJECT_CODE}, new String[]{}),
+    MULTIMODAL_SOURCE_SCHEDULE(MULTIMODAL, UPDATE, ProjectAuditOperatorImpl.class,
+            new String[]{PROJECT_CODE}, new String[]{}),
     MULTIMODAL_PROVIDER_CREATE(MULTIMODAL, CREATE, ProjectAuditOperatorImpl.class,
             new String[]{PROJECT_CODE}, new String[]{}),
     MULTIMODAL_PROVIDER_UPDATE(MULTIMODAL, UPDATE, ProjectAuditOperatorImpl.class,

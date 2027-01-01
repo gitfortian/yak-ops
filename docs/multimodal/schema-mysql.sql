@@ -14,10 +14,19 @@ CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_source` (
   `secret_key` VARCHAR(1000) NOT NULL,
   `description` VARCHAR(500) DEFAULT NULL,
   `owner` VARCHAR(64) DEFAULT NULL,
+  `schedule_enabled` TINYINT(1) NOT NULL DEFAULT 0,
+  `schedule_cron` VARCHAR(64) DEFAULT NULL,
+  `schedule_config_json` TEXT,
+  `last_scan_time` DATETIME(3) DEFAULT NULL,
+  `next_scan_time` DATETIME(3) DEFAULT NULL,
+  `last_scan_status` VARCHAR(16) DEFAULT NULL,
+  `last_scan_message` VARCHAR(1000) DEFAULT NULL,
+  `last_scan_run_id` BIGINT DEFAULT NULL,
   `create_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `update_time` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_yak_ops_mm_source_name` (`project_code`, `name`)
+  UNIQUE KEY `uk_yak_ops_mm_source_name` (`project_code`, `name`),
+  KEY `idx_yak_ops_mm_source_schedule` (`schedule_enabled`, `next_scan_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `t_yak_ops_mm_provider` (

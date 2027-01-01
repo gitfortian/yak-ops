@@ -72,6 +72,7 @@ export const RUN_STATUS_LABELS: Record<string, string> = {
   SUCCEEDED: "成功",
   FAILED: "失败",
   PARTIAL: "部分成功",
+  SKIPPED: "已跳过",
 };
 
 export const RUN_TRIGGER_LABELS: Record<string, string> = {
@@ -79,6 +80,7 @@ export const RUN_TRIGGER_LABELS: Record<string, string> = {
   REPROCESS: "重新处理",
   REBUILD: "重建索引",
   IMPORT: "文件源导入",
+  SCHEDULE: "定时扫描",
   CLEANUP: "清理",
 };
 

@@ -19,6 +19,7 @@ import type {
   SearchRequest,
   SearchResponse,
   SourceRequest,
+  SourceScheduleRequest,
   SourceVO,
   TestConnectionResult,
 } from "./types";
@@ -128,6 +129,12 @@ export const updateSource = (id: number, payload: SourceRequest): Promise<Source
 
 export const deleteSource = (id: number): Promise<boolean> =>
   HttpUtils.deleteData<boolean>(apiUrl(`/sources/${id}`));
+
+export const updateSourceSchedule = (
+  id: number,
+  payload: SourceScheduleRequest,
+): Promise<SourceVO> =>
+  HttpUtils.putData<SourceVO>(apiUrl(`/sources/${id}/schedule`), payload);
 
 export const testSource = (id: number): Promise<TestConnectionResult> =>
   HttpUtils.postData<TestConnectionResult>(apiUrl(`/sources/${id}/test`), {});

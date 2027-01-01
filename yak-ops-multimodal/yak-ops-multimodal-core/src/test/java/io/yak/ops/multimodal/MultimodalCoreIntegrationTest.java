@@ -19,18 +19,23 @@ import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.MultimodalAssetPO;
 import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.dao.entity.MultimodalJobPO;
+import io.yak.ops.dao.entity.MultimodalSourcePO;
 import io.yak.ops.dao.repository.DataSourceDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
+import io.yak.ops.dao.repository.multimodal.MultimodalSourceDao;
 import io.yak.ops.multimodal.api.dto.DatasetRequest;
 import io.yak.ops.multimodal.api.dto.ProviderRequest;
 import io.yak.ops.multimodal.api.dto.SearchRequest;
+import io.yak.ops.multimodal.api.dto.SourceRequest;
+import io.yak.ops.multimodal.api.dto.SourceScheduleRequest;
 import io.yak.ops.multimodal.api.vo.AssetVO;
 import io.yak.ops.multimodal.api.vo.DatasetStatsVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.ProviderVO;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SearchResponse;
+import io.yak.ops.multimodal.api.vo.SourceVO;
 import io.yak.ops.multimodal.api.vo.WorkerJobVO;
 import io.yak.ops.multimodal.config.MultimodalConfiguration;
 import io.yak.ops.multimodal.index.IndexChunk;
@@ -43,12 +48,18 @@ import io.yak.ops.multimodal.service.MultimodalJobService;
 import io.yak.ops.multimodal.service.MultimodalProcessingService;
 import io.yak.ops.multimodal.service.MultimodalProviderService;
 import io.yak.ops.multimodal.service.MultimodalRetrievalService;
+import io.yak.ops.multimodal.service.MultimodalSourceService;
+import io.yak.ops.multimodal.source.FileSourceConnector;
+import io.yak.ops.multimodal.source.RemoteObject;
+import io.yak.ops.multimodal.source.SourceConnectorRegistry;
 import io.yak.ops.multimodal.storage.BlobStorageService;
 import io.yak.ops.multimodal.support.MultimodalConstants;
+import io.yak.ops.multimodal.worker.MultimodalSourceScheduler;
 import io.yak.ops.plugin.storage.api.StorageOperator;
 import io.yak.ops.plugin.storage.api.local.LocalStorageOperator;
 import io.yak.ops.spi.enums.DbType;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -96,7 +107,15 @@ class MultimodalCoreIntegrationTest {
     private MultimodalDatasetDao datasetDao;
     @Autowired
     private MultimodalAssetDao assetDao;
+    @Autowired
+    private MultimodalSourceService sourceService;
+    @Autowired
+    private MultimodalSourceDao sourceDao;
+    @Autowired
+    private MultimodalSourceScheduler sourceScheduler;
 
+    @MockBean
+    private SourceConnectorRegistry connectorRegistry;
     @MockBean
     private RetrievalIndex retrievalIndex;
     @MockBean
@@ -309,6 +328,104 @@ class MultimodalCoreIntegrationTest {
         assertEquals(1, deleteResult.get("submitted"));
         assertEquals(MultimodalConstants.STATUS_DELETING,
                 assetDao.queryAssetByIdAndProject(asset.getId(), projectCode).getStatus());
+    }
+
+    @Test
+    void scheduledSourceScanImportsIncrementally() throws Exception {
+        long projectCode = 93003L;
+        DataSource dataSource = new DataSource();
+        dataSource.setName("doris-schedule-test");
+        dataSource.setType(DbType.DORIS);
+        dataSource.setUserId(1);
+        dataSource.setProjectCode(projectCode);
+        dataSource.setConnectionParams("{}");
+        dataSource.setCreateTime(new Date());
+        dataSource.setUpdateTime(new Date());
+        dataSourceDao.insert(dataSource);
+        DatasetRequest request = new DatasetRequest();
+        request.setName("schedule-dataset");
+        request.setVisibility("PRIVATE");
+        request.setIndexDataSourceId(dataSource.getId().longValue());
+        DatasetVO dataset = datasetService.createDataset(projectCode, request, "owner");
+
+        FileSourceConnector connector = Mockito.mock(FileSourceConnector.class);
+        when(connectorRegistry.require(any())).thenReturn(connector);
+        byte[] content = "scheduled content".getBytes(StandardCharsets.UTF_8);
+        RemoteObject object = new RemoteObject();
+        object.setKey("docs/scheduled.txt");
+        object.setSize(content.length);
+        object.setEtag("etag-1");
+        object.setLastModified(new Date());
+        when(connector.list(any(), anyString(), anyInt()))
+                .thenReturn(Collections.singletonList(object));
+        org.mockito.Mockito.doAnswer(invocation -> {
+            File target = invocation.getArgument(2);
+            Files.write(target.toPath(), content);
+            return null;
+        }).when(connector).download(any(), anyString(), any(File.class));
+
+        SourceRequest sourceRequest = new SourceRequest();
+        sourceRequest.setName("schedule-source");
+        sourceRequest.setType("S3");
+        sourceRequest.setBucket("bucket-a");
+        sourceRequest.setAccessKey("ak");
+        sourceRequest.setSecretKey("sk");
+        SourceVO source = sourceService.createSource(projectCode, sourceRequest, "owner");
+        assertNotNull(source.getId());
+
+        SourceScheduleRequest schedule = new SourceScheduleRequest();
+        schedule.setEnabled(true);
+        schedule.setCron("0 0 2 * * *");
+        schedule.setDatasetId(dataset.getId());
+        schedule.setPrefix("docs");
+        schedule.setMaxObjects(10);
+        schedule.setDeleteMissing(false);
+        SourceVO scheduled = sourceService.updateSchedule(projectCode, source.getId(), schedule, "owner");
+        assertTrue(scheduled.getScheduleEnabled());
+        assertNotNull(scheduled.getNextScanTime());
+        assertEquals(dataset.getId(), scheduled.getScheduleDatasetId());
+        assertEquals("docs", scheduled.getSchedulePrefix());
+
+        SourceScheduleRequest invalid = new SourceScheduleRequest();
+        invalid.setEnabled(true);
+        invalid.setCron("invalid");
+        invalid.setDatasetId(dataset.getId());
+        assertThrows(IllegalArgumentException.class,
+                () -> sourceService.updateSchedule(projectCode, source.getId(), invalid, "owner"));
+
+        forceDue(source.getId(), projectCode);
+        sourceScheduler.executeDueScans();
+        MultimodalSourcePO scanned = sourceDao.queryByIdAndProject(source.getId(), projectCode);
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, scanned.getLastScanStatus());
+        assertNotNull(scanned.getLastScanRunId());
+        assertTrue(scanned.getNextScanTime().after(new Date()));
+        RunVO firstRun = jobService.getRun(projectCode, scanned.getLastScanRunId());
+        assertEquals("SCHEDULE", firstRun.getTriggerType());
+        assertEquals(1, ((Number) firstRun.getCounters().get("imported")).intValue());
+        assertEquals(1, assetDao.listAssetsByDataset(projectCode, dataset.getId()).size());
+
+        forceDue(source.getId(), projectCode);
+        sourceScheduler.executeDueScans();
+        scanned = sourceDao.queryByIdAndProject(source.getId(), projectCode);
+        assertEquals(MultimodalConstants.STATUS_SUCCEEDED, scanned.getLastScanStatus());
+        RunVO secondRun = jobService.getRun(projectCode, scanned.getLastScanRunId());
+        assertNotEquals(firstRun.getId(), secondRun.getId());
+        assertEquals(0, ((Number) secondRun.getCounters().get("imported")).intValue());
+        assertEquals(1, ((Number) secondRun.getCounters().get("skipped")).intValue());
+        assertEquals(1, assetDao.listAssetsByDataset(projectCode, dataset.getId()).size());
+
+        datasetService.setEnabled(projectCode, dataset.getId(), false);
+        forceDue(source.getId(), projectCode);
+        sourceScheduler.executeDueScans();
+        scanned = sourceDao.queryByIdAndProject(source.getId(), projectCode);
+        assertEquals(MultimodalConstants.STATUS_FAILED, scanned.getLastScanStatus());
+        assertTrue(scanned.getLastScanMessage().contains("数据集不可用"));
+    }
+
+    private void forceDue(long sourceId, long projectCode) {
+        MultimodalSourcePO source = sourceDao.queryByIdAndProject(sourceId, projectCode);
+        source.setNextScanTime(new Date(System.currentTimeMillis() - 1000L));
+        sourceDao.updateById(source);
     }
 
     private AssetPOStatus status(long projectCode, long assetId) {
