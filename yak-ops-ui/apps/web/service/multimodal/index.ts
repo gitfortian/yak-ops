@@ -7,6 +7,7 @@ import { buildMultimodalPath, buildQueryString } from "./format";
 import type {
   AssetDetailVO,
   AssetVO,
+  DatasetStatsVO,
   DatasetRequest,
   DatasetVO,
   ImportRequest,
@@ -61,6 +62,12 @@ export const rebuildDataset = (id: number): Promise<RunVO> =>
 
 export const setDatasetEnabled = (id: number, enabled: boolean): Promise<DatasetVO> =>
   HttpUtils.putData<DatasetVO>(apiUrl(`/datasets/${id}/enabled?enabled=${enabled}`), {});
+
+export const getDatasetStats = (id: number, signal?: AbortSignal): Promise<DatasetStatsVO> =>
+  HttpUtils.getData<DatasetStatsVO>(apiUrl(`/datasets/${id}/stats`), { signal });
+
+export const downloadAsset = (assetId: number): Promise<Blob> =>
+  HttpUtils.download(apiUrl(`/assets/${assetId}/download`));
 
 export const searchDataset = (
   id: number,

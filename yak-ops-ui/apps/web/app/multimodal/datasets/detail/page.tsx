@@ -19,8 +19,18 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { getDataset, rebuildDataset, setDatasetEnabled } from "@/service/multimodal";
-import { datasetStatusLabel, statusTone, visibilityLabel } from "@/service/multimodal/format";
+import {
+  getDataset,
+  getDatasetStats,
+  rebuildDataset,
+  setDatasetEnabled,
+} from "@/service/multimodal";
+import {
+  datasetStatusLabel,
+  formatFileSize,
+  statusTone,
+  visibilityLabel,
+} from "@/service/multimodal/format";
 import { formatApiTime } from "@/utils/time";
 
 import { useDorisDataSources, useMultimodalProviders } from "../../use-multimodal-options";
@@ -63,6 +73,15 @@ export function MultimodalDatasetDetailPage() {
     queryKey: ["multimodal", scope, "dataset", datasetId],
     queryFn: ({ signal }) => getDataset(datasetId as number, signal),
     enabled: Boolean(scope && datasetId),
+  });
+  const statsQuery = useQuery({
+    queryKey: ["multimodal", scope, "dataset-stats", datasetId],
+    queryFn: ({ signal }) => getDatasetStats(datasetId as number, signal),
+    enabled: Boolean(scope && datasetId),
+    refetchInterval: (queryResult) => {
+      const stats = queryResult.state.data;
+      return stats && (stats.processingAssets ?? 0) > 0 ? 4000 : false;
+    },
   });
   const { options: datasources } = useDorisDataSources(scope);
   const { providers } = useMultimodalProviders(scope);
@@ -248,6 +267,73 @@ export function MultimodalDatasetDetailPage() {
             <InfoItem label="创建时间" value={formatApiTime(dataset.createTime)} />
             <InfoItem label="更新时间" value={formatApiTime(dataset.updateTime)} />
           </div>
+        </SectionCard>
+        <SectionCard title="处理质量概览">
+          {statsQuery.isPending ? (
+            <div className="py-4">
+              <Spinner label="加载质量概览" />
+            </div>
+          ) : statsQuery.isError ? (
+            <Alert>
+              <span>质量概览加载失败：{statsQuery.error.message}</span>
+              <Button size="sm" variant="ghost" onClick={() => void statsQuery.refetch()}>
+                重试
+              </Button>
+            </Alert>
+          ) : statsQuery.data ? (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-3 text-xs md:grid-cols-4">
+                <InfoItem label="文件总数" value={statsQuery.data.totalAssets ?? 0} />
+                <InfoItem label="已就绪" value={statsQuery.data.readyAssets ?? 0} />
+                <InfoItem label="处理中" value={statsQuery.data.processingAssets ?? 0} />
+                <InfoItem label="失败" value={statsQuery.data.failedAssets ?? 0} />
+                <InfoItem label="分块总数" value={statsQuery.data.totalChunks ?? 0} />
+                <InfoItem label="存储大小" value={formatFileSize(statsQuery.data.totalSize)} />
+                <InfoItem
+                  label="最近运行"
+                  value={
+                    statsQuery.data.lastRunStatus ? (
+                      <Badge tone={statusTone(statsQuery.data.lastRunStatus)}>
+                        {statsQuery.data.lastRunStatus}
+                      </Badge>
+                    ) : (
+                      "-"
+                    )
+                  }
+                />
+                <InfoItem
+                  label="模态分布"
+                  value={
+                    statsQuery.data.modalityCounts &&
+                    Object.keys(statsQuery.data.modalityCounts).length > 0 ? (
+                      <span className="flex flex-wrap gap-1">
+                        {Object.entries(statsQuery.data.modalityCounts).map(([key, value]) => (
+                          <Badge key={key} tone="neutral">
+                            {key}: {value}
+                          </Badge>
+                        ))}
+                      </span>
+                    ) : (
+                      "-"
+                    )
+                  }
+                />
+              </div>
+              {statsQuery.data.topErrors && statsQuery.data.topErrors.length > 0 ? (
+                <div className="text-xs">
+                  <div className="mb-1 font-medium text-black/70">失败原因 Top</div>
+                  <ul className="space-y-1">
+                    {statsQuery.data.topErrors.map((item, index) => (
+                      <li key={`${item.reason ?? "error"}-${index}`} className="flex gap-2">
+                        <span className="text-black/45">{item.count ?? 0}x</span>
+                        <span className="break-all text-black/70">{item.reason || "-"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </SectionCard>
         <Tabs
           value={tab}

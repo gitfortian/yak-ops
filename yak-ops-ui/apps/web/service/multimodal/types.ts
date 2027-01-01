@@ -240,6 +240,25 @@ export interface SearchResponse {
   hits: SearchHit[];
 }
 
+export interface DatasetStatsVO {
+  datasetId: number;
+  status?: string | null;
+  retrievalMode?: string | null;
+  indexGeneration?: number | null;
+  indexTable?: string | null;
+  totalAssets?: number | null;
+  readyAssets?: number | null;
+  processingAssets?: number | null;
+  failedAssets?: number | null;
+  deletingAssets?: number | null;
+  totalSize?: number | null;
+  totalChunks?: number | null;
+  modalityCounts?: Record<string, number> | null;
+  statusCounts?: Record<string, number> | null;
+  topErrors?: Array<{ reason?: string | null; count?: number | null }> | null;
+  lastRunStatus?: string | null;
+}
+
 export interface TestConnectionResult {
   ok?: boolean;
   message?: string;

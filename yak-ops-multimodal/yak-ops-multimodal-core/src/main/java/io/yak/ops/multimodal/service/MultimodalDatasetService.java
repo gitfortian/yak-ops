@@ -2,6 +2,7 @@ package io.yak.ops.multimodal.service;
 
 import io.yak.ops.dao.entity.MultimodalDatasetPO;
 import io.yak.ops.multimodal.api.dto.DatasetRequest;
+import io.yak.ops.multimodal.api.vo.DatasetStatsVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.RunVO;
 
@@ -29,4 +30,6 @@ public interface MultimodalDatasetService {
     DatasetVO setEnabled(long projectCode, long id, boolean enabled);
 
     RunVO rebuild(long projectCode, long id, String userName);
+
+    DatasetStatsVO getStats(long projectCode, long id, String viewer, boolean includePrivate);
 }

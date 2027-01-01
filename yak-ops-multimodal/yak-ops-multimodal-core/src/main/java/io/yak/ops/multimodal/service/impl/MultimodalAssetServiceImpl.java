@@ -11,6 +11,7 @@ import io.yak.ops.dao.entity.MultimodalRunPO;
 import io.yak.ops.dao.repository.multimodal.MultimodalAssetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalLineageDao;
+import io.yak.ops.multimodal.api.dto.AssetDownloadInfo;
 import io.yak.ops.multimodal.api.vo.ArtifactVO;
 import io.yak.ops.multimodal.api.vo.AssetDetailVO;
 import io.yak.ops.multimodal.api.vo.AssetVO;
@@ -290,6 +291,30 @@ public class MultimodalAssetServiceImpl extends BaseServiceImpl implements Multi
                 payloadBuilder.extractPayload(dataset, asset, version, asset.getName()));
         jobService.refreshRun(run.getId());
         return viewFactory.toAssetVO(asset, version);
+    }
+
+    @Override
+    public AssetDownloadInfo getDownloadInfo(long projectCode, long assetId, String viewer,
+                                             boolean includePrivate) {
+        MultimodalAssetPO asset = assetDao.queryAssetByIdAndProject(assetId, projectCode);
+        if (asset == null) {
+            throw new MultimodalNotFoundException("资产不存在: " + assetId);
+        }
+        datasetService.requireVisible(projectCode, asset.getDatasetId(), viewer, includePrivate);
+        if (MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(asset.getStatus())
+                || MultimodalConstants.STATUS_DELETED.equalsIgnoreCase(asset.getStatus())) {
+            throw new IllegalArgumentException("资产正在删除或已删除");
+        }
+        MultimodalAssetVersionPO version = asset.getCurrentVersionId() == null ? null
+                : assetDao.queryVersionById(asset.getCurrentVersionId());
+        if (version == null || StringUtils.isBlank(version.getStorageKey())) {
+            throw new IllegalStateException("资产没有可下载的文件版本");
+        }
+        AssetDownloadInfo info = new AssetDownloadInfo();
+        info.setFileName(asset.getName());
+        info.setMimeType(StringUtils.defaultIfBlank(asset.getMimeType(), "application/octet-stream"));
+        info.setStorageKey(version.getStorageKey());
+        return info;
     }
 
     @Override

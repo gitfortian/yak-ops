@@ -58,4 +58,6 @@ public interface MultimodalAssetDao extends IDao<MultimodalAssetPO> {
     int deleteChunksByVersion(long versionId);
 
     int deleteChunksByAsset(long assetId);
+
+    long countChunksByDataset(long projectCode, long datasetId);
 }

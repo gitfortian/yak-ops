@@ -39,6 +39,10 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
   const [topK, setTopK] = useState("10");
   const [modality, setModality] = useState("ALL");
   const [assetIdsInput, setAssetIdsInput] = useState("");
+  const [tagsInput, setTagsInput] = useState("");
+  const [scoreThresholdInput, setScoreThresholdInput] = useState("");
+  const [timeFromInput, setTimeFromInput] = useState("");
+  const [timeToInput, setTimeToInput] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const searchMutation = useMutation({
     mutationFn: (payload: SearchRequest) => searchDataset(datasetId, payload),
@@ -64,6 +68,37 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
       setFormError("资产 ID 需为正整数");
       return;
     }
+    const tags = parseListInput(tagsInput);
+    let scoreThreshold: number | undefined;
+    if (scoreThresholdInput.trim()) {
+      scoreThreshold = Number(scoreThresholdInput);
+      if (!Number.isFinite(scoreThreshold) || scoreThreshold < 0) {
+        setFormError("分数阈值需为非负数字");
+        return;
+      }
+    }
+    let timeFromMs: number | undefined;
+    let timeToMs: number | undefined;
+    if (timeFromInput.trim()) {
+      const value = Number(timeFromInput);
+      if (!Number.isFinite(value) || value < 0) {
+        setFormError("开始时间需为非负秒数");
+        return;
+      }
+      timeFromMs = Math.round(value * 1000);
+    }
+    if (timeToInput.trim()) {
+      const value = Number(timeToInput);
+      if (!Number.isFinite(value) || value < 0) {
+        setFormError("结束时间需为非负秒数");
+        return;
+      }
+      timeToMs = Math.round(value * 1000);
+    }
+    if (timeFromMs != null && timeToMs != null && timeToMs < timeFromMs) {
+      setFormError("结束时间不能小于开始时间");
+      return;
+    }
     setFormError(null);
     searchMutation.mutate({
       query: trimmed,
@@ -71,6 +106,10 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
       topK: topKValue,
       modality: modality === "ALL" ? undefined : modality,
       assetIds: assetIds.length > 0 ? assetIds : undefined,
+      tags: tags.length > 0 ? tags : undefined,
+      scoreThreshold,
+      timeFromMs,
+      timeToMs,
     });
   };
 
@@ -154,6 +193,50 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
             onChange={(event) => setAssetIdsInput(event.target.value)}
           />
         </FormRow>
+        <FormRow label="资产标签">
+          <Input
+            size="small"
+            variant="outlined"
+            placeholder="可选，多个用逗号分隔，需全部匹配"
+            value={tagsInput}
+            onChange={(event) => setTagsInput(event.target.value)}
+          />
+        </FormRow>
+        <FormRow label="分数阈值">
+          <Input
+            size="small"
+            variant="outlined"
+            type="number"
+            min={0}
+            step="0.001"
+            placeholder="可选，过滤低于该分数的结果"
+            value={scoreThresholdInput}
+            onChange={(event) => setScoreThresholdInput(event.target.value)}
+          />
+        </FormRow>
+        <FormRow label="时间范围（秒）">
+          <div className="flex items-center gap-2">
+            <Input
+              size="small"
+              variant="outlined"
+              type="number"
+              min={0}
+              placeholder="开始"
+              value={timeFromInput}
+              onChange={(event) => setTimeFromInput(event.target.value)}
+            />
+            <span className="text-xs text-black/45">-</span>
+            <Input
+              size="small"
+              variant="outlined"
+              type="number"
+              min={0}
+              placeholder="结束"
+              value={timeToInput}
+              onChange={(event) => setTimeToInput(event.target.value)}
+            />
+          </div>
+        </FormRow>
         {formError ? <Alert>{formError}</Alert> : null}
         <div className="grid grid-cols-[104px_minmax(0,1fr)] gap-3">
           <span />
@@ -172,6 +255,10 @@ export function DatasetSearchTab({ datasetId }: { datasetId: number }) {
                 setTopK("10");
                 setModality("ALL");
                 setAssetIdsInput("");
+                setTagsInput("");
+                setScoreThresholdInput("");
+                setTimeFromInput("");
+                setTimeToInput("");
                 setFormError(null);
                 searchMutation.reset();
               }}

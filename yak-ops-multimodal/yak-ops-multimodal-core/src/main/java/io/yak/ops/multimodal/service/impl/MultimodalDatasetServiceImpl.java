@@ -12,6 +12,7 @@ import io.yak.ops.dao.repository.multimodal.MultimodalDatasetDao;
 import io.yak.ops.dao.repository.multimodal.MultimodalProviderDao;
 import io.yak.ops.multimodal.api.dto.DatasetConfig;
 import io.yak.ops.multimodal.api.dto.DatasetRequest;
+import io.yak.ops.multimodal.api.vo.DatasetStatsVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.config.MultimodalProperties;
@@ -232,6 +233,77 @@ public class MultimodalDatasetServiceImpl extends BaseServiceImpl implements Mul
         }
         jobService.refreshRun(run.getId());
         return jobService.getRun(projectCode, run.getId());
+    }
+
+    @Override
+    public DatasetStatsVO getStats(long projectCode, long id, String viewer, boolean includePrivate) {
+        MultimodalDatasetPO dataset = requireVisible(projectCode, id, viewer, includePrivate);
+        List<MultimodalAssetPO> assets = assetDao.listAssetsByDataset(projectCode, id);
+        DatasetStatsVO stats = new DatasetStatsVO();
+        stats.setDatasetId(dataset.getId());
+        stats.setStatus(dataset.getStatus());
+        stats.setRetrievalMode(dataset.getEmbeddingProviderId() == null ? "LEXICAL" : "HYBRID");
+        stats.setIndexGeneration(dataset.getIndexGeneration());
+        stats.setIndexTable(dataset.getIndexTable());
+        stats.setTotalAssets((long) assets.size());
+        stats.setTotalChunks(assetDao.countChunksByDataset(projectCode, id));
+        long totalSize = 0L;
+        long ready = 0L;
+        long failed = 0L;
+        long deleting = 0L;
+        long processing = 0L;
+        Map<String, Long> statusCounts = new HashMap<>();
+        Map<String, Long> modalityCounts = new HashMap<>();
+        Map<String, Long> errorCounts = new HashMap<>();
+        for (MultimodalAssetPO asset : assets) {
+            String status = StringUtils.defaultIfBlank(asset.getStatus(), "UNKNOWN");
+            statusCounts.merge(status, 1L, Long::sum);
+            if (MultimodalConstants.STATUS_READY.equalsIgnoreCase(status)) {
+                ready++;
+            } else if (MultimodalConstants.STATUS_FAILED.equalsIgnoreCase(status)) {
+                failed++;
+                if (StringUtils.isNotBlank(asset.getLastError())) {
+                    errorCounts.merge(StringUtils.left(asset.getLastError(), 200), 1L, Long::sum);
+                }
+            } else if (MultimodalConstants.STATUS_DELETING.equalsIgnoreCase(status)) {
+                deleting++;
+            } else {
+                processing++;
+            }
+            if (StringUtils.isNotBlank(asset.getModality())) {
+                modalityCounts.merge(asset.getModality(), 1L, Long::sum);
+            }
+            if (asset.getCurrentVersionId() != null) {
+                io.yak.ops.dao.entity.MultimodalAssetVersionPO version =
+                        assetDao.queryVersionById(asset.getCurrentVersionId());
+                if (version != null && version.getSize() != null) {
+                    totalSize += version.getSize();
+                }
+            }
+        }
+        stats.setReadyAssets(ready);
+        stats.setFailedAssets(failed);
+        stats.setDeletingAssets(deleting);
+        stats.setProcessingAssets(processing);
+        stats.setTotalSize(totalSize);
+        stats.setStatusCounts(statusCounts);
+        stats.setModalityCounts(modalityCounts);
+        List<Map<String, Object>> topErrors = new java.util.ArrayList<>();
+        errorCounts.entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                .limit(5)
+                .forEach(entry -> {
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("reason", entry.getKey());
+                    item.put("count", entry.getValue());
+                    topErrors.add(item);
+                });
+        stats.setTopErrors(topErrors);
+        IPage<RunVO> runs = jobService.listRuns(projectCode, id, viewer, includePrivate, 1, 1);
+        if (!runs.getRecords().isEmpty()) {
+            stats.setLastRunStatus(runs.getRecords().get(0).getStatus());
+        }
+        return stats;
     }
 
     private void cleanupDatasetRecord(MultimodalDatasetPO dataset) {

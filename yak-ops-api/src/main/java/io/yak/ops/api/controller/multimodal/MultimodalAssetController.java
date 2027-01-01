@@ -3,6 +3,7 @@ package io.yak.ops.api.controller.multimodal;
 import io.yak.ops.api.audit.OperatorLog;
 import io.yak.ops.api.audit.enums.AuditType;
 import io.yak.ops.api.controller.BaseController;
+import io.yak.ops.api.service.MultimodalAssetFileService;
 import io.yak.ops.api.service.ProjectService;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.utils.Result;
@@ -11,6 +12,8 @@ import io.yak.ops.dao.entity.User;
 import io.yak.ops.multimodal.api.vo.AssetDetailVO;
 import io.yak.ops.multimodal.api.vo.AssetVO;
 import io.yak.ops.multimodal.service.MultimodalAssetService;
+
+import javax.servlet.http.HttpServletResponse;
 
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,6 +39,7 @@ public class MultimodalAssetController extends BaseController {
 
     private final ProjectService projectService;
     private final MultimodalAssetService assetService;
+    private final MultimodalAssetFileService assetFileService;
 
     @Operation(summary = "listMultimodalAssets", description = "List multimodal file assets")
     @GetMapping("/assets")
@@ -77,6 +81,18 @@ public class MultimodalAssetController extends BaseController {
         projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
         boolean includePrivate = projectService.hasProjectWritePermission(loginUser, projectCode);
         return Result.success(assetService.detail(projectCode, assetId, loginUser.getUserName(), includePrivate));
+    }
+
+    @Operation(summary = "downloadMultimodalAsset", description = "Download the original file of a multimodal asset")
+    @GetMapping("/assets/{assetId}/download")
+    public void downloadAsset(
+                              @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                              @PathVariable("projectCode") long projectCode,
+                              @PathVariable("assetId") long assetId,
+                              HttpServletResponse response) {
+        projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
+        boolean includePrivate = projectService.hasProjectWritePermission(loginUser, projectCode);
+        assetFileService.download(projectCode, assetId, loginUser.getUserName(), includePrivate, response);
     }
 
     @Operation(summary = "reprocessMultimodalAsset", description = "Re-run extraction and indexing for a multimodal asset")

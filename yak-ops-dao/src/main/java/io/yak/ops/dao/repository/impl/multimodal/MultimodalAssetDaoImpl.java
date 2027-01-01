@@ -186,4 +186,10 @@ public class MultimodalAssetDaoImpl extends BaseDao<MultimodalAssetPO, Multimoda
     public int deleteChunksByAsset(long assetId) {
         return chunkMapper.delete(new QueryWrapper<MultimodalChunkPO>().eq("asset_id", assetId));
     }
+
+    @Override
+    public long countChunksByDataset(long projectCode, long datasetId) {
+        return chunkMapper.selectCount(new QueryWrapper<MultimodalChunkPO>()
+                .eq("project_code", projectCode).eq("dataset_id", datasetId));
+    }
 }

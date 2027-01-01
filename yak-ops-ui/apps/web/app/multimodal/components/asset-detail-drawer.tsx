@@ -15,6 +15,7 @@ import {
   TabsList,
   TabsPanel,
   TabsTab,
+  toast,
   type TableColumns,
 } from "@yak-ops/yak-ui";
 import { useState, type ReactNode } from "react";
@@ -28,6 +29,7 @@ import {
   statusTone,
 } from "@/service/multimodal/format";
 import {
+  downloadAsset,
   getAsset,
   type ArtifactVO,
   type AssetVersionVO,
@@ -214,6 +216,22 @@ export function AssetDetailDrawer({
   });
   const detail = query.data;
   const asset = detail?.asset;
+  const handleDownload = async () => {
+    if (!assetId) return;
+    try {
+      const blob = await downloadAsset(assetId);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = asset?.name || `asset-${assetId}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "下载失败");
+    }
+  };
 
   return (
     <Drawer
@@ -235,9 +253,16 @@ export function AssetDetailDrawer({
               {asset ? `资产 #${asset.id} · 数据集 #${asset.datasetId}` : "资产详情"}
             </DrawerDescription>
           </div>
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            关闭
-          </Button>
+          <div className="flex items-center gap-2">
+            {asset ? (
+              <Button size="sm" variant="secondary" onClick={() => void handleDownload()}>
+                下载原文件
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              关闭
+            </Button>
+          </div>
         </div>
         <DrawerBody className="flex flex-col gap-4">
           {query.isPending && assetId ? (

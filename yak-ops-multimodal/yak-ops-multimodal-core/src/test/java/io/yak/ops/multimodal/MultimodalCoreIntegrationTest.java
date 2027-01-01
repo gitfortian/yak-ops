@@ -25,6 +25,7 @@ import io.yak.ops.multimodal.api.dto.DatasetRequest;
 import io.yak.ops.multimodal.api.dto.ProviderRequest;
 import io.yak.ops.multimodal.api.dto.SearchRequest;
 import io.yak.ops.multimodal.api.vo.AssetVO;
+import io.yak.ops.multimodal.api.vo.DatasetStatsVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.ProviderVO;
 import io.yak.ops.multimodal.api.vo.SearchResponse;
@@ -235,6 +236,12 @@ class MultimodalCoreIntegrationTest {
         assertThrows(io.yak.ops.multimodal.domain.MultimodalNotFoundException.class,
                 () -> jobService.listJobs(projectCode, workerJob.getRunId(), "other", false));
         assertEquals(0, jobService.listRuns(projectCode, null, "other", false, 1, 10).getTotal());
+        DatasetStatsVO stats = datasetService.getStats(projectCode, dataset.getId(), "owner", false);
+        assertEquals(1L, stats.getTotalAssets());
+        assertEquals(1L, stats.getReadyAssets());
+        assertEquals(1L, stats.getModalityCounts().get("DOCUMENT"));
+        assertTrue(stats.getTotalChunks() >= 1L);
+        assertNotNull(assetService.getDownloadInfo(projectCode, asset.getId(), "owner", false).getStorageKey());
         assertEquals("DISABLED", datasetService.setEnabled(projectCode, dataset.getId(), false).getStatus());
         assertThrows(IllegalArgumentException.class,
                 () -> retrievalService.search(projectCode, dataset.getId(), searchRequest, "owner", false));

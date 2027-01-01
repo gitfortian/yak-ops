@@ -1,5 +1,6 @@
 package io.yak.ops.multimodal.service;
 
+import io.yak.ops.multimodal.api.dto.AssetDownloadInfo;
 import io.yak.ops.multimodal.api.vo.AssetDetailVO;
 import io.yak.ops.multimodal.api.vo.AssetVO;
 
@@ -19,4 +20,6 @@ public interface MultimodalAssetService {
     AssetVO reprocess(long projectCode, long assetId, String userName);
 
     void delete(long projectCode, long assetId, String userName);
+
+    AssetDownloadInfo getDownloadInfo(long projectCode, long assetId, String viewer, boolean includePrivate);
 }

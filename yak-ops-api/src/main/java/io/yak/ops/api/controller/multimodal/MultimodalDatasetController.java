@@ -10,6 +10,7 @@ import io.yak.ops.common.constants.Constants;
 import io.yak.ops.dao.entity.User;
 import io.yak.ops.multimodal.api.dto.DatasetRequest;
 import io.yak.ops.multimodal.api.dto.SearchRequest;
+import io.yak.ops.multimodal.api.vo.DatasetStatsVO;
 import io.yak.ops.multimodal.api.vo.DatasetVO;
 import io.yak.ops.multimodal.api.vo.RunVO;
 import io.yak.ops.multimodal.api.vo.SearchResponse;
@@ -101,6 +102,17 @@ public class MultimodalDatasetController extends BaseController {
         projectService.checkHasProjectWritePermissionThrowException(loginUser, projectCode);
         datasetService.deleteDataset(projectCode, id, loginUser.getUserName());
         return Result.success(true);
+    }
+
+    @Operation(summary = "getMultimodalDatasetStats", description = "Get multimodal dataset processing quality overview")
+    @GetMapping("/{id}/stats")
+    public Result<DatasetStatsVO> getDatasetStats(
+                                                  @Parameter(hidden = true) @RequestAttribute(Constants.SESSION_USER) User loginUser,
+                                                  @PathVariable("projectCode") long projectCode,
+                                                  @PathVariable("id") long id) {
+        projectService.checkProjectAndAuthThrowException(loginUser, projectCode, null);
+        boolean includePrivate = projectService.hasProjectWritePermission(loginUser, projectCode);
+        return Result.success(datasetService.getStats(projectCode, id, loginUser.getUserName(), includePrivate));
     }
 
     @Operation(summary = "setMultimodalDatasetEnabled", description = "Enable or disable a multimodal dataset")
