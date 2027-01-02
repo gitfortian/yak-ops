@@ -2021,3 +2021,67 @@ CREATE TABLE IF NOT EXISTS t_yak_ops_quality_issue_handling (
 );
 CREATE INDEX IF NOT EXISTS idx_quality_issue_handling_rule ON t_yak_ops_quality_issue_handling(project_code, rule_execution_id);
 CREATE INDEX IF NOT EXISTS idx_quality_issue_handling_execution ON t_yak_ops_quality_issue_handling(project_code, execution_id);
+
+-- ---------------- Data Mining ----------------
+
+CREATE TABLE IF NOT EXISTS t_yak_ops_mining_task (
+    id BIGSERIAL PRIMARY KEY,
+    project_code BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    algorithm_code VARCHAR(64) NOT NULL,
+    engine_type VARCHAR(32) NOT NULL DEFAULT 'PYTHON',
+    input_config TEXT NOT NULL,
+    params_json TEXT,
+    output_config TEXT NOT NULL,
+    workflow_definition_code BIGINT,
+    worker_group VARCHAR(255) NOT NULL DEFAULT 'default',
+    tenant_code VARCHAR(255) NOT NULL DEFAULT 'default',
+    status VARCHAR(20) NOT NULL DEFAULT 'ENABLED',
+    revision INT NOT NULL DEFAULT 1,
+    last_execution_no VARCHAR(64),
+    last_execution_status VARCHAR(20),
+    last_run_time TIMESTAMP(3),
+    remark VARCHAR(500),
+    created_by VARCHAR(128),
+    updated_by VARCHAR(128),
+    create_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_mining_task_project_name ON t_yak_ops_mining_task(project_code, name);
+CREATE INDEX IF NOT EXISTS idx_mining_task_project_algorithm ON t_yak_ops_mining_task(project_code, algorithm_code);
+CREATE INDEX IF NOT EXISTS idx_mining_task_workflow ON t_yak_ops_mining_task(workflow_definition_code);
+
+CREATE TABLE IF NOT EXISTS t_yak_ops_mining_execution (
+    id BIGSERIAL PRIMARY KEY,
+    project_code BIGINT NOT NULL,
+    execution_no VARCHAR(64) NOT NULL,
+    task_id BIGINT NOT NULL,
+    task_name VARCHAR(100) NOT NULL,
+    algorithm_code VARCHAR(64) NOT NULL,
+    engine_type VARCHAR(32) NOT NULL,
+    engine_version VARCHAR(64),
+    plan_version INT NOT NULL DEFAULT 1,
+    trigger_type VARCHAR(20) NOT NULL DEFAULT 'MANUAL',
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    task_instance_id INT,
+    workflow_instance_id INT,
+    input_rows BIGINT,
+    output_rows BIGINT,
+    feature_count INT,
+    peak_memory_mb BIGINT,
+    duration_ms BIGINT,
+    params_json TEXT NOT NULL,
+    result_summary_json TEXT,
+    error_code VARCHAR(64),
+    error_message VARCHAR(1000),
+    operator_name VARCHAR(128),
+    started_at TIMESTAMP(3),
+    finished_at TIMESTAMP(3),
+    create_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_mining_execution_no ON t_yak_ops_mining_execution(execution_no);
+CREATE INDEX IF NOT EXISTS idx_mining_execution_project_task ON t_yak_ops_mining_execution(project_code, task_id);
+CREATE INDEX IF NOT EXISTS idx_mining_execution_project_time ON t_yak_ops_mining_execution(project_code, create_time);
+CREATE INDEX IF NOT EXISTS idx_mining_execution_status ON t_yak_ops_mining_execution(project_code, status);
+CREATE INDEX IF NOT EXISTS idx_mining_execution_task_instance ON t_yak_ops_mining_execution(project_code, task_instance_id);

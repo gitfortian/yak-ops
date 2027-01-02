@@ -24,6 +24,7 @@
         <module>yak-ops-modeling-ddl-doris</module>
         <module>yak-ops-modeling</module>
         <module>yak-ops-data-service</module>
+        <module>yak-ops-mining</module>
         <module>yak-ops-service</module>
         <module>yak-ops-standalone-server</module>
         <module>yak-ops-datasource-plugin</module>
@@ -140,6 +141,16 @@
             <dependency>
                 <groupId>io.yak.ops</groupId>
                 <artifactId>yak-ops-data-service-server</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.yak.ops</groupId>
+                <artifactId>yak-ops-mining-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.yak.ops</groupId>
+                <artifactId>yak-ops-mining-engine-python</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

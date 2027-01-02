@@ -376,3 +376,14 @@ spring:
     url: jdbc:h2:mem:yak-ops;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=true
     username: sa
     password: ""
+
+yak-ops:
+  mining:
+    default-engine: PYTHON
+    python:
+      enabled: true
+      executable: /opt/yak-ops/mining-venv/bin/python
+      max-rows: 100000
+      max-input-bytes: 268435456
+      memory-budget-mb: 512
+      default-timeout-seconds: 600

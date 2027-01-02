@@ -48,6 +48,11 @@
             <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-extract-master</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.yak.ops</groupId>
+            <artifactId>yak-ops-mining-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <dependency>
             <groupId>io.yak.ops</groupId>

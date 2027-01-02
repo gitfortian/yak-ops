@@ -50,6 +50,12 @@ RUN apt-get update \
        bash ca-certificates curl procps sudo passwd python3 python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
 
+COPY yak-ops-mining/yak-ops-mining-engine-python/src/main/resources/mining-python/requirements-mining.txt /tmp/requirements-mining.txt
+RUN python3 -m venv /opt/yak-ops/mining-venv \
+    && /opt/yak-ops/mining-venv/bin/pip install --no-cache-dir -r /tmp/requirements-mining.txt \
+    && /opt/yak-ops/mining-venv/bin/python -c "import sklearn, pandas, mlxtend" \
+    && rm -f /tmp/requirements-mining.txt
+
 WORKDIR /opt/yak-ops
 COPY --from=server-builder /workspace/yak-ops-standalone-server/target/standalone-server/ ./
 COPY deploy/standalone/docker-entrypoint.sh /usr/local/bin/yak-ops-entrypoint

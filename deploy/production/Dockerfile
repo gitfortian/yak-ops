@@ -4,6 +4,10 @@ WORKDIR /opt/yak-ops
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates curl procps sudo passwd python3 python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/yak-ops/mining-venv \
+    && /opt/yak-ops/mining-venv/bin/pip install --no-cache-dir \
+       numpy==1.26.4 pandas==2.2.2 scikit-learn==1.4.2 mlxtend==0.23.1 \
+    && /opt/yak-ops/mining-venv/bin/python -c "import sklearn, pandas, mlxtend"
 COPY ${SERVICE}-server/ ./
 COPY conf/yak-ops_env.sh ./conf/yak-ops_env.sh
 ENV LANG=C.UTF-8 \

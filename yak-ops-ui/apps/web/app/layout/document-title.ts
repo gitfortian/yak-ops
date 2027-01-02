@@ -2,6 +2,8 @@ import {
   DATA_DEVELOPMENT_PRODUCT_LABEL,
   DATA_INTEGRATION_NAVIGATION,
   DATA_MODELING_MODULE_NAVIGATION,
+  DATA_MINING_NAVIGATION,
+  DATA_MINING_PRODUCT_LABEL,
   DATA_QUALITY_NAVIGATION,
   DATA_SERVICE_NAVIGATION,
   DATA_SERVICE_PRODUCT_LABEL,
@@ -55,6 +57,13 @@ export function resolveDocumentTitle(pathname: string, search = ""): string {
   if (path === "/data-quality/monitors/new") return "新建质量监控";
   if (/^\/data-quality\/monitors\/[^/]+\/edit$/.test(path)) return "编辑质量监控";
   if (/^\/data-quality\/executions\/[^/]+$/.test(path)) return "运行详情";
+
+  if (path === "/data-mining/tasks/new") return "新建挖掘任务";
+  if (/^\/data-mining\/tasks\/[^/]+\/edit$/.test(path)) return "编辑挖掘任务";
+  if (/^\/data-mining\/executions\/[^/]+$/.test(path)) return "挖掘执行详情";
+  if (path.startsWith("/data-mining/")) {
+    return findNavigationLabel(DATA_MINING_NAVIGATION, path) ?? DATA_MINING_PRODUCT_LABEL;
+  }
 
   if (path === "/data-service") return "API 管理";
   if (path === "/data-service/development") {

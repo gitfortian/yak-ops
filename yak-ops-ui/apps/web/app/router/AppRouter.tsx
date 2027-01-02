@@ -63,6 +63,11 @@ import { DataQualityTemplatesPage } from "@/app/data-quality/templates/page";
 import { DataQualityRuleBatchPage } from "@/app/data-quality/rules/batch/page";
 import { DataQualityRuleListPage } from "@/app/data-quality/rules/page";
 import { DataQualityTableDetailPage } from "@/app/data-quality/tables/detail/page";
+import { DataMiningAlgorithmsPage } from "@/app/data-mining/algorithms/page";
+import { DataMiningTaskListPage } from "@/app/data-mining/tasks/page";
+import { DataMiningTaskEditorPage } from "@/app/data-mining/tasks/editor/page";
+import { DataMiningExecutionListPage } from "@/app/data-mining/executions/page";
+import { DataMiningExecutionDetailPage } from "@/app/data-mining/executions/detail/page";
 import { OperationsOverviewPage } from "@/app/operations/overview/page";
 import { SystemMonitorPage } from "@/app/operations/system-monitor/page";
 import { OperationsAlertsPage } from "@/app/operations/alerts/page";
@@ -86,6 +91,8 @@ import {
   DATA_INTEGRATION_PRODUCT_LABEL,
   DATA_MODELING_MODULE_NAVIGATION,
   DATA_MODELING_PRODUCT_LABEL,
+  DATA_MINING_NAVIGATION,
+  DATA_MINING_PRODUCT_LABEL,
   DATA_QUALITY_NAVIGATION,
   DATA_QUALITY_PRODUCT_LABEL,
   DATA_SERVICE_MODULE_NAVIGATION,
@@ -117,6 +124,7 @@ const AUTHENTICATED_PATHS = new Set([
   "/data-sync",
   "/data-sync/new",
   "/data-quality",
+  "/data-mining",
   "/data-service",
   "/data-service/access",
   "/data-service/mask-policies",
@@ -140,6 +148,7 @@ const isAuthenticatedPath = (pathname: string) =>
   pathname.startsWith("/kimball/") ||
   pathname.startsWith("/data-sync/") ||
   pathname.startsWith("/data-quality/") ||
+  pathname.startsWith("/data-mining/") ||
   pathname.startsWith("/data-service/") ||
   pathname.startsWith("/operations/") ||
   pathname.startsWith("/resources/");
@@ -303,6 +312,27 @@ export default function AppRouter() {
               element={<DataQualityTableDetailPage key="reports" reports />}
             />
             <Route path="/data-quality/templates" element={<DataQualityTemplatesPage />} />
+          </Route>
+
+          <Route
+            element={
+              <AppLayout
+                productLabel={DATA_MINING_PRODUCT_LABEL}
+                productPath="/data-mining"
+                navigation={DATA_MINING_NAVIGATION}
+              />
+            }
+          >
+            <Route path="/data-mining" element={<Navigate replace to="/data-mining/tasks" />} />
+            <Route path="/data-mining/algorithms" element={<DataMiningAlgorithmsPage />} />
+            <Route path="/data-mining/tasks" element={<DataMiningTaskListPage />} />
+            <Route path="/data-mining/tasks/new" element={<DataMiningTaskEditorPage />} />
+            <Route path="/data-mining/tasks/:id/edit" element={<DataMiningTaskEditorPage />} />
+            <Route path="/data-mining/executions" element={<DataMiningExecutionListPage />} />
+            <Route
+              path="/data-mining/executions/:executionNo"
+              element={<DataMiningExecutionDetailPage />}
+            />
           </Route>
 
           <Route path="/data-development" element={<DataDevelopmentPage />} />

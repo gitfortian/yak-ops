@@ -202,6 +202,8 @@ public class TaskConstants {
 
     public static final String TASK_TYPE_DATA_QUALITY = "DATA_QUALITY";
 
+    public static final String TASK_TYPE_DATA_MINING = "DATA_MINING";
+
     public static final Set<String> TASK_TYPE_SET_K8S = Sets.newHashSet("K8S", "KUBEFLOW");
 
     public static final String QUERY_INTERVAL = "resource.query.interval";

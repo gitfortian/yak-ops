@@ -25,6 +25,7 @@ import static io.yak.ops.common.enums.AuditModelType.ALARM_GROUP;
 import static io.yak.ops.common.enums.AuditModelType.ALARM_INSTANCE;
 import static io.yak.ops.common.enums.AuditModelType.CLUSTER;
 import static io.yak.ops.common.enums.AuditModelType.DATASOURCE;
+import static io.yak.ops.common.enums.AuditModelType.DATA_MINING;
 import static io.yak.ops.common.enums.AuditModelType.DATA_QUALITY;
 import static io.yak.ops.common.enums.AuditModelType.DATA_SERVICE;
 import static io.yak.ops.common.enums.AuditModelType.ENVIRONMENT;
@@ -69,6 +70,7 @@ import io.yak.ops.api.audit.operator.AuditOperator;
 import io.yak.ops.api.audit.operator.impl.AlertGroupAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.AlertInstanceAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.ClusterAuditOperatorImpl;
+import io.yak.ops.api.audit.operator.impl.DataMiningTaskAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.DataQualityIssueHandlingAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.DataQualityMonitorAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.DataQualityRuleAuditOperatorImpl;
@@ -179,6 +181,15 @@ public enum AuditType {
     DATA_QUALITY_TAG_DELETE(DATA_QUALITY, DELETE, DataQualityTagAuditOperatorImpl.class,
             new String[]{ID}, new String[]{}),
     DATA_QUALITY_ISSUE_HANDLE(DATA_QUALITY, UPDATE, DataQualityIssueHandlingAuditOperatorImpl.class,
+            new String[]{ID}, new String[]{}),
+
+    DATA_MINING_TASK_CREATE(DATA_MINING, CREATE, DataMiningTaskAuditOperatorImpl.class,
+            new String[]{}, new String[]{ID}),
+    DATA_MINING_TASK_UPDATE(DATA_MINING, UPDATE, DataMiningTaskAuditOperatorImpl.class,
+            new String[]{ID}, new String[]{}),
+    DATA_MINING_TASK_DELETE(DATA_MINING, DELETE, DataMiningTaskAuditOperatorImpl.class,
+            new String[]{ID}, new String[]{}),
+    DATA_MINING_TASK_RUN(DATA_MINING, RUN, DataMiningTaskAuditOperatorImpl.class,
             new String[]{ID}, new String[]{}),
 
     SCHEDULE_CREATE(SCHEDULE, CREATE, ScheduleAuditOperatorImpl.class,

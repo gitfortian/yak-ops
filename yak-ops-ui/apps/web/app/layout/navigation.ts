@@ -77,6 +77,7 @@ export const DATA_DEVELOPMENT_PRODUCT_LABEL = "数据开发";
 export const DATA_MODELING_PRODUCT_LABEL = "数据建模";
 export const DATA_SERVICE_PRODUCT_LABEL = "数据服务";
 export const DATA_QUALITY_PRODUCT_LABEL = "数据质量";
+export const DATA_MINING_PRODUCT_LABEL = "数据挖掘";
 export const OPERATIONS_PRODUCT_LABEL = "运维中心";
 export const MANAGEMENT_PRODUCT_LABEL = "管理中心";
 export const RESOURCE_MANAGEMENT_PRODUCT_LABEL = "资源管理";
@@ -500,6 +501,31 @@ export const MANAGEMENT_NAVIGATION: ProductNavigationItem[] = [
   },
 ];
 
+export const DATA_MINING_NAVIGATION = [
+  {
+    id: "mining-algorithms",
+    groupLabel: "算法",
+    label: "算法目录",
+    path: "/data-mining/algorithms",
+    icon: ListOrdered,
+    end: true,
+  },
+  {
+    id: "mining-tasks",
+    groupLabel: "任务",
+    label: "挖掘任务",
+    path: "/data-mining/tasks",
+    icon: ChartColumn,
+  },
+  {
+    id: "mining-executions",
+    groupLabel: "运行",
+    label: "执行记录",
+    path: "/data-mining/executions",
+    icon: Clock,
+  },
+] satisfies ProductNavigationItem[];
+
 const DATA_INTEGRATION_PRODUCT: GlobalProductMenuItem = {
   id: "data-integration",
   label: DATA_INTEGRATION_PRODUCT_LABEL,
@@ -551,6 +577,13 @@ const DATA_QUALITY_PRODUCT: GlobalProductMenuItem = {
   label: DATA_QUALITY_PRODUCT_LABEL,
   icon: ShieldCheck,
   path: "/data-quality",
+};
+
+const DATA_MINING_PRODUCT: GlobalProductMenuItem = {
+  id: "data-mining",
+  label: DATA_MINING_PRODUCT_LABEL,
+  icon: Boxes,
+  path: "/data-mining/tasks",
 };
 
 const RESOURCE_MANAGEMENT_PRODUCT: GlobalProductMenuItem = {
@@ -634,6 +667,10 @@ const DATA_QUALITY_SHORTCUTS: GlobalProductMenuItem[] = DATA_QUALITY_NAVIGATION.
   ({ id, label, icon, path }) => ({ id: `data-${id}`, label, icon, path }),
 );
 
+const DATA_MINING_SHORTCUTS: GlobalProductMenuItem[] = DATA_MINING_NAVIGATION.map(
+  ({ id, label, icon, path }) => ({ id: `data-${id}`, label, icon, path }),
+);
+
 const RESOURCE_FILES_SHORTCUT: GlobalProductMenuItem = {
   id: "resource-files",
   label: "资源文件",
@@ -698,6 +735,7 @@ export const GLOBAL_PRODUCT_MENU: GlobalProductMenuItem[] = [
   DATA_MODELING_PRODUCT,
   DATA_SERVICE_PRODUCT,
   DATA_QUALITY_PRODUCT,
+  DATA_MINING_PRODUCT,
   RESOURCE_MANAGEMENT_PRODUCT,
   OPERATIONS_PRODUCT,
   MANAGEMENT_PRODUCT,
@@ -711,6 +749,7 @@ export const GLOBAL_PRODUCT_MENU: GlobalProductMenuItem[] = [
   DIMENSION_MODELING_SHORTCUT,
   ...DATA_SERVICE_SHORTCUTS,
   ...DATA_QUALITY_SHORTCUTS,
+  ...DATA_MINING_SHORTCUTS,
   RESOURCE_FILES_SHORTCUT,
   OPERATIONS_OVERVIEW_SHORTCUT,
   WORKFLOW_INSTANCES_SHORTCUT,
@@ -756,6 +795,12 @@ export const ALL_PRODUCT_GROUPS: AllProductGroup[] = [
     label: DATA_QUALITY_PRODUCT_LABEL,
     path: DATA_QUALITY_PRODUCT.path,
     products: DATA_QUALITY_SHORTCUTS,
+  },
+  {
+    id: "data-mining",
+    label: DATA_MINING_PRODUCT_LABEL,
+    path: DATA_MINING_PRODUCT.path,
+    products: DATA_MINING_SHORTCUTS,
   },
   {
     id: "data-service",

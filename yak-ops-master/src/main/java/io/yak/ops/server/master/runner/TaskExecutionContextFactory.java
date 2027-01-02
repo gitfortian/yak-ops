@@ -3,6 +3,7 @@ package io.yak.ops.server.master.runner;
 import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.Environment;
+import io.yak.ops.dao.entity.MiningExecutionPO;
 import io.yak.ops.dao.entity.Project;
 import io.yak.ops.dao.entity.QualityExecutionPO;
 import io.yak.ops.dao.entity.TaskDefinition;
@@ -30,6 +31,7 @@ import io.yak.ops.server.master.engine.task.execution.TaskExecutionContextBuilde
 import io.yak.ops.server.master.engine.task.execution.TaskExecutionContextCreateRequest;
 import io.yak.ops.service.dataquality.DataQualityMonitorExecutionService;
 import io.yak.ops.service.expand.CuringParamsService;
+import io.yak.ops.service.mining.DataMiningExecutionService;
 import io.yak.ops.service.process.ProcessService;
 
 import org.apache.commons.lang3.StringUtils;
@@ -72,6 +74,9 @@ public class TaskExecutionContextFactory {
     @Autowired
     private DataQualityMonitorExecutionService qualityMonitorExecutionService;
 
+    @Autowired
+    private DataMiningExecutionService miningExecutionService;
+
     public TaskExecutionContext createTaskExecutionContext(TaskExecutionContextCreateRequest request) {
         final TaskInstance taskInstance = request.getTaskInstance();
         final WorkflowInstance workflowInstance = request.getWorkflowInstance();
@@ -106,6 +111,9 @@ public class TaskExecutionContextFactory {
     private String resolveTaskParams(final TaskInstance taskInstance, final WorkflowInstance workflowInstance,
                                      final WorkflowDefinition workflowDefinition,
                                      final Map<String, Property> prepareParams) {
+        if ("DATA_MINING".equals(taskInstance.getTaskType())) {
+            return resolveMiningTaskParams(taskInstance, workflowInstance, workflowDefinition, prepareParams);
+        }
         if (!"DATA_QUALITY".equals(taskInstance.getTaskType())) {
             return taskInstance.getTaskParams();
         }
@@ -131,6 +139,65 @@ public class TaskExecutionContextFactory {
                 DataType.VARCHAR, execution.getExecutionNo()));
         String snapshot = execution.getTaskParamsSnapshot();
         return StringUtils.isBlank(snapshot) ? taskInstance.getTaskParams() : snapshot;
+    }
+
+    private String resolveMiningTaskParams(final TaskInstance taskInstance, final WorkflowInstance workflowInstance,
+                                           final WorkflowDefinition workflowDefinition,
+                                           final Map<String, Property> prepareParams) {
+        Property executionNo = prepareParams.get("miningExecutionNo");
+        if (executionNo != null && StringUtils.isNotBlank(executionNo.getValue())) {
+            String snapshot = miningExecutionService.queryTaskParamsJsonByExecutionNo(
+                    executionNo.getValue().trim(), taskInstance.getProjectCode());
+            return StringUtils.isBlank(snapshot) ? taskInstance.getTaskParams() : snapshot;
+        }
+        Long miningTaskId = extractMiningTaskId(taskInstance.getTaskParams());
+        if (miningTaskId == null || taskInstance.getProjectCode() == null) {
+            return taskInstance.getTaskParams();
+        }
+        Date scheduleTime = workflowInstance.getScheduleTime() == null
+                ? new Date()
+                : workflowInstance.getScheduleTime();
+        String operatorName = StringUtils.defaultIfBlank(workflowInstance.getExecutorName(), "workflow");
+        MiningExecutionPO execution = miningExecutionService.prepareWorkflowTaskExecution(
+                taskInstance.getProjectCode(), miningTaskId, workflowDefinition.getCode(),
+                taskInstance.getTaskCode(), workflowInstance.getId(), taskInstance.getId(),
+                scheduleTime, operatorName);
+        prepareParams.put("miningExecutionNo", new Property("miningExecutionNo", Direct.IN,
+                DataType.VARCHAR, execution.getExecutionNo()));
+        String snapshot = execution.getParamsJson();
+        return StringUtils.isBlank(snapshot) ? taskInstance.getTaskParams() : snapshot;
+    }
+
+    private Long extractMiningTaskId(final String taskParams) {
+        if (StringUtils.isBlank(taskParams)) {
+            return null;
+        }
+        try {
+            JsonNode root = JSONUtils.parseObject(taskParams);
+            if (root == null || !root.isObject()) {
+                return null;
+            }
+            JsonNode plan = root.get("plan");
+            if (plan != null && plan.isObject() && plan.size() > 0) {
+                return null;
+            }
+            JsonNode taskId = root.get("miningTaskId");
+            if (taskId == null || taskId.isNull()) {
+                return null;
+            }
+            if (taskId.isNumber()) {
+                long value = taskId.asLong();
+                return value > 0 ? value : null;
+            }
+            String text = taskId.asText("").trim();
+            if (text.isEmpty()) {
+                return null;
+            }
+            long value = Long.parseLong(text);
+            return value > 0 ? value : null;
+        } catch (RuntimeException exception) {
+            return null;
+        }
     }
 
     private Long extractMonitorId(final String taskParams) {

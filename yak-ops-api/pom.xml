@@ -25,6 +25,15 @@
     </dependencyManagement>
 
     <dependencies>
+        <!-- Keep jsqlparser before flink-doris-connector: the connector jar embeds a
+             partial net.sf.jsqlparser classes (SelectItem as class) that otherwise
+             shadows jsqlparser 4.4 (SelectItem as interface) used by MyBatis-Plus. -->
+        <dependency>
+            <groupId>com.github.jsqlparser</groupId>
+            <artifactId>jsqlparser</artifactId>
+            <version>4.4</version>
+        </dependency>
+
         <!-- yak-ops -->
         <dependency>
             <groupId>io.yak.ops</groupId>
@@ -97,6 +106,12 @@
         <dependency>
             <groupId>io.yak.ops</groupId>
             <artifactId>yak-ops-task-data-quality</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.yak.ops</groupId>
+            <artifactId>yak-ops-mining-api</artifactId>
             <version>${project.version}</version>
         </dependency>
 
