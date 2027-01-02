@@ -47,6 +47,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     workspaces.find((item) => item.id === preferredId) ??
     workspaces[0];
 
+  setActiveProjectCode(currentWorkspace?.id);
+
   useLayoutEffect(() => {
     setActiveProjectCode(currentWorkspace?.id);
     return () => setActiveProjectCode(undefined);
