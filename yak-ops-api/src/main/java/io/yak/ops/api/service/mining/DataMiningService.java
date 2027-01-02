@@ -4,6 +4,7 @@ import io.yak.ops.api.dto.mining.DataMiningTaskRequest;
 import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.mining.DataMiningAlgorithmVO;
 import io.yak.ops.api.vo.mining.DataMiningExecutionVO;
+import io.yak.ops.api.vo.mining.DataMiningScheduleVO;
 import io.yak.ops.api.vo.mining.DataMiningTaskVO;
 import io.yak.ops.api.vo.mining.DataMiningTaskValidateVO;
 import io.yak.ops.dao.entity.User;
@@ -31,6 +32,10 @@ public interface DataMiningService {
     DataMiningTaskValidateVO validateTask(User user, long projectCode, DataMiningTaskRequest request);
 
     DataMiningExecutionVO runTask(User user, long projectCode, long id);
+
+    DataMiningScheduleVO getSchedule(User user, long projectCode, long id);
+
+    DataMiningScheduleVO saveSchedule(User user, long projectCode, long id, String schedule, boolean enabled);
 
     PageInfo<DataMiningExecutionVO> listExecutions(User user, long projectCode, Long taskId, String algorithmCode,
                                                    String status, Date startTime, Date endTime, int pageNo,

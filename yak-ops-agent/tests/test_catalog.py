@@ -31,7 +31,7 @@ class CatalogTests(unittest.TestCase):
 
         self.assertEqual(
             set(profiles),
-            {"data-sync", "schedule", "data-quality", "data-service", "general", "planning"},
+            {"data-sync", "schedule", "data-quality", "data-service", "data-mining", "general", "planning"},
         )
         self.assertEqual(catalog["defaultProfile"], "planning")
         self.assertTrue(profiles["planning"]["default"])
@@ -46,6 +46,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(profiles["data-service"]["label"], "数据服务")
         self.assertIn("调用日志", profiles["data-service"]["description"])
         self.assertFalse(profiles["data-service"]["builtin"])
+        self.assertEqual(profiles["data-mining"]["label"], "数据挖掘")
+        self.assertIn("挖掘", profiles["data-mining"]["description"])
+        self.assertFalse(profiles["data-mining"]["builtin"])
 
     def test_operation_metadata_is_derived_from_the_registry(self) -> None:
         tools = build_catalog(_settings())["tools"]

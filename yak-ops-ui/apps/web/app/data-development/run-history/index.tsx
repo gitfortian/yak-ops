@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { listDataSyncWorkflowNames } from "@/service/data-sync";
 import { listWorkflowDefinitionNames } from "@/service/workflow/definition";
-import { isQualityMonitorWorkflowName } from "@/service/workflow/task-type";
+import { isHiddenGeneratedWorkflowName } from "@/service/workflow/task-type";
 import {
   listWorkflowInstances,
   type WorkflowInstanceSummary,
@@ -119,14 +119,14 @@ export function RunHistoryPanel({ width }: { width: number }) {
   });
 
   const items: WorkflowInstanceSummary[] = (query.data?.totalList ?? []).filter(
-    (item) => !isQualityMonitorWorkflowName(item.name),
+    (item) => !isHiddenGeneratedWorkflowName(item.name),
   );
   const searchableItems = useMemo(() => {
     if (!keyword.trim()) return items;
 
     const itemsById = new Map<number, WorkflowInstanceSummary>();
     [...items, ...(searchQuery.data?.totalList ?? [])]
-      .filter((item) => !isQualityMonitorWorkflowName(item.name))
+      .filter((item) => !isHiddenGeneratedWorkflowName(item.name))
       .forEach((item) => {
         itemsById.set(item.id, item);
       });

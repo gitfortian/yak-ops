@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.yak.ops.api.enums.Status;
@@ -13,6 +14,7 @@ import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.Project;
 import io.yak.ops.dao.repository.DataSourceDao;
 import io.yak.ops.dao.repository.ProjectDao;
+import io.yak.ops.dao.repository.ScheduleDao;
 import io.yak.ops.spi.enums.DbType;
 
 import java.nio.charset.StandardCharsets;
@@ -34,6 +36,9 @@ public class DataMiningControllerTest extends AbstractControllerTest {
 
     @Autowired
     private DataSourceDao dataSourceDao;
+
+    @Autowired
+    private ScheduleDao scheduleDao;
 
     private long createProject(long code) {
         Project project = new Project();
@@ -124,6 +129,19 @@ public class DataMiningControllerTest extends AbstractControllerTest {
         assertThat(listResponse.getCode()).isEqualTo(Status.SUCCESS.getCode());
         assertThat(JSONUtils.toJsonString(listResponse.getData())).contains("kmeans_draft");
 
+        MvcResult executionsResult = mockMvc.perform(get("/projects/" + projectCode
+                + "/data-mining/executions")
+                .header(SESSION_ID, sessionId)
+                .param("algorithmCode", "KMEANS")
+                .param("status", "FAILED")
+                .param("startTime", "2026-01-01T00:00:00")
+                .param("endTime", "2030-01-01T00:00:00")
+                .param("pageNo", "1")
+                .param("pageSize", "20"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(parse(executionsResult).getCode()).isEqualTo(Status.SUCCESS.getCode());
+
         MvcResult deleteResult = mockMvc.perform(delete("/projects/" + projectCode + "/data-mining/tasks/" + taskId)
                 .header(SESSION_ID, sessionId))
                 .andExpect(status().isOk())
@@ -135,6 +153,134 @@ public class DataMiningControllerTest extends AbstractControllerTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertThat(JSONUtils.toJsonString(parse(emptyListResult).getData())).doesNotContain("kmeans_draft");
+
+        dataSourceDao.deleteById(inputDatasourceId);
+        dataSourceDao.deleteById(outputDatasourceId);
+        projectDao.deleteById(projectDao.queryByCode(projectCode).getId());
+    }
+
+    @Test
+    void rejectsCrossProjectTaskAndExecutionAccess() throws Exception {
+        long projectA = createProject(9104L);
+        long projectB = createProject(9105L);
+        int inputDatasourceId = createDatasource(projectA, "mining_cross_input");
+        int outputDatasourceId = createDatasource(projectA, "mining_cross_output");
+        String payload = "{\"name\":\"kmeans_cross\",\"algorithmCode\":\"KMEANS\","
+                + "\"input\":{\"datasourceId\":" + inputDatasourceId
+                + ",\"database\":\"public\",\"table\":\"source_table\","
+                + "\"fieldRoles\":{\"key\":[\"id\"],\"features\":[\"x1\",\"x2\"]}},"
+                + "\"params\":{\"k\":2},"
+                + "\"output\":{\"datasourceId\":" + outputDatasourceId
+                + ",\"database\":\"public\",\"tables\":{\"RESULT\":\"out_kmeans\"},"
+                + "\"writeMode\":\"OVERWRITE\"}}";
+        MvcResult createResult = mockMvc.perform(post("/projects/" + projectA + "/data-mining/tasks")
+                .header(SESSION_ID, sessionId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode taskNode = JSONUtils.toJsonNode(parse(createResult).getData());
+        long taskId = taskNode.get("id").asLong();
+
+        MvcResult crossGet = mockMvc.perform(get("/projects/" + projectB + "/data-mining/tasks/" + taskId)
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(parse(crossGet).getCode()).isNotEqualTo(Status.SUCCESS.getCode());
+
+        MvcResult crossDelete = mockMvc.perform(delete("/projects/" + projectB + "/data-mining/tasks/" + taskId)
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(parse(crossDelete).getCode()).isNotEqualTo(Status.SUCCESS.getCode());
+
+        MvcResult crossExecution = mockMvc.perform(get("/projects/" + projectB
+                + "/data-mining/executions/mn-not-exist")
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(parse(crossExecution).getCode()).isNotEqualTo(Status.SUCCESS.getCode());
+
+        MvcResult stillExists = mockMvc.perform(get("/projects/" + projectA + "/data-mining/tasks/" + taskId)
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(parse(stillExists).getCode()).isEqualTo(Status.SUCCESS.getCode());
+
+        mockMvc.perform(delete("/projects/" + projectA + "/data-mining/tasks/" + taskId)
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk());
+        dataSourceDao.deleteById(inputDatasourceId);
+        dataSourceDao.deleteById(outputDatasourceId);
+        projectDao.deleteById(projectDao.queryByCode(projectA).getId());
+        projectDao.deleteById(projectDao.queryByCode(projectB).getId());
+    }
+
+    @Test
+    void scheduleLifecycleFollowsHiddenWorkflow() throws Exception {
+        long projectCode = createProject(9103L);
+        int inputDatasourceId = createDatasource(projectCode, "mining_schedule_input");
+        int outputDatasourceId = createDatasource(projectCode, "mining_schedule_output");
+        String payload = "{\"name\":\"kmeans_schedule\",\"algorithmCode\":\"KMEANS\","
+                + "\"input\":{\"datasourceId\":" + inputDatasourceId
+                + ",\"database\":\"public\",\"table\":\"source_table\","
+                + "\"fieldRoles\":{\"key\":[\"id\"],\"features\":[\"x1\",\"x2\"]}},"
+                + "\"params\":{\"k\":2},"
+                + "\"output\":{\"datasourceId\":" + outputDatasourceId
+                + ",\"database\":\"public\",\"tables\":{\"RESULT\":\"out_kmeans\"},"
+                + "\"writeMode\":\"OVERWRITE\"}}";
+        MvcResult createResult = mockMvc.perform(post("/projects/" + projectCode + "/data-mining/tasks")
+                .header(SESSION_ID, sessionId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode taskNode = JSONUtils.toJsonNode(parse(createResult).getData());
+        long taskId = taskNode.get("id").asLong();
+        long workflowCode = taskNode.get("workflowDefinitionCode").asLong();
+
+        MvcResult initial = mockMvc.perform(get("/projects/" + projectCode + "/data-mining/tasks/" + taskId
+                + "/schedule")
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(parse(initial).getData()).isNull();
+
+        String schedule = "{\"startTime\":\"2026-01-01 00:00:00\",\"endTime\":\"2030-01-01 00:00:00\","
+                + "\"timezoneId\":\"Asia/Shanghai\",\"crontab\":\"0 0 3 * * ? *\","
+                + "\"missedFirePolicy\":\"FIRE_ALL_MISSED\"}";
+        MvcResult created = mockMvc.perform(put("/projects/" + projectCode + "/data-mining/tasks/" + taskId
+                + "/schedule")
+                .header(SESSION_ID, sessionId)
+                .param("schedule", schedule)
+                .param("enabled", "true"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Result<Object> createdResponse = parse(created);
+        assertThat(createdResponse.getCode()).isEqualTo(Status.SUCCESS.getCode());
+        String createdBody = JSONUtils.toJsonString(createdResponse.getData());
+        assertThat(createdBody).contains("\"releaseState\":\"ONLINE\"", "\"crontab\":\"0 0 3 * * ? *\"");
+
+        MvcResult loaded = mockMvc.perform(get("/projects/" + projectCode + "/data-mining/tasks/" + taskId
+                + "/schedule")
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(JSONUtils.toJsonString(parse(loaded).getData())).contains("ONLINE", "Asia/Shanghai");
+
+        MvcResult disabled = mockMvc.perform(put("/projects/" + projectCode + "/data-mining/tasks/" + taskId
+                + "/schedule")
+                .header(SESSION_ID, sessionId)
+                .param("schedule", schedule)
+                .param("enabled", "false"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(JSONUtils.toJsonString(parse(disabled).getData())).contains("\"releaseState\":\"OFFLINE\"");
+
+        mockMvc.perform(delete("/projects/" + projectCode + "/data-mining/tasks/" + taskId)
+                .header(SESSION_ID, sessionId))
+                .andExpect(status().isOk());
+        assertThat(scheduleDao.queryByWorkflowDefinitionCode(workflowCode)).isNull();
 
         dataSourceDao.deleteById(inputDatasourceId);
         dataSourceDao.deleteById(outputDatasourceId);

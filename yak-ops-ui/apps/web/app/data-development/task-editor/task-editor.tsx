@@ -49,6 +49,11 @@ const DataQualityTaskEditor = lazy(async () => {
   return { default: module.DataQualityTaskEditor };
 });
 
+const DataMiningTaskEditor = lazy(async () => {
+  const module = await import("./data-mining");
+  return { default: module.DataMiningTaskEditor };
+});
+
 type TaskEditorProps = {
   workflowCode: number;
   task: WorkflowTaskRecord;
@@ -112,6 +117,7 @@ function TaskEditorContent({ workflowCode, task, nodeId, readOnly }: TaskEditorP
   const isDependentTask = taskType.toUpperCase() === "DEPENDENT";
   const isSubWorkflowTask = taskType.toUpperCase() === "SUB_WORKFLOW";
   const isDataQualityTask = taskType.toUpperCase() === "DATA_QUALITY";
+  const isDataMiningTask = taskType.toUpperCase() === "DATA_MINING";
   const isDraft = task.version <= 0 || task.id <= 0;
   const conditionGraph = useWorkflowConditionGraph(workflowCode, nodeId, isConditionsTask);
 
@@ -357,6 +363,29 @@ function TaskEditorContent({ workflowCode, task, nodeId, readOnly }: TaskEditorP
           }
         >
           <DataQualityTaskEditor
+            workflowCode={workflowCode}
+            task={task}
+            taskName={taskName}
+            readOnly={readOnly}
+            onApplyTask={applyTask}
+            onDirtyChange={handleDirtyChange}
+            onBackToWorkflow={() => activateTab("workflow:" + workflowCode)}
+          />
+        </Suspense>
+      ) : isDataMiningTask ? (
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-label="正在加载数据挖掘编辑器"
+              className="flex min-h-0 flex-1 items-center justify-center"
+            >
+              <LoadingIndicator />
+              <span className="sr-only">正在加载数据挖掘编辑器</span>
+            </div>
+          }
+        >
+          <DataMiningTaskEditor
             workflowCode={workflowCode}
             task={task}
             taskName={taskName}

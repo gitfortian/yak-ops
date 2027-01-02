@@ -20,6 +20,8 @@ public interface MiningTaskDao extends IDao<MiningTaskPO> {
 
     MiningTaskPO queryByName(long projectCode, String name, Long excludeId);
 
+    MiningTaskPO queryByWorkflowDefinitionCode(long projectCode, long workflowDefinitionCode);
+
     List<MiningTaskPO> queryByProjectCode(long projectCode);
 
     boolean deleteByIdAndProjectCode(long id, long projectCode);

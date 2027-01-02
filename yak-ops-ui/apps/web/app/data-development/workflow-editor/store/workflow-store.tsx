@@ -236,6 +236,12 @@ function defaultTaskParams(taskType: string, createdBy: string): Record<string, 
         resourceList: [],
         localParams: [],
       };
+    case "DATA_MINING":
+      return {
+        miningTaskId: null,
+        resourceList: [],
+        localParams: [],
+      };
     default:
       return { resourceList: [], localParams: [] };
   }

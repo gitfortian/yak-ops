@@ -1,17 +1,21 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import {
   createMiningTask,
+  getMiningSchedule,
   getMiningTask,
   listMiningAlgorithms,
+  runMiningTask,
+  saveMiningSchedule,
   updateMiningTask,
   validateMiningTask,
   type MiningAlgorithm,
   type MiningTaskPayload,
   type MiningValidateResult,
 } from "@/service/data-mining";
+import { sessionTimeZone, toApiDateTime, wallTime } from "@/utils/time";
 import {
   listDataSourceColumns,
   listDataSourceDatabases,
@@ -33,7 +37,7 @@ type FormState = {
   outputDatasourceId: string;
   outputDatabase: string;
   outputSchema: string;
-  outputTable: string;
+  outputTables: Record<string, string>;
   writeMode: string;
 };
 
@@ -50,9 +54,36 @@ const emptyForm: FormState = {
   outputDatasourceId: "",
   outputDatabase: "",
   outputSchema: "",
-  outputTable: "",
+  outputTables: {},
   writeMode: "OVERWRITE",
 };
+
+type ScheduleFormState = {
+  crontab: string;
+  timezoneId: string;
+  startTime: string;
+  endTime: string;
+  missedFirePolicy: string;
+  enabled: boolean;
+};
+
+function defaultScheduleForm(): ScheduleFormState {
+  return {
+    crontab: "0 0 3 * * ? *",
+    timezoneId: sessionTimeZone(),
+    startTime: `${wallTime(new Date()).toString().slice(0, 16)}:00`,
+    endTime: "2099-12-31T23:59:00",
+    missedFirePolicy: "FIRE_ALL_MISSED",
+    enabled: true,
+  };
+}
+
+function scheduleInput(value?: string | null) {
+  if (!value) {
+    return "";
+  }
+  return value.replace(" ", "T").slice(0, 19);
+}
 
 function splitColumns(value: string) {
   return value
@@ -89,7 +120,11 @@ function toPayload(form: FormState): MiningTaskPayload {
       datasourceId: form.outputDatasourceId ? Number(form.outputDatasourceId) : undefined,
       database: form.outputDatabase || undefined,
       schema: form.outputSchema || undefined,
-      table: form.outputTable || undefined,
+      tables: Object.fromEntries(
+        Object.entries(form.outputTables)
+          .map(([dataset, table]) => [dataset, table.trim()])
+          .filter(([, table]) => Boolean(table)),
+      ),
       writeMode: form.writeMode,
     },
   };
@@ -99,6 +134,7 @@ export function DataMiningTaskEditorPage() {
   const navigate = useNavigate();
   const params = useParams();
   const [search] = useSearchParams();
+  const queryClient = useQueryClient();
   const projectCode = requireActiveProjectCode();
   const editingId = params.id ? Number(params.id) : undefined;
   const [form, setForm] = useState<FormState>(() => ({
@@ -108,6 +144,7 @@ export function DataMiningTaskEditorPage() {
   const [revision, setRevision] = useState<number | undefined>();
   const [validation, setValidation] = useState<MiningValidateResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scheduleForm, setScheduleForm] = useState<ScheduleFormState>(() => defaultScheduleForm());
 
   const algorithmsQuery = useQuery({
     queryKey: ["data-mining", projectCode, "algorithms"],
@@ -156,6 +193,32 @@ export function DataMiningTaskEditorPage() {
     queryFn: ({ signal }) => getMiningTask(editingId as number, signal),
     enabled: Boolean(editingId),
   });
+  const scheduleQuery = useQuery({
+    queryKey: ["data-mining", projectCode, "schedule", editingId],
+    queryFn: ({ signal }) => getMiningSchedule(editingId as number, signal),
+    enabled: Boolean(editingId),
+  });
+
+  useEffect(() => {
+    if (!editingId || !scheduleQuery.isSuccess) {
+      return;
+    }
+    const schedule = scheduleQuery.data;
+    if (!schedule) {
+      setScheduleForm(defaultScheduleForm());
+      return;
+    }
+    setScheduleForm({
+      crontab: schedule.crontab ?? "",
+      timezoneId: schedule.timezoneId || sessionTimeZone(),
+      startTime: scheduleInput(schedule.startTime),
+      endTime: scheduleInput(schedule.endTime),
+      missedFirePolicy: schedule.missedFirePolicy ?? "FIRE_ALL_MISSED",
+      enabled: schedule.releaseState === "ONLINE",
+    });
+  }, [editingId, scheduleQuery.data, scheduleQuery.isSuccess]);
+
+  const algorithms = algorithmsQuery.data ?? [];
 
   useEffect(() => {
     if (!taskQuery.data || revision !== undefined) {
@@ -170,6 +233,16 @@ export function DataMiningTaskEditorPage() {
     Object.entries(task.params ?? {}).forEach(([key, value]) => {
       paramValues[key] = value === null || value === undefined ? "" : String(value);
     });
+    const outputTables: Record<string, string> = { ...(task.output?.tables ?? {}) };
+    if (Object.keys(outputTables).length === 0 && task.output?.table) {
+      const descriptor = algorithms.find((item) => item.code === task.algorithmCode);
+      if (!descriptor) {
+        return;
+      }
+      descriptor.outputs.forEach((contract) => {
+        outputTables[contract.dataset] = `${task.output?.table}${contract.defaultTableSuffix ?? ""}`;
+      });
+    }
     setRevision(task.revision);
     setForm({
       name: task.name,
@@ -184,12 +257,10 @@ export function DataMiningTaskEditorPage() {
       outputDatasourceId: task.output?.datasourceId ? String(task.output.datasourceId) : "",
       outputDatabase: task.output?.database ?? "",
       outputSchema: task.output?.schema ?? "",
-      outputTable: task.output?.table ?? Object.values(task.output?.tables ?? {})[0] ?? "",
+      outputTables,
       writeMode: task.output?.writeMode ?? "OVERWRITE",
     });
-  }, [taskQuery.data, revision]);
-
-  const algorithms = algorithmsQuery.data ?? [];
+  }, [taskQuery.data, revision, algorithms]);
   const datasources = datasourcesQuery.data?.totalList ?? [];
   const datasourceOptions = datasources.filter((item) => item.id !== undefined);
   const databases = databasesQuery.data ?? [];
@@ -201,13 +272,22 @@ export function DataMiningTaskEditorPage() {
   );
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (runAfterSave: boolean) => {
       const payload = toPayload(form);
-      return editingId
-        ? updateMiningTask(editingId, { ...payload, expectedRevision: revision })
-        : createMiningTask(payload);
+      const saved = editingId
+        ? await updateMiningTask(editingId, { ...payload, expectedRevision: revision })
+        : await createMiningTask(payload);
+      const execution = runAfterSave ? await runMiningTask(saved.id) : undefined;
+      return { saved, execution };
     },
-    onSuccess: () => navigate("/data-mining/tasks"),
+    onSuccess: ({ saved, execution }) => {
+      queryClient.invalidateQueries({ queryKey: ["data-mining"] });
+      if (execution?.executionNo) {
+        navigate(`/data-mining/executions/${encodeURIComponent(execution.executionNo)}`);
+      } else if (!editingId) {
+        navigate(`/data-mining/tasks/${saved.id}/edit`);
+      }
+    },
     onError: (mutationError) => setError(String(mutationError)),
   });
 
@@ -215,6 +295,31 @@ export function DataMiningTaskEditorPage() {
     mutationFn: () => validateMiningTask(toPayload(form)),
     onSuccess: (result) => {
       setValidation(result);
+      setError(null);
+    },
+    onError: (mutationError) => setError(String(mutationError)),
+  });
+
+  const scheduleMutation = useMutation({
+    mutationFn: () => {
+      if (!editingId) {
+        throw new Error("请先保存任务");
+      }
+      return saveMiningSchedule(
+        editingId,
+        {
+          startTime: toApiDateTime(scheduleForm.startTime),
+          endTime: toApiDateTime(scheduleForm.endTime),
+          timezoneId: scheduleForm.timezoneId.trim() || sessionTimeZone(),
+          crontab: scheduleForm.crontab.trim(),
+          missedFirePolicy: scheduleForm.missedFirePolicy,
+        },
+        scheduleForm.enabled,
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["data-mining", projectCode, "schedule", editingId] });
+      queryClient.invalidateQueries({ queryKey: ["data-mining", projectCode, "tasks"] });
       setError(null);
     },
     onError: (mutationError) => setError(String(mutationError)),
@@ -249,7 +354,12 @@ export function DataMiningTaskEditorPage() {
             className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
             value={form.algorithmCode}
             onChange={(event) =>
-              updateField({ algorithmCode: event.target.value, roles: {}, params: {} })
+              updateField({
+                algorithmCode: event.target.value,
+                roles: {},
+                params: {},
+                outputTables: {},
+              })
             }
           >
             <option value="">请选择算法</option>
@@ -433,17 +543,6 @@ export function DataMiningTaskEditorPage() {
                   value={form.outputSchema}
                   onChange={(event) => updateField({ outputSchema: event.target.value })}
                 />
-                <label>结果表名</label>
-                <input
-                  className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
-                  placeholder={
-                    algorithm.outputs.length > 1
-                      ? "基表名，Apriori 自动派生 _rules/_itemsets"
-                      : "目标结果表名"
-                  }
-                  value={form.outputTable}
-                  onChange={(event) => updateField({ outputTable: event.target.value })}
-                />
                 <label>写入模式</label>
                 <select
                   className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
@@ -453,6 +552,43 @@ export function DataMiningTaskEditorPage() {
                   <option value="OVERWRITE">OVERWRITE</option>
                   <option value="APPEND">APPEND</option>
                 </select>
+                {algorithm.outputs.map((contract) => (
+                  <div key={contract.dataset} className="contents">
+                    <label>
+                      {contract.label}表（{contract.dataset}）*
+                    </label>
+                    <input
+                      className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                      placeholder={
+                        contract.defaultTableSuffix
+                          ? `目标表名，例如 result${contract.defaultTableSuffix}`
+                          : "目标结果表名（不存在时自动建表）"
+                      }
+                      value={form.outputTables[contract.dataset] ?? ""}
+                      onChange={(event) =>
+                        updateField({
+                          outputTables: {
+                            ...form.outputTables,
+                            [contract.dataset]: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+                <div className="col-start-2 space-y-1 text-[var(--yak-components-muted-text)]">
+                  {algorithm.outputs.map((contract) => (
+                    <div key={contract.dataset}>
+                      {contract.dataset} 输出列：
+                      {contract.columns
+                        .map((column) => `${column.name} ${column.dataType}`)
+                        .join("、")}
+                      {["RESULT", "RULES", "ITEMSETS"].includes(contract.dataset)
+                        ? "（含输入主键列，以实际结果为准）"
+                        : ""}
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </>
@@ -523,11 +659,118 @@ export function DataMiningTaskEditorPage() {
             className="rounded-sm bg-[var(--yak-color-primary)] px-3 py-1.5 text-xs text-white disabled:opacity-50"
             disabled={!algorithm || !form.name.trim() || saveMutation.isPending}
             type="button"
-            onClick={() => saveMutation.mutate()}
+            onClick={() => saveMutation.mutate(false)}
           >
-            保存
+            {saveMutation.isPending ? "保存中..." : editingId ? "保存" : "保存并继续配置"}
+          </button>
+          <button
+            className="rounded-sm border border-[var(--yak-color-primary)] px-3 py-1.5 text-xs text-[var(--yak-color-primary)] disabled:opacity-50"
+            disabled={!algorithm || !form.name.trim() || saveMutation.isPending}
+            type="button"
+            onClick={() => saveMutation.mutate(true)}
+          >
+            保存并运行
           </button>
         </div>
+
+        {editingId && (
+          <div className="rounded-sm border border-[var(--yak-components-panel-border)] p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <div className="text-sm font-medium">定时调度</div>
+              <div className="text-[11px] text-[var(--yak-components-muted-text)]">
+                {scheduleQuery.data
+                  ? scheduleQuery.data.releaseState === "ONLINE"
+                    ? "调度已上线"
+                    : "调度已下线"
+                  : "尚未配置调度"}
+              </div>
+            </div>
+            <div className="grid grid-cols-[104px_1fr] items-center gap-3 text-xs">
+              <label>Cron 表达式</label>
+              <input
+                className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                placeholder="0 0 3 * * ? *"
+                value={scheduleForm.crontab}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({ ...current, crontab: event.target.value }))
+                }
+              />
+              <label>时区</label>
+              <input
+                className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                placeholder="Asia/Shanghai"
+                value={scheduleForm.timezoneId}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({ ...current, timezoneId: event.target.value }))
+                }
+              />
+              <label>开始时间</label>
+              <input
+                className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                type="datetime-local"
+                step={1}
+                value={scheduleForm.startTime}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({ ...current, startTime: event.target.value }))
+                }
+              />
+              <label>结束时间</label>
+              <input
+                className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                type="datetime-local"
+                step={1}
+                value={scheduleForm.endTime}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({ ...current, endTime: event.target.value }))
+                }
+              />
+              <label>错过触发策略</label>
+              <select
+                className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                value={scheduleForm.missedFirePolicy}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({
+                    ...current,
+                    missedFirePolicy: event.target.value,
+                  }))
+                }
+              >
+                <option value="FIRE_ALL_MISSED">FIRE_ALL_MISSED</option>
+                <option value="SKIP_MISSED">SKIP_MISSED</option>
+                <option value="FIRE_ONCE_NOW">FIRE_ONCE_NOW</option>
+              </select>
+              <label>启用调度</label>
+              <select
+                className="rounded-sm border border-[var(--yak-components-control-border)] bg-transparent px-2 py-1.5"
+                value={scheduleForm.enabled ? "true" : "false"}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({
+                    ...current,
+                    enabled: event.target.value === "true",
+                  }))
+                }
+              >
+                <option value="true">是（保存后上线）</option>
+                <option value="false">否（保存为下线）</option>
+              </select>
+            </div>
+            <div className="mt-3">
+              <button
+                className="rounded-sm border border-[var(--yak-components-control-border)] px-3 py-1.5 text-xs disabled:opacity-50"
+                disabled={
+                  !scheduleForm.crontab.trim() ||
+                  !scheduleForm.startTime ||
+                  !scheduleForm.endTime ||
+                  scheduleMutation.isPending
+                }
+                type="button"
+                onClick={() => scheduleMutation.mutate()}
+              >
+                {scheduleMutation.isPending ? "保存中..." : "保存调度"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

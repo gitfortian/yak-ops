@@ -6,7 +6,8 @@ import com.baomidou.mybatisplus.annotation.EnumValue;
 public enum MiningTriggerType {
 
     MANUAL,
-    WORKFLOW_TASK;
+    WORKFLOW_TASK,
+    SCHEDULE;
 
     @EnumValue
     private final String code = name();

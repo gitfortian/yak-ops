@@ -117,6 +117,22 @@ export type MiningValidateResult = {
   availableEngines: MiningEngine[];
 };
 
+export type MiningSchedule = {
+  id: number;
+  workflowDefinitionCode: number;
+  crontab: string;
+  startTime: string;
+  endTime: string;
+  timezoneId: string;
+  missedFirePolicy?: string;
+  releaseState?: string;
+  failureStrategy?: string;
+  warningType?: string;
+  workerGroup?: string;
+  tenantCode?: string;
+  workflowInstancePriority?: string;
+};
+
 export type MiningExecution = {
   id: number;
   executionNo: string;

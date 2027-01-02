@@ -60,8 +60,10 @@ import static io.yak.ops.common.enums.AuditOperationType.MODIFY;
 import static io.yak.ops.common.enums.AuditOperationType.OFFLINE;
 import static io.yak.ops.common.enums.AuditOperationType.ONLINE;
 import static io.yak.ops.common.enums.AuditOperationType.RELEASE;
+import static io.yak.ops.common.enums.AuditOperationType.RERUN;
 import static io.yak.ops.common.enums.AuditOperationType.RUN;
 import static io.yak.ops.common.enums.AuditOperationType.START;
+import static io.yak.ops.common.enums.AuditOperationType.STOP;
 import static io.yak.ops.common.enums.AuditOperationType.SWITCH_VERSION;
 import static io.yak.ops.common.enums.AuditOperationType.UPDATE;
 
@@ -70,6 +72,7 @@ import io.yak.ops.api.audit.operator.AuditOperator;
 import io.yak.ops.api.audit.operator.impl.AlertGroupAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.AlertInstanceAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.ClusterAuditOperatorImpl;
+import io.yak.ops.api.audit.operator.impl.DataMiningExecutionAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.DataMiningTaskAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.DataQualityIssueHandlingAuditOperatorImpl;
 import io.yak.ops.api.audit.operator.impl.DataQualityMonitorAuditOperatorImpl;
@@ -191,6 +194,12 @@ public enum AuditType {
             new String[]{ID}, new String[]{}),
     DATA_MINING_TASK_RUN(DATA_MINING, RUN, DataMiningTaskAuditOperatorImpl.class,
             new String[]{ID}, new String[]{}),
+    DATA_MINING_TASK_SCHEDULE(DATA_MINING, UPDATE, DataMiningTaskAuditOperatorImpl.class,
+            new String[]{ID}, new String[]{}),
+    DATA_MINING_EXECUTION_CANCEL(DATA_MINING, STOP, DataMiningExecutionAuditOperatorImpl.class,
+            new String[]{"executionNo"}, new String[]{}),
+    DATA_MINING_EXECUTION_RERUN(DATA_MINING, RERUN, DataMiningExecutionAuditOperatorImpl.class,
+            new String[]{"executionNo"}, new String[]{}),
 
     SCHEDULE_CREATE(SCHEDULE, CREATE, ScheduleAuditOperatorImpl.class,
             new String[]{AuditLogConstants.WORKFLOW_DEFINITION_CODE},

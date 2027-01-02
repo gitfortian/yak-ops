@@ -1,0 +1,14 @@
+name: data-mining
+display_name: 数据挖掘
+description: 内置挖掘算法目录、任务配置校验、执行诊断与受控运行/取消/重跑
+prompt: data-mining
+scenarios:
+  - overview
+  - create-task
+  - troubleshooting
+tool_domains:
+  - data-mining
+inventory_tools:
+  - list_mining_algorithms
+  - list_mining_tasks
+evals: evals/golden.yaml

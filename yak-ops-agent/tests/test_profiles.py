@@ -86,6 +86,8 @@ _PLANNING_BASIC = _TASK_TOOLS | {
     "list_data_quality_tables",
     "get_data_service_overview",
     "list_data_services",
+    "list_mining_algorithms",
+    "list_mining_tasks",
     "audit_dimension_standards",
 }
 
@@ -111,6 +113,12 @@ _GENERAL_BASIC = _PLANNING_BASIC | {
     "list_data_service_alert_events",
     "get_data_service_alert_unread_count",
     "list_data_service_alert_rules",
+    "get_mining_algorithm",
+    "get_mining_task",
+    "validate_mining_task",
+    "get_mining_task_schedule",
+    "list_mining_executions",
+    "get_mining_execution",
     "get_dimension_versions",
     "get_dimension_publish_history",
     "get_atom_indicator_versions",
@@ -178,6 +186,7 @@ class PlanningProfileTests(unittest.TestCase):
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
             [
+                "data-mining-overview",
                 "data-quality-overview",
                 "data-service-overview",
                 "modeling-standard-check",
@@ -242,6 +251,7 @@ class GeneralProfileTests(unittest.TestCase):
         self.assertEqual(
             [skill.name for skill in self.surface.skills],
             [
+                "data-mining-overview",
                 "data-quality-overview",
                 "data-quality-troubleshooting",
                 "data-service-overview",
@@ -343,6 +353,62 @@ class DataServiceProfileTests(unittest.TestCase):
                 "data-service-troubleshooting",
                 "current-time",
             ],
+        )
+
+
+class DataMiningProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.surface = _surface(_settings("data-mining"))
+
+    def test_data_mining_profile_sees_read_and_write_tools(self) -> None:
+        names = {tool.name for tool in self.surface.basic}
+        for expected in (
+            "list_mining_algorithms",
+            "get_mining_algorithm",
+            "list_mining_tasks",
+            "get_mining_task",
+            "validate_mining_task",
+            "get_mining_task_schedule",
+            "list_mining_executions",
+            "get_mining_execution",
+            "create_mining_task",
+            "update_mining_task",
+            "delete_mining_task",
+            "run_mining_task",
+            "save_mining_task_schedule",
+            "cancel_mining_execution",
+            "rerun_mining_execution",
+        ):
+            with self.subTest(tool=expected):
+                self.assertIn(expected, names)
+        for hidden in ("create_sync_task", "control_workflow_instance", "run_data_quality_monitor"):
+            with self.subTest(tool=hidden):
+                self.assertNotIn(hidden, names)
+
+    def test_data_mining_writes_are_hidden_from_broad_profiles(self) -> None:
+        for profile in ("planning", "general"):
+            names = {tool.name for tool in _surface(_settings(profile)).basic}
+            for hidden in (
+                "create_mining_task",
+                "update_mining_task",
+                "delete_mining_task",
+                "run_mining_task",
+                "save_mining_task_schedule",
+                "cancel_mining_execution",
+                "rerun_mining_execution",
+            ):
+                with self.subTest(profile=profile, tool=hidden):
+                    self.assertNotIn(hidden, names)
+
+    def test_data_mining_loads_its_own_skills(self) -> None:
+        self.assertEqual(
+            {skill.name for skill in self.surface.skills},
+            {
+                "data-mining-create-task",
+                "data-mining-overview",
+                "data-mining-troubleshooting",
+                "current-time",
+            },
         )
 
 

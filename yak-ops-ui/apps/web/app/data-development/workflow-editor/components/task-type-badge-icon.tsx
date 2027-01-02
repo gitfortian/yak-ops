@@ -51,6 +51,7 @@ const TASK_TYPE_ICON_MAP: Record<string, TaskTypeIconSpec> = {
 
   // Data integration
   DATA_QUALITY: { icon: ShieldCheck, background: TASK_TYPE_ICON_COLORS.green },
+  DATA_MINING: { icon: Brain, background: TASK_TYPE_ICON_COLORS.indigo },
   DATA_SYNC: { icon: ArrowLeftRight, background: TASK_TYPE_ICON_COLORS.cyan },
   DATAX: { icon: ArrowLeftRight, background: TASK_TYPE_ICON_COLORS.cyan },
   SEATUNNEL: { icon: ArrowLeftRight, background: TASK_TYPE_ICON_COLORS.cyan },

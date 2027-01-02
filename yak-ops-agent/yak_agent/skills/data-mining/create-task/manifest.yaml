@@ -1,0 +1,29 @@
+name: data-mining-create-task
+display_name: 创建与运行挖掘任务
+version: 1.0.0
+group: basic
+triggers:
+  - 创建数据挖掘任务
+  - 新建挖掘任务
+  - 修改挖掘任务
+  - 运行挖掘任务
+  - 配置挖掘调度
+required_tools:
+  - get_current_time
+  - list_mining_algorithms
+  - get_mining_algorithm
+  - list_mining_tasks
+  - get_mining_task
+  - validate_mining_task
+  - create_mining_task
+  - update_mining_task
+  - run_mining_task
+  - get_mining_task_schedule
+  - save_mining_task_schedule
+  - list_mining_executions
+outputs:
+  - algorithm
+  - configuration
+  - validation
+  - confirmation
+  - execution

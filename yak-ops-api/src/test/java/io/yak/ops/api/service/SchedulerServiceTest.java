@@ -57,6 +57,9 @@ public class SchedulerServiceTest extends BaseServiceTestTool {
     private QualityMonitorDao qualityMonitorDao;
 
     @Mock
+    private io.yak.ops.dao.repository.mining.MiningTaskDao miningTaskDao;
+
+    @Mock
     private ProjectService projectService;
 
     @Mock

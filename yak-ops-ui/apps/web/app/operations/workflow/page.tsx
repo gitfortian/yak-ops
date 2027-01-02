@@ -31,7 +31,11 @@ import { listDataSyncWorkflowNames } from "@/service/data-sync";
 import { listAllQualityMonitors, type DataQualityMonitor } from "@/service/data-quality";
 import { listWorkflowDefinitionNames } from "@/service/workflow/definition";
 import { stopWorkflowInstance } from "@/service/workflow/execution";
-import { isQualityMonitorWorkflowName, workflowTaskTypeLabel } from "@/service/workflow/task-type";
+import {
+  isMiningTaskWorkflowName,
+  isQualityMonitorWorkflowName,
+  workflowTaskTypeLabel,
+} from "@/service/workflow/task-type";
 import {
   getWorkflowInstanceTasks,
   listWorkflowInstances,
@@ -263,10 +267,14 @@ export function WorkflowInstancesOperationsPage() {
   const isHiddenQualityInstance = (record: WorkflowInstanceSummary) =>
     !qualityMonitorsByWorkflow.has(String(record.workflowDefinitionCode)) &&
     isQualityMonitorWorkflowName(record.name);
+  const isHiddenMiningInstance = (record: WorkflowInstanceSummary) =>
+    !qualityMonitorsByWorkflow.has(String(record.workflowDefinitionCode)) &&
+    isMiningTaskWorkflowName(record.name);
   const displayName = (record: WorkflowInstanceSummary) => {
     const qualityMonitor = qualityMonitorsByWorkflow.get(String(record.workflowDefinitionCode));
     if (qualityMonitor) return qualityMonitor.monitorName;
     if (isHiddenQualityInstance(record)) return "数据质量监控任务";
+    if (isHiddenMiningInstance(record)) return "数据挖掘任务";
     const sync = syncWorkflowMeta.get(String(record.workflowDefinitionCode));
     if (sync?.name) return sync.name;
     return (
@@ -283,11 +291,13 @@ export function WorkflowInstancesOperationsPage() {
     qualityMonitorsByWorkflow.has(String(record.workflowDefinitionCode)) ||
     isHiddenQualityInstance(record)
       ? "数据质量"
-      : (BUSINESS_ITEMS[businessTypeOf(record)] ?? "工作流");
+      : isHiddenMiningInstance(record)
+        ? "数据挖掘"
+        : (BUSINESS_ITEMS[businessTypeOf(record)] ?? "工作流");
   const taskTarget = (record: WorkflowInstanceSummary) => {
     const qualityMonitor = qualityMonitorsByWorkflow.get(String(record.workflowDefinitionCode));
     if (qualityMonitor) return `/data-quality/monitors/${qualityMonitor.id}/edit`;
-    if (isHiddenQualityInstance(record)) return null;
+    if (isHiddenQualityInstance(record) || isHiddenMiningInstance(record)) return null;
     const type = businessTypeOf(record);
     if (type === "DATA_SYNC_REALTIME" || type === "DATA_SYNC_OFFLINE") {
       const path =
@@ -624,6 +634,7 @@ export function WorkflowSchedulesOperationsPage() {
         const monitor = qualityMonitorsByWorkflow.get(String(r.workflowDefinitionCode));
         const hiddenQuality =
           Boolean(monitor) || isQualityMonitorWorkflowName(r.workflowDefinitionName);
+        const hiddenMining = isMiningTaskWorkflowName(r.workflowDefinitionName);
         return (
           <div>
             <div className="font-medium">
@@ -636,6 +647,8 @@ export function WorkflowSchedulesOperationsPage() {
                 </Link>
               ) : hiddenQuality ? (
                 "数据质量监控任务"
+              ) : hiddenMining ? (
+                "数据挖掘任务调度"
               ) : (
                 r.workflowDefinitionName || `工作流 #${r.workflowDefinitionCode}`
               )}
@@ -643,7 +656,9 @@ export function WorkflowSchedulesOperationsPage() {
             <div className="mt-0.5 text-xs text-[var(--yak-components-muted-text)]">
               {hiddenQuality
                 ? `质量监控调度 · 定义 #${r.workflowDefinitionCode}`
-                : `定义 #${r.workflowDefinitionCode}`}
+                : hiddenMining
+                  ? `数据挖掘调度 · 定义 #${r.workflowDefinitionCode}`
+                  : `定义 #${r.workflowDefinitionCode}`}
             </div>
           </div>
         );
@@ -681,9 +696,12 @@ export function WorkflowSchedulesOperationsPage() {
         const hiddenQuality =
           qualityMonitorsByWorkflow.has(String(r.workflowDefinitionCode)) ||
           isQualityMonitorWorkflowName(r.workflowDefinitionName);
-        if (hiddenQuality) {
+        const hiddenMining = isMiningTaskWorkflowName(r.workflowDefinitionName);
+        if (hiddenQuality || hiddenMining) {
           return (
-            <span className="text-xs text-[var(--yak-components-muted-text)]">由质量监控管理</span>
+            <span className="text-xs text-[var(--yak-components-muted-text)]">
+              {hiddenQuality ? "由质量监控管理" : "由数据挖掘任务管理"}
+            </span>
           );
         }
         return (

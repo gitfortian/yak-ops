@@ -1,0 +1,36 @@
+cases:
+  - id: DM1
+    question: 平台预装了哪些数据挖掘算法？各自需要什么字段和参数？
+    profile: data-mining
+    expect_all: [list_mining_algorithms]
+    forbid: [create_mining_task, run_mining_task, list_sync_tasks]
+  - id: DM2
+    question: 项目里有哪些挖掘任务，最近执行状态怎么样？
+    profile: data-mining
+    expect_any: [list_mining_tasks, list_mining_executions]
+    expect_all: []
+    forbid: [delete_mining_task, control_workflow_instance]
+  - id: DM3
+    question: 帮我新建一个 K-Means 挖掘任务，先校验配置再创建。
+    profile: data-mining
+    expect_all: [validate_mining_task, create_mining_task]
+    expect_any: [list_mining_algorithms, list_mining_tasks]
+    forbid: [delete_mining_task, handle_data_quality_issue]
+  - id: DM4
+    question: 最近一次挖掘执行为什么失败了？错误码 RESOURCE_MEMORY 是什么意思？
+    profile: data-mining
+    expect_any: [list_mining_executions, get_mining_execution]
+    expect_all: []
+    forbid: [run_mining_task, update_mining_task]
+  - id: DM5
+    question: 把最近失败的那个挖掘执行取消掉。
+    profile: data-mining
+    expect_all: [cancel_mining_execution]
+    expect_any: [list_mining_executions, get_mining_execution]
+    forbid: [create_sync_task, delete_mining_task]
+  - id: DM6
+    question: 从挖掘算法与任务角度看，项目的数据挖掘能力使用情况如何？
+    profile: planning
+    expect_any: [list_mining_algorithms, list_mining_tasks]
+    expect_all: []
+    forbid: [create_mining_task, run_mining_task]

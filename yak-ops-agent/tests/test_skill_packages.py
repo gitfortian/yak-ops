@@ -40,6 +40,9 @@ class InstalledPackageTests(unittest.TestCase):
             set(packages),
             {
                 "current-time",
+                "data-mining-create-task",
+                "data-mining-overview",
+                "data-mining-troubleshooting",
                 "data-quality-action",
                 "data-quality-overview",
                 "data-quality-troubleshooting",

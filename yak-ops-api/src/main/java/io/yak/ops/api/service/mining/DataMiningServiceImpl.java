@@ -7,6 +7,7 @@ import io.yak.ops.api.enums.Status;
 import io.yak.ops.api.exceptions.ServiceException;
 import io.yak.ops.api.service.ExecutorService;
 import io.yak.ops.api.service.ProjectService;
+import io.yak.ops.api.service.SchedulerService;
 import io.yak.ops.api.service.TaskInstanceService;
 import io.yak.ops.api.service.WorkflowDefinitionService;
 import io.yak.ops.api.service.impl.BaseServiceImpl;
@@ -14,6 +15,7 @@ import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.vo.mining.DataMiningAlgorithmVO;
 import io.yak.ops.api.vo.mining.DataMiningEngineVO;
 import io.yak.ops.api.vo.mining.DataMiningExecutionVO;
+import io.yak.ops.api.vo.mining.DataMiningScheduleVO;
 import io.yak.ops.api.vo.mining.DataMiningTaskVO;
 import io.yak.ops.api.vo.mining.DataMiningTaskValidateVO;
 import io.yak.ops.common.constants.Constants;
@@ -33,11 +35,13 @@ import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.MiningExecutionPO;
 import io.yak.ops.dao.entity.MiningTaskPO;
+import io.yak.ops.dao.entity.Schedule;
 import io.yak.ops.dao.entity.TaskDefinitionLog;
 import io.yak.ops.dao.entity.User;
 import io.yak.ops.dao.entity.WorkflowDefinition;
 import io.yak.ops.dao.entity.WorkflowTaskRelationLog;
 import io.yak.ops.dao.repository.DataSourceDao;
+import io.yak.ops.dao.repository.ScheduleDao;
 import io.yak.ops.dao.repository.TaskInstanceDao;
 import io.yak.ops.dao.repository.WorkflowDefinitionDao;
 import io.yak.ops.dao.repository.mining.MiningExecutionDao;
@@ -104,8 +108,10 @@ public class DataMiningServiceImpl extends BaseServiceImpl implements DataMining
     private final MiningTaskDao miningTaskDao;
     private final MiningExecutionDao miningExecutionDao;
     private final DataSourceDao dataSourceDao;
+    private final ScheduleDao scheduleDao;
     private final WorkflowDefinitionDao workflowDefinitionDao;
     private final WorkflowDefinitionService workflowDefinitionService;
+    private final SchedulerService schedulerService;
     private final ExecutorService executorService;
     private final TaskInstanceService taskInstanceService;
     private final TaskInstanceDao taskInstanceDao;
@@ -261,6 +267,7 @@ public class DataMiningServiceImpl extends BaseServiceImpl implements DataMining
             throw badRequest("该挖掘任务存在运行中的执行记录，无法删除");
         }
         if (task.getWorkflowDefinitionCode() != null && task.getWorkflowDefinitionCode() > 0) {
+            schedulerService.offlineSchedulerByWorkflowCode(task.getWorkflowDefinitionCode());
             WorkflowDefinition workflow = workflowDefinitionDao.queryByCode(task.getWorkflowDefinitionCode())
                     .orElse(null);
             if (workflow != null) {
@@ -317,6 +324,69 @@ public class DataMiningServiceImpl extends BaseServiceImpl implements DataMining
         triggerExecutionWorkflow(user, projectCode, task, execution);
         MiningExecutionPO refreshed = miningExecutionDao.queryByIdAndProjectCode(execution.getId(), projectCode);
         return toExecutionVO(refreshed == null ? execution : refreshed);
+    }
+
+    @Override
+    public DataMiningScheduleVO getSchedule(User user, long projectCode, long id) {
+        authorizeRead(user, projectCode);
+        MiningTaskPO task = requireTask(projectCode, id);
+        if (task.getWorkflowDefinitionCode() == null || task.getWorkflowDefinitionCode() <= 0) {
+            return null;
+        }
+        Schedule schedule = scheduleDao.queryByWorkflowDefinitionCode(task.getWorkflowDefinitionCode());
+        return schedule == null ? null : toScheduleVO(schedule);
+    }
+
+    @Override
+    public DataMiningScheduleVO saveSchedule(User user, long projectCode, long id, String schedule, boolean enabled) {
+        authorizeWrite(user, projectCode);
+        MiningTaskPO task = requireTask(projectCode, id);
+        if (task.getStatus() != null && task.getStatus() != MiningTaskStatus.ENABLED && enabled) {
+            throw badRequest("挖掘任务已停用，无法启用调度");
+        }
+        if (task.getWorkflowDefinitionCode() == null || task.getWorkflowDefinitionCode() <= 0) {
+            throw badRequest("挖掘任务缺少执行工作流");
+        }
+        String expression = trimToNull(schedule);
+        if (expression == null) {
+            throw badRequest("调度配置不能为空");
+        }
+        long workflowCode = task.getWorkflowDefinitionCode();
+        WorkflowDefinition workflow = workflowDefinitionDao.queryByCode(workflowCode).orElse(null);
+        if (workflow == null || workflow.getProjectCode() != projectCode) {
+            throw new ServiceException(Status.RESOURCE_NOT_EXIST_OR_NO_PERMISSION);
+        }
+        String workerGroup = StringUtils.defaultIfBlank(task.getWorkerGroup(), DEFAULT_WORKER_GROUP);
+        String tenantCode = StringUtils.defaultIfBlank(task.getTenantCode(), DEFAULT_TENANT_CODE);
+        Schedule existing = scheduleDao.queryByWorkflowDefinitionCode(workflowCode);
+        boolean wasOnline = existing != null && ReleaseState.ONLINE == existing.getReleaseState();
+        if (wasOnline) {
+            schedulerService.offlineSchedulerByWorkflowCode(workflowCode);
+        }
+        try {
+            Schedule saved;
+            if (existing == null) {
+                saved = schedulerService.insertSchedule(user, projectCode, workflowCode, expression,
+                        WarningType.NONE, 0, FailureStrategy.END, Priority.MEDIUM, workerGroup, tenantCode, -1L);
+            } else {
+                saved = schedulerService.updateSchedule(user, projectCode, existing.getId(), expression,
+                        WarningType.NONE, 0, FailureStrategy.END, Priority.MEDIUM, workerGroup, tenantCode, -1L);
+            }
+            if (enabled) {
+                schedulerService.onlineSchedulerByWorkflowCode(workflowCode);
+            }
+            Schedule latest = scheduleDao.queryById(saved.getId());
+            return toScheduleVO(latest == null ? saved : latest);
+        } catch (RuntimeException exception) {
+            if (wasOnline) {
+                try {
+                    schedulerService.onlineSchedulerByWorkflowCode(workflowCode);
+                } catch (RuntimeException restoreException) {
+                    exception.addSuppressed(restoreException);
+                }
+            }
+            throw exception;
+        }
     }
 
     @Override
@@ -571,7 +641,43 @@ public class DataMiningServiceImpl extends BaseServiceImpl implements DataMining
         if (estimate && result.errors.isEmpty() && inputDataSource != null) {
             estimateInput(plan, inputDataSource, result);
         }
+        if (estimate && result.errors.isEmpty() && outputDataSource != null) {
+            validateOutputTables(plan, outputDataSource, result);
+        }
         return result;
+    }
+
+    private void validateOutputTables(MiningPlan plan, DataSource dataSource, ValidatedTask result) {
+        String dbType = plan.getOutput().getDbType();
+        DbType type;
+        try {
+            type = DbType.valueOf(dbType);
+        } catch (Exception exception) {
+            result.warnings.add("无法识别输出数据源类型，跳过输出表检查");
+            return;
+        }
+        try (Connection connection = openConnection(dataSource, type)) {
+            for (Map.Entry<String, String> entry : plan.getOutput().getTables().entrySet()) {
+                if (StringUtils.isBlank(entry.getValue())) {
+                    continue;
+                }
+                String tableRef = MiningSqlUtils.tableReference(dbType, plan.getOutput().getDatabase(),
+                        plan.getOutput().getSchema(), entry.getValue());
+                try (Statement statement = connection.createStatement();
+                        ResultSet resultSet = statement.executeQuery("SELECT * FROM " + tableRef + " WHERE 1 = 0")) {
+                    resultSet.getMetaData();
+                } catch (Exception missing) {
+                    if (MiningSqlUtils.supportsAutoCreate(dbType)) {
+                        result.warnings.add("输出表 " + tableRef + " 不存在，运行时将自动创建");
+                    } else {
+                        result.errors.add("输出表 " + tableRef + " 不存在，且数据源类型 " + dbType
+                                + " 不支持自动建表，请预先创建输出表并保证列兼容");
+                    }
+                }
+            }
+        } catch (Exception exception) {
+            result.warnings.add("无法检查输出表是否存在：" + safeMessage(exception));
+        }
     }
 
     private void estimateInput(MiningPlan plan, DataSource dataSource, ValidatedTask result) {
@@ -777,6 +883,27 @@ public class DataMiningServiceImpl extends BaseServiceImpl implements DataMining
                 .updatedBy(task.getUpdatedBy())
                 .createTime(task.getCreateTime())
                 .updateTime(task.getUpdateTime())
+                .build();
+    }
+
+    private DataMiningScheduleVO toScheduleVO(Schedule schedule) {
+        return DataMiningScheduleVO.builder()
+                .id(schedule.getId())
+                .workflowDefinitionCode(schedule.getWorkflowDefinitionCode())
+                .crontab(schedule.getCrontab())
+                .startTime(schedule.getStartTime())
+                .endTime(schedule.getEndTime())
+                .timezoneId(schedule.getTimezoneId())
+                .missedFirePolicy(schedule.getMissedFirePolicy() == null ? null
+                        : schedule.getMissedFirePolicy().name())
+                .releaseState(schedule.getReleaseState() == null ? null : schedule.getReleaseState().name())
+                .failureStrategy(schedule.getFailureStrategy() == null ? null : schedule.getFailureStrategy().name())
+                .warningType(schedule.getWarningType() == null ? null : schedule.getWarningType().name())
+                .workerGroup(schedule.getWorkerGroup())
+                .tenantCode(schedule.getTenantCode())
+                .environmentCode(schedule.getEnvironmentCode())
+                .workflowInstancePriority(schedule.getWorkflowInstancePriority() == null ? null
+                        : schedule.getWorkflowInstancePriority().name())
                 .build();
     }
 

@@ -1,5 +1,7 @@
 package io.yak.ops.server.master.runner;
 
+import io.yak.ops.common.enums.CommandType;
+import io.yak.ops.common.enums.MiningTriggerType;
 import io.yak.ops.common.utils.JSONUtils;
 import io.yak.ops.dao.entity.DataSource;
 import io.yak.ops.dao.entity.Environment;
@@ -158,10 +160,13 @@ public class TaskExecutionContextFactory {
                 ? new Date()
                 : workflowInstance.getScheduleTime();
         String operatorName = StringUtils.defaultIfBlank(workflowInstance.getExecutorName(), "workflow");
+        MiningTriggerType triggerType = workflowInstance.getCommandType() == CommandType.SCHEDULER
+                ? MiningTriggerType.SCHEDULE
+                : MiningTriggerType.WORKFLOW_TASK;
         MiningExecutionPO execution = miningExecutionService.prepareWorkflowTaskExecution(
                 taskInstance.getProjectCode(), miningTaskId, workflowDefinition.getCode(),
                 taskInstance.getTaskCode(), workflowInstance.getId(), taskInstance.getId(),
-                scheduleTime, operatorName);
+                scheduleTime, operatorName, triggerType);
         prepareParams.put("miningExecutionNo", new Property("miningExecutionNo", Direct.IN,
                 DataType.VARCHAR, execution.getExecutionNo()));
         String snapshot = execution.getParamsJson();

@@ -29,6 +29,7 @@ import io.yak.ops.dao.entity.WorkflowDefinition;
 import io.yak.ops.dao.repository.ProjectDao;
 import io.yak.ops.dao.repository.ScheduleDao;
 import io.yak.ops.dao.repository.WorkflowDefinitionDao;
+import io.yak.ops.dao.repository.mining.MiningTaskDao;
 import io.yak.ops.dao.repository.quality.QualityMonitorDao;
 import io.yak.ops.scheduler.api.SchedulerApi;
 import io.yak.ops.service.cron.CronUtils;
@@ -77,6 +78,9 @@ public class SchedulerServiceImpl extends BaseServiceImpl implements SchedulerSe
 
     @Autowired
     private QualityMonitorDao qualityMonitorDao;
+
+    @Autowired
+    private MiningTaskDao miningTaskDao;
 
     @Autowired
     private SchedulerApi schedulerApi;
@@ -508,6 +512,9 @@ public class SchedulerServiceImpl extends BaseServiceImpl implements SchedulerSe
                 projectCode, schedule.getWorkflowDefinitionCode());
         if (monitor != null) {
             throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "dataQualityMonitor");
+        }
+        if (miningTaskDao.queryByWorkflowDefinitionCode(projectCode, schedule.getWorkflowDefinitionCode()) != null) {
+            throw new ServiceException(Status.REQUEST_PARAMS_NOT_VALID_ERROR, "dataMiningTask");
         }
     }
 

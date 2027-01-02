@@ -16,8 +16,18 @@ export function isQualityMonitorWorkflowName(name?: string | null): boolean {
   return /^data_quality_\d+$/i.test(name?.trim() ?? "");
 }
 
+/** Mining tasks own one generated hidden workflow named data_mining_<taskCode>. */
+export function isMiningTaskWorkflowName(name?: string | null): boolean {
+  return /^data_mining_\d+$/i.test(name?.trim() ?? "");
+}
+
+export function isHiddenGeneratedWorkflowName(name?: string | null): boolean {
+  return isQualityMonitorWorkflowName(name) || isMiningTaskWorkflowName(name);
+}
+
 const WORKFLOW_TASK_TYPE_LABELS: Record<string, string> = {
   DATA_QUALITY: "数据质量",
+  DATA_MINING: "数据挖掘",
   DATA_SYNC: "数据同步",
   SQL: "SQL",
   SHELL: "Shell",

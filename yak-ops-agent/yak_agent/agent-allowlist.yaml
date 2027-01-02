@@ -580,3 +580,109 @@ entries:
     surface: domain
     risk: write
     note: 记录质量问题处理（HITL 确认）
+
+  # ---------------- data mining ----------------
+  - operationId: listDataMiningAlgorithms
+    tool: list_mining_algorithms
+    domain: data-mining
+    surface: inventory
+    risk: readonly
+    note: 内置数据挖掘算法目录
+
+  - operationId: getDataMiningAlgorithm
+    tool: get_mining_algorithm
+    domain: data-mining
+    surface: domain
+    risk: readonly
+    note: 数据挖掘算法描述符
+
+  - operationId: listDataMiningTasks
+    tool: list_mining_tasks
+    domain: data-mining
+    surface: inventory
+    risk: readonly
+    note: 数据挖掘任务列表
+
+  - operationId: getDataMiningTask
+    tool: get_mining_task
+    domain: data-mining
+    surface: domain
+    risk: readonly
+    note: 数据挖掘任务详情
+
+  - operationId: validateDataMiningTask
+    tool: validate_mining_task
+    domain: data-mining
+    surface: domain
+    risk: readonly
+    note: 数据挖掘任务校验与估算
+
+  - operationId: listDataMiningExecutions
+    tool: list_mining_executions
+    domain: data-mining
+    surface: domain
+    risk: readonly
+    note: 数据挖掘执行记录列表
+
+  - operationId: getDataMiningExecution
+    tool: get_mining_execution
+    domain: data-mining
+    surface: domain
+    risk: readonly
+    note: 数据挖掘执行详情
+
+  - operationId: getDataMiningTaskSchedule
+    tool: get_mining_task_schedule
+    domain: data-mining
+    surface: domain
+    risk: readonly
+    note: 数据挖掘任务调度查询
+
+  - operationId: createDataMiningTask
+    tool: create_mining_task
+    domain: data-mining
+    surface: domain
+    risk: write
+    note: 创建数据挖掘任务（HITL 确认）
+
+  - operationId: updateDataMiningTask
+    tool: update_mining_task
+    domain: data-mining
+    surface: domain
+    risk: write
+    note: 更新数据挖掘任务（HITL 确认）
+
+  - operationId: deleteDataMiningTask
+    tool: delete_mining_task
+    domain: data-mining
+    surface: domain
+    risk: destructive
+    note: 删除数据挖掘任务（HITL 确认）
+
+  - operationId: runDataMiningTask
+    tool: run_mining_task
+    domain: data-mining
+    surface: domain
+    risk: write
+    note: 运行数据挖掘任务（HITL 确认）
+
+  - operationId: saveDataMiningTaskSchedule
+    tool: save_mining_task_schedule
+    domain: data-mining
+    surface: domain
+    risk: write
+    note: 保存数据挖掘任务调度（HITL 确认）
+
+  - operationId: cancelDataMiningExecution
+    tool: cancel_mining_execution
+    domain: data-mining
+    surface: domain
+    risk: write
+    note: 取消数据挖掘执行（HITL 确认）
+
+  - operationId: rerunDataMiningExecution
+    tool: rerun_mining_execution
+    domain: data-mining
+    surface: domain
+    risk: write
+    note: 重跑数据挖掘执行（HITL 确认）

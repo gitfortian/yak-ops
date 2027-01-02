@@ -191,3 +191,43 @@ pages:
       - list_data_service_alert_events
       - get_data_service_alert_unread_count
       - list_data_service_alert_rules
+
+  # Data mining algorithms: read-only catalog and task inventory.
+  - id: data-mining.algorithms
+    title: 数据挖掘算法目录
+    object_types: [data-mining]
+    object_id_required: false
+    tabs: [catalog]
+    prompt: data-mining-algorithms
+    tools:
+      - list_mining_algorithms
+      - get_mining_algorithm
+      - list_mining_tasks
+
+  # Data mining task editor: read-only validation and config explanation; writes stay manual.
+  - id: data-mining.task.editor
+    title: 数据挖掘任务编辑
+    object_types: [data-mining-task]
+    object_id_required: false
+    tabs: [config, executions]
+    prompt: data-mining-task-editor
+    tools:
+      - list_mining_algorithms
+      - get_mining_algorithm
+      - list_mining_tasks
+      - get_mining_task
+      - validate_mining_task
+      - list_mining_executions
+
+  # Data mining execution detail: read-only diagnosis bound to one execution.
+  - id: data-mining.execution.detail
+    title: 数据挖掘执行详情
+    object_types: [data-mining-execution]
+    object_id_required: true
+    tabs: [overview, log]
+    prompt: data-mining-execution-detail
+    tools:
+      - get_mining_execution
+      - list_mining_executions
+      - get_mining_task
+      - list_mining_algorithms

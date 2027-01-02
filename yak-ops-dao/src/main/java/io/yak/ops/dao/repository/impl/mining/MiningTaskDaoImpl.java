@@ -65,6 +65,14 @@ public class MiningTaskDaoImpl extends BaseDao<MiningTaskPO, MiningTaskMapper> i
     }
 
     @Override
+    public MiningTaskPO queryByWorkflowDefinitionCode(long projectCode, long workflowDefinitionCode) {
+        return mybatisMapper.selectOne(new QueryWrapper<MiningTaskPO>()
+                .eq("project_code", projectCode)
+                .eq("workflow_definition_code", workflowDefinitionCode)
+                .last("LIMIT 1"));
+    }
+
+    @Override
     public List<MiningTaskPO> queryByProjectCode(long projectCode) {
         return mybatisMapper.selectList(new QueryWrapper<MiningTaskPO>()
                 .eq("project_code", projectCode));

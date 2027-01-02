@@ -1,0 +1,23 @@
+name: data-mining-troubleshooting
+display_name: 数据挖掘排障
+version: 1.0.0
+group: basic
+triggers:
+  - 挖掘执行失败
+  - 数据挖掘错误
+  - 挖掘任务异常
+  - 取消挖掘执行
+  - 重跑挖掘任务
+required_tools:
+  - get_current_time
+  - list_mining_tasks
+  - get_mining_task
+  - list_mining_executions
+  - get_mining_execution
+  - cancel_mining_execution
+  - rerun_mining_execution
+outputs:
+  - object
+  - symptom
+  - evidence
+  - recommendation

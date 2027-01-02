@@ -184,25 +184,50 @@ public class MiningDataAccess {
     private long writeDataset(Connection connection, String dbType, String tableRef, boolean overwrite,
                               PythonResult.Output dataset, File dataFile,
                               MiningExecutionContext context) throws Exception {
-        Map<String, Integer> targetColumns = loadTargetColumns(connection, tableRef);
         List<PythonResult.Column> columns = dataset.getColumns();
         if (columns == null || columns.isEmpty()) {
             throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED,
                     "结果数据集 " + dataset.getDataset() + " 缺少列定义");
         }
+        Map<String, Integer> targetColumns;
+        try {
+            targetColumns = loadTargetColumns(connection, tableRef);
+        } catch (MiningException loadError) {
+            if (!MiningSqlUtils.supportsAutoCreate(dbType)) {
+                throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED,
+                        "输出表不存在或无法访问，且数据源类型 " + dbType
+                                + " 不支持自动建表，请预先创建输出表并保证列兼容：" + tableRef,
+                        loadError);
+            }
+            createTable(connection, dbType, tableRef, dataset);
+            context.log("[mining] auto-created output table " + tableRef);
+            targetColumns = loadTargetColumns(connection, tableRef);
+        }
         List<String> insertColumns = new ArrayList<>();
         List<Integer> targetTypes = new ArrayList<>();
+        Set<String> seenColumns = new LinkedHashSet<>();
+        List<String> missingColumns = new ArrayList<>();
         for (PythonResult.Column column : columns) {
             if (!MiningSqlUtils.isSafeIdentifier(column.getName())) {
                 throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED, "结果列名非法：" + column.getName());
             }
+            if (!seenColumns.add(column.getName().toLowerCase(Locale.ROOT))) {
+                throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED,
+                        "结果数据集 " + dataset.getDataset() + " 存在重复列：" + column.getName());
+            }
             Integer sqlType = targetColumns.get(column.getName().toLowerCase(Locale.ROOT));
             if (sqlType == null) {
-                throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED,
-                        "输出表 " + tableRef + " 缺少列：" + column.getName() + "（请先创建并保证列兼容）");
+                missingColumns.add(column.getName() + "(" + column.getDataType() + ")");
+                continue;
             }
             insertColumns.add(column.getName());
             targetTypes.add(sqlType);
+        }
+        if (!missingColumns.isEmpty()) {
+            throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED,
+                    "输出表 " + tableRef + " 缺少结果列：" + String.join(", ", missingColumns)
+                            + "；结果数据集 " + dataset.getDataset() + " 需要的列："
+                            + describeColumns(columns) + "，请调整目标表结构或启用自动建表");
         }
         StringBuilder insertSql = new StringBuilder("INSERT INTO ").append(tableRef).append(" (");
         for (int index = 0; index < insertColumns.size(); index++) {
@@ -291,6 +316,36 @@ public class MiningDataAccess {
                     "输出表不存在或无法访问：" + tableRef + "（" + safeMessage(exception) + "）", exception);
         }
         return columns;
+    }
+
+    private void createTable(Connection connection, String dbType, String tableRef,
+                             PythonResult.Output dataset) {
+        StringBuilder ddl = new StringBuilder("CREATE TABLE ").append(tableRef).append(" (");
+        List<PythonResult.Column> columns = dataset.getColumns();
+        for (int index = 0; index < columns.size(); index++) {
+            if (index > 0) {
+                ddl.append(", ");
+            }
+            PythonResult.Column column = columns.get(index);
+            ddl.append(MiningSqlUtils.quoteIdentifier(dbType, column.getName()))
+                    .append(' ')
+                    .append(MiningSqlUtils.sqlTypeForColumn(dbType, column.getDataType()));
+        }
+        ddl.append(')');
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(ddl.toString());
+        } catch (Exception exception) {
+            throw new MiningException(MiningErrorCode.OUTPUT_WRITE_FAILED,
+                    "自动创建输出表 " + tableRef + " 失败：" + safeMessage(exception), exception);
+        }
+    }
+
+    private static String describeColumns(List<PythonResult.Column> columns) {
+        List<String> descriptions = new ArrayList<>();
+        for (PythonResult.Column column : columns) {
+            descriptions.add(column.getName() + "(" + column.getDataType() + ")");
+        }
+        return String.join(", ", descriptions);
     }
 
     private void putValue(ObjectNode row, String name, ResultSet resultSet, int index, int sqlType) throws Exception {

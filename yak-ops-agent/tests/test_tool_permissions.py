@@ -65,6 +65,7 @@ class BuiltToolPermissionTests(unittest.TestCase):
             "schedule",
             "data-quality",
             "data-service",
+            "data-mining",
             "planning",
             "general",
         ):

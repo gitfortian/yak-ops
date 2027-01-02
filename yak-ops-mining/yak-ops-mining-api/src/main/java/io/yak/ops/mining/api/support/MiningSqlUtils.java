@@ -16,6 +16,9 @@ public final class MiningSqlUtils {
             + "ALTER|TRUNCATE|CREATE|GRANT|REVOKE|MERGE|CALL|EXEC|EXECUTE|REPLACE|UPSERT)\\b)");
     private static final Set<String> BACKTICK_DIALECTS = new HashSet<>(Arrays.asList(
             "MYSQL", "DORIS", "STARROCKS", "OCEANBASE", "CLICKHOUSE", "HIVE", "MARIADB"));
+    private static final Set<String> AUTO_CREATE_DIALECTS = new HashSet<>(Arrays.asList(
+            "MYSQL", "MARIADB", "DORIS", "STARROCKS", "OCEANBASE", "H2", "POSTGRESQL",
+            "ORACLE", "DAMENG", "SQLSERVER", "AZURESQL"));
 
     private MiningSqlUtils() {
     }
@@ -57,5 +60,65 @@ public final class MiningSqlUtils {
 
     public static boolean useBackticks(String dbType) {
         return dbType != null && BACKTICK_DIALECTS.contains(dbType.trim().toUpperCase(Locale.ROOT));
+    }
+
+    public static boolean supportsAutoCreate(String dbType) {
+        return dbType != null && AUTO_CREATE_DIALECTS.contains(dbType.trim().toUpperCase(Locale.ROOT));
+    }
+
+    /** Maps a runner logical type (BOOLEAN/INTEGER/LONG/DOUBLE/STRING) to a DDL type for the dialect. */
+    public static String sqlTypeForColumn(String dbType, String logicalType) {
+        String dialect = normalize(dbType);
+        String type = logicalType == null ? "STRING" : logicalType.trim().toUpperCase(Locale.ROOT);
+        boolean postgres = "POSTGRESQL".equals(dialect);
+        boolean oracle = "ORACLE".equals(dialect) || "DAMENG".equals(dialect);
+        boolean sqlserver = "SQLSERVER".equals(dialect) || "AZURESQL".equals(dialect);
+        switch (type) {
+            case "BOOLEAN":
+                if (oracle) {
+                    return "NUMBER(1)";
+                }
+                if (sqlserver) {
+                    return "BIT";
+                }
+                return "BOOLEAN";
+            case "INTEGER":
+                if (oracle) {
+                    return "NUMBER(10)";
+                }
+                return "INT";
+            case "LONG":
+                if (oracle) {
+                    return "NUMBER(19)";
+                }
+                return "BIGINT";
+            case "DOUBLE":
+                if (postgres) {
+                    return "DOUBLE PRECISION";
+                }
+                if (oracle) {
+                    return "BINARY_DOUBLE";
+                }
+                if (sqlserver) {
+                    return "FLOAT";
+                }
+                return "DOUBLE";
+            case "STRING":
+            default:
+                if (postgres) {
+                    return "TEXT";
+                }
+                if (oracle) {
+                    return "VARCHAR2(4000)";
+                }
+                if (sqlserver) {
+                    return "NVARCHAR(4000)";
+                }
+                return "VARCHAR(4000)";
+        }
+    }
+
+    private static String normalize(String dbType) {
+        return dbType == null ? "" : dbType.trim().toUpperCase(Locale.ROOT);
     }
 }

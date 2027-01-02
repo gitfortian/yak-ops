@@ -1,0 +1,18 @@
+name: data-mining-overview
+display_name: 数据挖掘概览
+version: 1.0.0
+group: basic
+triggers:
+  - 数据挖掘
+  - 挖掘算法
+  - 挖掘任务
+  - 算法目录
+  - 执行记录
+required_tools:
+  - get_current_time
+  - list_mining_algorithms
+  - list_mining_tasks
+outputs:
+  - algorithms
+  - tasks
+  - executions

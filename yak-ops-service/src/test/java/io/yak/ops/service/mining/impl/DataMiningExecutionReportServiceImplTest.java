@@ -135,6 +135,64 @@ class DataMiningExecutionReportServiceImplTest {
         assertFalse(service.acceptReport(startRequest()).isAccepted());
     }
 
+    @Test
+    void outOfOrderFinalThenStartKeepsTerminalFinalAndIgnoresLateStart() {
+        when(taskInstanceDao.queryByIdForUpdate(9)).thenReturn(taskInstance(1001L, "DATA_MINING"));
+        MiningExecutionPO execution = execution();
+        when(miningExecutionDao.queryByExecutionNoAndProjectCode("mn001", 1001L)).thenReturn(execution);
+
+        DataMiningReportAck finalAck = service.acceptReport(startRequest().toBuilder()
+                .reportType("FINAL")
+                .finishedAt(System.currentTimeMillis())
+                .durationMs(500L)
+                .build());
+        assertTrue(finalAck.isAccepted());
+        assertEquals(MiningExecutionStatus.SUCCESS, execution.getStatus());
+
+        DataMiningReportAck lateStart = service.acceptReport(startRequest());
+        assertTrue(lateStart.isAccepted());
+        assertEquals("DUPLICATE", lateStart.getResult());
+        assertEquals(MiningExecutionStatus.SUCCESS, execution.getStatus());
+        verify(miningExecutionDao, org.mockito.Mockito.times(1)).updateById(any());
+    }
+
+    @Test
+    void oversizedResultSummaryIsReplacedWithTruncatedMarker() {
+        when(taskInstanceDao.queryByIdForUpdate(9)).thenReturn(taskInstance(1001L, "DATA_MINING"));
+        MiningExecutionPO execution = execution();
+        when(miningExecutionDao.queryByExecutionNoAndProjectCode("mn001", 1001L)).thenReturn(execution);
+        String hugeSummary = "{\"summary\":\"" + "x".repeat(70000) + "\"}";
+
+        DataMiningReportAck ack = service.acceptReport(startRequest().toBuilder()
+                .reportType("FINAL")
+                .resultSummaryJson(hugeSummary)
+                .build());
+
+        assertTrue(ack.isAccepted());
+        assertTrue(execution.getResultSummaryJson().contains("\"truncated\":true"));
+        assertTrue(execution.getResultSummaryJson().contains("\"originalLength\":" + hugeSummary.length()));
+        assertTrue(execution.getResultSummaryJson().length() < 200);
+    }
+
+    @Test
+    void failedFinalRetryIsIdempotent() {
+        when(taskInstanceDao.queryByIdForUpdate(9)).thenReturn(taskInstance(1001L, "DATA_MINING"));
+        MiningExecutionPO execution = execution();
+        when(miningExecutionDao.queryByExecutionNoAndProjectCode("mn001", 1001L)).thenReturn(execution);
+        DataMiningReportRequest failed = startRequest().toBuilder()
+                .reportType("FINAL")
+                .errorCode("TIMEOUT")
+                .workerErrorMessage("timed out")
+                .build();
+        assertTrue(service.acceptReport(failed).isAccepted());
+        assertEquals(MiningExecutionStatus.FAILED, execution.getStatus());
+
+        DataMiningReportAck retry = service.acceptReport(failed);
+        assertTrue(retry.isAccepted());
+        assertEquals("FINAL_ALREADY_ACCEPTED", retry.getResult());
+        verify(miningExecutionDao, org.mockito.Mockito.times(1)).updateById(any());
+    }
+
     private DataMiningReportRequest startRequest() {
         return DataMiningReportRequest.builder()
                 .protocolVersion(1)

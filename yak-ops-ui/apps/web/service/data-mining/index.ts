@@ -6,6 +6,7 @@ import { requireActiveProjectCode } from "@/service/workspace/project-scope";
 import type {
   MiningAlgorithm,
   MiningExecution,
+  MiningSchedule,
   MiningTask,
   MiningTaskPayload,
   MiningValidateResult,
@@ -63,11 +64,43 @@ export const validateMiningTask = (payload: MiningTaskPayload): Promise<MiningVa
 export const runMiningTask = (id: number): Promise<MiningExecution> =>
   HttpUtils.postData<MiningExecution>(url("/tasks/" + encodeURIComponent(id) + "/run"), {});
 
+export const getMiningSchedule = (
+  taskId: number,
+  signal?: AbortSignal,
+): Promise<MiningSchedule | null> =>
+  HttpUtils.getData<MiningSchedule | null>(
+    url("/tasks/" + encodeURIComponent(taskId) + "/schedule"),
+    { signal },
+  );
+
+export const saveMiningSchedule = (
+  taskId: number,
+  schedule: {
+    startTime: string;
+    endTime: string;
+    timezoneId: string;
+    crontab: string;
+    missedFirePolicy: string;
+  },
+  enabled: boolean,
+): Promise<MiningSchedule> =>
+  HttpUtils.putData<MiningSchedule>(
+    url(
+      "/tasks/" +
+        encodeURIComponent(taskId) +
+        "/schedule?" +
+        qp({ schedule: JSON.stringify(schedule), enabled }),
+    ),
+    {},
+  );
+
 export const listMiningExecutions = (
   params: {
     taskId?: number;
     algorithmCode?: string;
     status?: string;
+    startTime?: string;
+    endTime?: string;
     pageNo?: number;
     pageSize?: number;
   },

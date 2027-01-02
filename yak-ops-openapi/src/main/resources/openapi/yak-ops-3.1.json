@@ -24202,6 +24202,750 @@
           }
         }
       }
+    },
+    "/projects/{projectCode}/data-mining/algorithms": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "listDataMiningAlgorithms",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningAlgorithmListVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "列出内置数据挖掘算法",
+        "description": "返回 5 个预装算法（KMEANS/APRIORI/LINEAR_REGRESSION/DECISION_TREE/ISOLATION_FOREST）的描述符、字段角色、参数与输出契约。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/algorithms/{code}": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "getDataMiningAlgorithm",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningAlgorithmVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "获取数据挖掘算法描述符",
+        "description": "按算法编码返回字段角色、参数定义、输出契约与可用引擎能力。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/tasks": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "listDataMiningTasks",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "任务名称关键字"
+          },
+          {
+            "name": "algorithmCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "算法编码"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "任务状态 ENABLED/DISABLED"
+          },
+          {
+            "name": "pageNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPageInfoDataMiningTaskVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "列出数据挖掘任务",
+        "description": "分页查询项目下的数据挖掘任务，支持名称关键字、算法与状态过滤。"
+      },
+      "post": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "createDataMiningTask",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataMiningTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningTaskVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "创建数据挖掘任务",
+        "description": "保存任务配置并创建/上线隐藏执行工作流。写操作需人工确认。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/tasks/validate": {
+      "post": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "validateDataMiningTask",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataMiningTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningTaskValidateVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "校验并估算数据挖掘任务",
+        "description": "校验配置、估算输入行数与内存并给出推荐引擎；无持久化副作用。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/tasks/{id}": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "getDataMiningTask",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningTaskVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "获取数据挖掘任务详情",
+        "description": "读取任务配置、输出表、隐藏工作流编码、修订号 revision 与最近执行摘要。"
+      },
+      "put": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "updateDataMiningTask",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataMiningTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningTaskVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "更新数据挖掘任务",
+        "description": "按 expectedRevision 乐观锁更新任务配置。写操作需人工确认。"
+      },
+      "delete": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "deleteDataMiningTask",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultVoidDataMining"
+                }
+              }
+            }
+          }
+        },
+        "summary": "删除数据挖掘任务",
+        "description": "删除任务并清理隐藏工作流与关联调度；存在运行中执行记录时拒绝。破坏性操作需人工确认。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/tasks/{id}/run": {
+      "post": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "runDataMiningTask",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningExecutionVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "运行数据挖掘任务",
+        "description": "创建新的执行记录并触发隐藏工作流。写操作需人工确认。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/tasks/{id}/schedule": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "getDataMiningTaskSchedule",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningScheduleVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "查询数据挖掘任务调度",
+        "description": "读取任务隐藏工作流上的调度配置；未配置时 data 为空。"
+      },
+      "put": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "saveDataMiningTaskSchedule",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "schedule",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "调度配置 JSON（startTime/endTime/timezoneId/crontab/missedFirePolicy）"
+          },
+          {
+            "name": "enabled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "保存后是否上线调度",
+            "default": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningScheduleVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "保存数据挖掘任务调度",
+        "description": "创建或更新隐藏工作流调度并按 enabled 上线/下线。写操作需人工确认。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/executions": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "listDataMiningExecutions",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "任务 ID"
+          },
+          {
+            "name": "algorithmCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "算法编码"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "执行状态 PENDING/RUNNING/SUCCESS/FAILED/CANCELED"
+          },
+          {
+            "name": "startTime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "开始时间 ISO 日期时间 yyyy-MM-ddTHH:mm:ss"
+          },
+          {
+            "name": "endTime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "结束时间 ISO 日期时间 yyyy-MM-ddTHH:mm:ss"
+          },
+          {
+            "name": "pageNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPageInfoDataMiningExecutionVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "列出数据挖掘执行记录",
+        "description": "分页查询执行记录，支持任务、算法、状态与时间范围过滤。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/executions/{executionNo}": {
+      "get": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "getDataMiningExecution",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "executionNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningExecutionVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "获取数据挖掘执行详情",
+        "description": "按 executionNo 读取状态、错误码、结果摘要、任务实例/工作流实例与耗时。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/executions/{executionNo}/cancel": {
+      "post": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "cancelDataMiningExecution",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "executionNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultVoidDataMining"
+                }
+              }
+            }
+          }
+        },
+        "summary": "取消数据挖掘执行",
+        "description": "停止运行中的任务实例或工作流实例。写操作需人工确认。"
+      }
+    },
+    "/projects/{projectCode}/data-mining/executions/{executionNo}/rerun": {
+      "post": {
+        "tags": [
+          "data-mining"
+        ],
+        "operationId": "rerunDataMiningExecution",
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "executionNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "engineType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "可选执行引擎，当前仅支持 PYTHON"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultDataMiningExecutionVO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "重跑数据挖掘执行",
+        "description": "基于任务当前配置创建新的执行记录并触发运行。写操作需人工确认。"
+      }
     }
   },
   "components": {
@@ -42327,6 +43071,675 @@
             "items": {
               "$ref": "#/components/schemas/DataSourceSimpleInfoVO"
             }
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DataMiningTaskInput": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "database": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          },
+          "whereClause": {
+            "type": "string"
+          },
+          "fieldRoles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "DataMiningTaskOutput": {
+        "type": "object",
+        "properties": {
+          "datasourceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "database": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "tables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "table": {
+            "type": "string"
+          },
+          "writeMode": {
+            "type": "string",
+            "enum": [
+              "OVERWRITE",
+              "APPEND"
+            ]
+          }
+        }
+      },
+      "DataMiningTaskRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "algorithmCode": {
+            "type": "string"
+          },
+          "engineType": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remark": {
+            "type": "string"
+          },
+          "workerGroup": {
+            "type": "string"
+          },
+          "tenantCode": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/DataMiningTaskInput"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "output": {
+            "$ref": "#/components/schemas/DataMiningTaskOutput"
+          }
+        }
+      },
+      "DataMiningAlgorithmVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fieldRoles": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "engines": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "DataMiningTaskVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectCode": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "algorithmCode": {
+            "type": "string"
+          },
+          "algorithmName": {
+            "type": "string"
+          },
+          "engineType": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/DataMiningTaskInput"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "output": {
+            "$ref": "#/components/schemas/DataMiningTaskOutput"
+          },
+          "workflowDefinitionCode": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workerGroup": {
+            "type": "string"
+          },
+          "tenantCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastExecutionNo": {
+            "type": "string"
+          },
+          "lastExecutionStatus": {
+            "type": "string"
+          },
+          "lastRunTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remark": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "updatedBy": {
+            "type": "string"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DataMiningTaskValidateVO": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "estimatedRows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estimatedMemoryMb": {
+            "type": "number",
+            "format": "double"
+          },
+          "featureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "estimateTruncated": {
+            "type": "boolean"
+          },
+          "recommendedEngine": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "availableEngines": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "DataMiningExecutionVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectCode": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "executionNo": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "taskName": {
+            "type": "string"
+          },
+          "algorithmCode": {
+            "type": "string"
+          },
+          "engineType": {
+            "type": "string"
+          },
+          "engineVersion": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "triggerType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "taskInstanceId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "workflowInstanceId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "inputRows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputRows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "featureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "peakMemoryMb": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resultSummary": {
+            "type": "object"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
+          },
+          "operatorName": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DataMiningScheduleVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "workflowDefinitionCode": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "crontab": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezoneId": {
+            "type": "string"
+          },
+          "missedFirePolicy": {
+            "type": "string"
+          },
+          "releaseState": {
+            "type": "string"
+          },
+          "failureStrategy": {
+            "type": "string"
+          },
+          "warningType": {
+            "type": "string"
+          },
+          "workerGroup": {
+            "type": "string"
+          },
+          "tenantCode": {
+            "type": "string"
+          },
+          "environmentCode": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workflowInstancePriority": {
+            "type": "string"
+          }
+        }
+      },
+      "PageInfoDataMiningTaskVO": {
+        "type": "object",
+        "properties": {
+          "totalList": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataMiningTaskVO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPage": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentPage": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageNo": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PageInfoDataMiningExecutionVO": {
+        "type": "object",
+        "properties": {
+          "totalList": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataMiningExecutionVO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPage": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentPage": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageNo": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ResultDataMiningAlgorithmListVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataMiningAlgorithmVO"
+            }
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultDataMiningAlgorithmVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DataMiningAlgorithmVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultDataMiningTaskVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DataMiningTaskVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultDataMiningTaskValidateVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DataMiningTaskValidateVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultDataMiningExecutionVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DataMiningExecutionVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultDataMiningScheduleVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DataMiningScheduleVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultPageInfoDataMiningTaskVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageInfoDataMiningTaskVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultPageInfoDataMiningExecutionVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageInfoDataMiningExecutionVO"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResultVoidDataMining": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
           },
           "failed": {
             "type": "boolean"

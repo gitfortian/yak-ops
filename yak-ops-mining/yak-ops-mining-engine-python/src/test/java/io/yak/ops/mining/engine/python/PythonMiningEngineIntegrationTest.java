@@ -113,6 +113,49 @@ class PythonMiningEngineIntegrationTest {
         assertTrue(queryLong("SELECT COUNT(*) FROM out_itemsets") > 0);
     }
 
+    @Test
+    void autoCreatesMissingOutputTablesFromResultSchema(@TempDir File tempDir) throws Exception {
+        PythonMiningEngine engine = new PythonMiningEngine();
+
+        MiningResult kmeans = engine.execute(plan("KMEANS", Collections.<String, Object>singletonMap("k", 2),
+                roles("key", "id", "features", "x1,x2"), "source_num", "out_kmeans_auto", null, false),
+                context(tempDir));
+        assertEquals(20L, kmeans.getOutputRows());
+        assertEquals(20L, queryLong("SELECT COUNT(*) FROM out_kmeans_auto"));
+        assertTrue(columnExists("out_kmeans_auto", "id"));
+        assertTrue(columnExists("out_kmeans_auto", "cluster_id"));
+        assertTrue(columnExists("out_kmeans_auto", "distance"));
+
+        Map<String, Object> aprioriParams = new LinkedHashMap<>();
+        aprioriParams.put("minSupport", 0.5);
+        aprioriParams.put("minConfidence", 0.5);
+        aprioriParams.put("maxItemsetLength", 2);
+        Map<String, String> aprioriTables = new LinkedHashMap<>();
+        aprioriTables.put("RULES", "out_rules_auto");
+        aprioriTables.put("ITEMSETS", "out_itemsets_auto");
+        MiningPlan aprioriPlan = plan("APRIORI", aprioriParams,
+                roles("transactionId", "tid", "item", "item"), "source_tx", null, null, false)
+                .toBuilder().output(MiningOutputSpec.builder().datasourceId(2).dbType("H2")
+                        .tables(aprioriTables).writeMode("OVERWRITE").build()).build();
+        MiningResult apriori = engine.execute(aprioriPlan, context(tempDir));
+        assertTrue(((Number) apriori.getSummary().get("ruleCount")).intValue() > 0);
+        assertTrue(queryLong("SELECT COUNT(*) FROM out_rules_auto") > 0);
+        assertTrue(queryLong("SELECT COUNT(*) FROM out_itemsets_auto") > 0);
+        assertTrue(columnExists("out_rules_auto", "antecedent"));
+        assertTrue(columnExists("out_itemsets_auto", "itemset"));
+    }
+
+    private boolean columnExists(String table, String column) {
+        try (Connection connection = DriverManager.getConnection(URL, "sa", "");
+                Statement statement = connection.createStatement();
+                ResultSet ignored = statement.executeQuery(
+                        "SELECT " + column + " FROM " + table + " WHERE 1 = 0")) {
+            return true;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
     private long queryLong(String sql) throws Exception {
         try (Connection connection = DriverManager.getConnection(URL, "sa", "");
                 Statement statement = connection.createStatement();

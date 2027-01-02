@@ -30,6 +30,7 @@ public class DataMiningExecutionReportServiceImpl extends BaseServiceImpl
             DataMiningExecutionReportService {
 
     private static final int SUPPORTED_PROTOCOL_VERSION = 1;
+    private static final int MAX_RESULT_SUMMARY_CHARS = 65536;
     private static final String TASK_TYPE = "DATA_MINING";
 
     private final MiningExecutionDao miningExecutionDao;
@@ -153,7 +154,7 @@ public class DataMiningExecutionReportServiceImpl extends BaseServiceImpl
             execution.setEngineVersion(truncate(request.getEngineVersion().trim(), 64));
         }
         if (StringUtils.isNotBlank(request.getResultSummaryJson())) {
-            execution.setResultSummaryJson(request.getResultSummaryJson());
+            execution.setResultSummaryJson(limitResultSummary(request.getResultSummaryJson()));
         }
         execution.setUpdateTime(now);
         miningExecutionDao.updateById(execution);
@@ -185,6 +186,14 @@ public class DataMiningExecutionReportServiceImpl extends BaseServiceImpl
             return "Project code is required";
         }
         return null;
+    }
+
+    private static String limitResultSummary(String json) {
+        String trimmed = json.trim();
+        if (trimmed.length() <= MAX_RESULT_SUMMARY_CHARS) {
+            return trimmed;
+        }
+        return "{\"truncated\":true,\"originalLength\":" + trimmed.length() + "}";
     }
 
     private static boolean isFinal(String reportType) {

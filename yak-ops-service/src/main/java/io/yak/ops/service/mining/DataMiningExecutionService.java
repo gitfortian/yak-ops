@@ -1,5 +1,6 @@
 package io.yak.ops.service.mining;
 
+import io.yak.ops.common.enums.MiningTriggerType;
 import io.yak.ops.dao.entity.MiningExecutionPO;
 
 import java.util.Date;
@@ -12,7 +13,8 @@ public interface DataMiningExecutionService {
     MiningExecutionPO prepareWorkflowTaskExecution(long projectCode, long taskId,
                                                    long workflowDefinitionCode, long taskCode,
                                                    Integer workflowInstanceId, Integer taskInstanceId,
-                                                   Date scheduleTime, String operatorName);
+                                                   Date scheduleTime, String operatorName,
+                                                   MiningTriggerType triggerType);
 
     void markWorkflowInstance(long executionId, long projectCode, int workflowInstanceId);
 

@@ -8,6 +8,7 @@ import io.yak.ops.api.utils.PageInfo;
 import io.yak.ops.api.utils.Result;
 import io.yak.ops.api.vo.mining.DataMiningAlgorithmVO;
 import io.yak.ops.api.vo.mining.DataMiningExecutionVO;
+import io.yak.ops.api.vo.mining.DataMiningScheduleVO;
 import io.yak.ops.api.vo.mining.DataMiningTaskVO;
 import io.yak.ops.api.vo.mining.DataMiningTaskValidateVO;
 import io.yak.ops.common.constants.Constants;
@@ -133,6 +134,27 @@ public class DataMiningController extends BaseController {
         return Result.success(dataMiningService.runTask(user, projectCode, id));
     }
 
+    @Operation(summary = "getDataMiningTaskSchedule")
+    @GetMapping("/tasks/{id}/schedule")
+    public Result<DataMiningScheduleVO> getSchedule(
+                                                   @RequestAttribute(Constants.SESSION_USER) User user,
+                                                   @PathVariable long projectCode,
+                                                   @PathVariable long id) {
+        return Result.success(dataMiningService.getSchedule(user, projectCode, id));
+    }
+
+    @Operation(summary = "saveDataMiningTaskSchedule")
+    @PutMapping("/tasks/{id}/schedule")
+    @OperatorLog(auditType = AuditType.DATA_MINING_TASK_SCHEDULE)
+    public Result<DataMiningScheduleVO> saveSchedule(
+                                                     @RequestAttribute(Constants.SESSION_USER) User user,
+                                                     @PathVariable long projectCode,
+                                                     @PathVariable long id,
+                                                     @RequestParam String schedule,
+                                                     @RequestParam(defaultValue = "true") boolean enabled) {
+        return Result.success(dataMiningService.saveSchedule(user, projectCode, id, schedule, enabled));
+    }
+
     @Operation(summary = "listDataMiningExecutions")
     @GetMapping("/executions")
     public Result<PageInfo<DataMiningExecutionVO>> listExecutions(
@@ -165,6 +187,7 @@ public class DataMiningController extends BaseController {
 
     @Operation(summary = "cancelDataMiningExecution")
     @PostMapping("/executions/{executionNo}/cancel")
+    @OperatorLog(auditType = AuditType.DATA_MINING_EXECUTION_CANCEL)
     public Result<Void> cancelExecution(
                                         @RequestAttribute(Constants.SESSION_USER) User user,
                                         @PathVariable long projectCode,
@@ -175,6 +198,7 @@ public class DataMiningController extends BaseController {
 
     @Operation(summary = "rerunDataMiningExecution")
     @PostMapping("/executions/{executionNo}/rerun")
+    @OperatorLog(auditType = AuditType.DATA_MINING_EXECUTION_RERUN)
     public Result<DataMiningExecutionVO> rerunExecution(
                                                         @RequestAttribute(Constants.SESSION_USER) User user,
                                                         @PathVariable long projectCode,

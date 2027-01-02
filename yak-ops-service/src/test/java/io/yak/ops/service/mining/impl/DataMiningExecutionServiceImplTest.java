@@ -101,8 +101,33 @@ class DataMiningExecutionServiceImplTest {
                 .thenReturn(task(1001L, 10L, "kmeans_task"));
         when(miningExecutionDao.queryByTaskInstanceIdAndProjectCode(77, 1001L)).thenReturn(existing);
         MiningExecutionPO result = service.prepareWorkflowTaskExecution(1001L, 10L, 500L, 600L,
-                88, 77, new Date(), "workflow");
+                88, 77, new Date(), "workflow", MiningTriggerType.WORKFLOW_TASK);
         assertEquals("mn-existing", result.getExecutionNo());
+        verify(miningExecutionDao, never()).insert(any());
+    }
+
+    @Test
+    void scheduledWorkflowExecutionRecordsScheduleTriggerType() {
+        MiningTaskPO task = task(1001L, 10L, "kmeans_task");
+        when(miningTaskDao.queryByIdAndProjectCodeForUpdate(10L, 1001L)).thenReturn(task);
+        when(miningExecutionDao.queryByTaskInstanceIdAndProjectCode(78, 1001L)).thenReturn(null);
+        when(dataSourceDao.queryById(1)).thenReturn(datasource(1, 1001L));
+        when(dataSourceDao.queryById(2)).thenReturn(datasource(2, 1001L));
+
+        MiningExecutionPO result = service.prepareWorkflowTaskExecution(1001L, 10L, 500L, 600L,
+                88, 78, new Date(), "scheduler", MiningTriggerType.SCHEDULE);
+
+        assertEquals(MiningTriggerType.SCHEDULE, result.getTriggerType());
+        assertEquals("scheduler", result.getOperatorName());
+        verify(miningExecutionDao).insert(any());
+    }
+
+    @Test
+    void workflowExecutionRejectsTaskOutsideProject() {
+        when(miningTaskDao.queryByIdAndProjectCodeForUpdate(10L, 1001L)).thenReturn(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.prepareWorkflowTaskExecution(1001L, 10L, 500L, 600L, 88, 77,
+                        new Date(), "workflow", MiningTriggerType.WORKFLOW_TASK));
         verify(miningExecutionDao, never()).insert(any());
     }
 

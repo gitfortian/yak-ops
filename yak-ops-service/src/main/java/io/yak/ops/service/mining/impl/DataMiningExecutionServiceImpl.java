@@ -81,7 +81,8 @@ public class DataMiningExecutionServiceImpl extends BaseServiceImpl implements D
     public MiningExecutionPO prepareWorkflowTaskExecution(long projectCode, long taskId,
                                                           long workflowDefinitionCode, long taskCode,
                                                           Integer workflowInstanceId, Integer taskInstanceId,
-                                                          Date scheduleTime, String operatorName) {
+                                                          Date scheduleTime, String operatorName,
+                                                          MiningTriggerType triggerType) {
         MiningTaskPO task = miningTaskDao.queryByIdAndProjectCodeForUpdate(taskId, projectCode);
         if (task == null) {
             throw new IllegalArgumentException("挖掘任务不存在");
@@ -94,7 +95,8 @@ public class DataMiningExecutionServiceImpl extends BaseServiceImpl implements D
                 return existing;
             }
         }
-        return createExecution(task, projectCode, MiningTriggerType.WORKFLOW_TASK, workflowDefinitionCode,
+        MiningTriggerType effectiveTrigger = triggerType == null ? MiningTriggerType.WORKFLOW_TASK : triggerType;
+        return createExecution(task, projectCode, effectiveTrigger, workflowDefinitionCode,
                 taskCode, workflowInstanceId, taskInstanceId, operatorName, scheduleTime);
     }
 
