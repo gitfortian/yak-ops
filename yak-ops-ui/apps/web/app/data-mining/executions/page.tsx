@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Badge,
   Button,
-  Input,
   Pagination,
   Select,
   SelectContent,
@@ -17,6 +15,8 @@ import {
 
 import { listMiningExecutions, type MiningExecution } from "@/service/data-mining";
 import { requireActiveProjectCode } from "@/service/workspace/project-scope";
+
+import { MiningDateTimePicker } from "../components/mining-controls";
 
 const STATUS_OPTIONS: Record<string, string> = {
   ALL: "全部状态",
@@ -50,6 +50,7 @@ function normalizeDateTimeInput(value: string) {
 }
 
 export function DataMiningExecutionListPage() {
+  const navigate = useNavigate();
   const projectCode = requireActiveProjectCode();
   const [searchParams, setSearchParams] = useSearchParams();
   const algorithmCode = searchParams.get("algorithmCode") ?? "";
@@ -58,13 +59,6 @@ export function DataMiningExecutionListPage() {
   const endTime = searchParams.get("endTime") ?? "";
   const pageNo = Math.max(1, Number(searchParams.get("pageNo") ?? "1") || 1);
   const pageSize = Math.max(1, Number(searchParams.get("pageSize") ?? "20") || 20);
-  const [startDraft, setStartDraft] = useState(startTime);
-  const [endDraft, setEndDraft] = useState(endTime);
-
-  useEffect(() => {
-    setStartDraft(startTime);
-    setEndDraft(endTime);
-  }, [startTime, endTime]);
 
   const updateQuery = (patch: Record<string, string | number | undefined>) => {
     const next = new URLSearchParams(searchParams);
@@ -106,14 +100,6 @@ export function DataMiningExecutionListPage() {
   const executions: MiningExecution[] = query.data?.totalList ?? [];
   const total = query.data?.total ?? 0;
 
-  const applyTimeRange = () => {
-    updateQuery({
-      startTime: normalizeDateTimeInput(startDraft) ?? "",
-      endTime: normalizeDateTimeInput(endDraft) ?? "",
-      pageNo: 1,
-    });
-  };
-
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto p-6">
       <div className="mb-4 flex items-center justify-between">
@@ -123,11 +109,9 @@ export function DataMiningExecutionListPage() {
             共 {total} 条执行，筛选与分页状态保存在 URL 中
           </div>
         </div>
-        <Link to="/data-mining/tasks">
-          <Button size="sm" variant="secondary">
-            任务列表
-          </Button>
-        </Link>
+        <Button size="sm" variant="secondary" onClick={() => navigate("/data-mining/tasks")}>
+          任务列表
+        </Button>
       </div>
 
       <div className="mb-4 flex flex-wrap items-end gap-3 rounded-sm border border-[var(--yak-components-panel-border)] bg-[var(--yak-components-panel-bg)] p-3">
@@ -141,7 +125,7 @@ export function DataMiningExecutionListPage() {
               updateQuery({ algorithmCode: next && next !== "ALL" ? next : "", pageNo: 1 })
             }
           >
-            <SelectTrigger variant="outlined" className="w-44">
+            <SelectTrigger variant="outlined" className="w-44" aria-label="算法">
               <SelectValue placeholder="全部算法" />
             </SelectTrigger>
             <SelectContent>
@@ -164,7 +148,7 @@ export function DataMiningExecutionListPage() {
               updateQuery({ status: next && next !== "ALL" ? next : "", pageNo: 1 })
             }
           >
-            <SelectTrigger variant="outlined" className="w-32">
+            <SelectTrigger variant="outlined" className="w-32" aria-label="执行状态">
               <SelectValue placeholder="全部状态" />
             </SelectTrigger>
             <SelectContent>
@@ -179,33 +163,28 @@ export function DataMiningExecutionListPage() {
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-[11px] text-[var(--yak-components-muted-text)]">开始时间</span>
-          <Input
-            type="datetime-local"
-            step={1}
-            value={startDraft}
-            onChange={(event) => setStartDraft(event.target.value)}
+          <MiningDateTimePicker
+            label="开始时间"
+            value={startTime}
+            granularity="minute"
+            onChange={(value) => updateQuery({ startTime: value, pageNo: 1 })}
+            className="w-[220px]"
           />
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-[11px] text-[var(--yak-components-muted-text)]">结束时间</span>
-          <Input
-            type="datetime-local"
-            step={1}
-            value={endDraft}
-            onChange={(event) => setEndDraft(event.target.value)}
+          <MiningDateTimePicker
+            label="结束时间"
+            value={endTime}
+            granularity="minute"
+            onChange={(value) => updateQuery({ endTime: value, pageNo: 1 })}
+            className="w-[220px]"
           />
         </div>
-        <Button size="sm" variant="secondary" onClick={applyTimeRange}>
-          查询
-        </Button>
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => {
-            setStartDraft("");
-            setEndDraft("");
-            setSearchParams(new URLSearchParams(), { replace: true });
-          }}
+          onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
         >
           重置
         </Button>

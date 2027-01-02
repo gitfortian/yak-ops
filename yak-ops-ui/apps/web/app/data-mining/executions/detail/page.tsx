@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { Badge, Button, toast } from "@yak-ops/yak-ui";
+import { useNavigate, useParams } from "react-router-dom";
+import { Alert, Badge, Button, Card, CardContent, CardHeader, toast } from "@yak-ops/yak-ui";
 
 import {
   cancelMiningExecution,
@@ -120,24 +120,24 @@ export function DataMiningExecutionDetailPage() {
             {execution.operatorName ? ` · ${execution.operatorName}` : ""}
           </div>
         </div>
-        <div className="flex gap-2 text-xs">
-          <Link to="/data-mining/executions">
-            <Button size="sm" variant="secondary">
-              返回列表
-            </Button>
-          </Link>
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" onClick={() => navigate("/data-mining/executions")}>
+            返回列表
+          </Button>
           {execution.taskId ? (
-            <Link to={`/data-mining/tasks/${execution.taskId}/edit`}>
-              <Button size="sm" variant="secondary">
-                查看任务
-              </Button>
-            </Link>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => navigate(`/data-mining/tasks/${execution.taskId}/edit`)}
+            >
+              查看任务
+            </Button>
           ) : null}
           {active && (
             <Button
               size="sm"
               variant="secondary"
-              isDisabled={cancelMutation.isPending}
+              isPending={cancelMutation.isPending}
               onClick={() => cancelMutation.mutate()}
             >
               取消
@@ -145,7 +145,8 @@ export function DataMiningExecutionDetailPage() {
           )}
           <Button
             size="sm"
-            isDisabled={rerunMutation.isPending}
+            variant="primary"
+            isPending={rerunMutation.isPending}
             onClick={() => rerunMutation.mutate()}
           >
             重跑
@@ -154,82 +155,90 @@ export function DataMiningExecutionDetailPage() {
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3 text-xs md:grid-cols-4">
-        <div className="rounded-sm border border-[var(--yak-components-panel-border)] p-3">
-          耗时：{execution.durationMs ?? "-"} ms
-        </div>
-        <div className="rounded-sm border border-[var(--yak-components-panel-border)] p-3">
-          输入行数：{execution.inputRows ?? "-"} / 输出行数：{execution.outputRows ?? "-"}
-        </div>
-        <div className="rounded-sm border border-[var(--yak-components-panel-border)] p-3">
-          峰值内存：{execution.peakMemoryMb ?? "-"} MB
-        </div>
-        <div className="rounded-sm border border-[var(--yak-components-panel-border)] p-3">
-          任务实例：{execution.taskInstanceId ?? "-"} / 工作流实例：
-          {execution.workflowInstanceId ?? "-"}
-        </div>
+        <Card>
+          <CardContent>耗时：{execution.durationMs ?? "-"} ms</CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            输入行数：{execution.inputRows ?? "-"} / 输出行数：{execution.outputRows ?? "-"}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>峰值内存：{execution.peakMemoryMb ?? "-"} MB</CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            任务实例：{execution.taskInstanceId ?? "-"} / 工作流实例：
+            {execution.workflowInstanceId ?? "-"}
+          </CardContent>
+        </Card>
       </div>
 
       {execution.errorCode && (
-        <div className="mb-4 rounded-sm border border-red-300 p-3 text-xs text-red-600">
-          <div className="font-medium">
-            {execution.errorCode}：{execution.errorMessage ?? ""}
-          </div>
-          {ERROR_HINTS[execution.errorCode] ? (
-            <div className="mt-1 text-[var(--yak-components-muted-text)]">
-              建议：{ERROR_HINTS[execution.errorCode]}
+        <Alert className="mb-4 items-start">
+          <div>
+            <div className="font-medium">
+              {execution.errorCode}：{execution.errorMessage ?? ""}
             </div>
-          ) : null}
-        </div>
+            {ERROR_HINTS[execution.errorCode] ? (
+              <div className="mt-1">建议：{ERROR_HINTS[execution.errorCode]}</div>
+            ) : null}
+          </div>
+        </Alert>
       )}
 
       {active && execution.errorCode === undefined ? (
-        <div className="mb-4 rounded-sm border border-[var(--yak-components-panel-border)] p-3 text-xs text-[var(--yak-components-muted-text)]">
-          执行进行中，页面每 3 秒自动刷新状态与日志。
-        </div>
+        <Alert className="mb-4">执行进行中，页面每 3 秒自动刷新状态与日志。</Alert>
       ) : null}
 
-      <div className="mb-4 rounded-sm border border-[var(--yak-components-panel-border)] p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="text-sm font-medium">任务实例日志</div>
-          <div className="flex items-center gap-2">
-            {taskInstanceId ? (
-              <Button size="sm" variant="secondary" onClick={() => void handleDownloadLog()}>
-                下载日志
-              </Button>
-            ) : null}
-            {taskInstanceId ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                isDisabled={logQuery.isFetching}
-                onClick={() => void logQuery.refetch()}
-              >
-                刷新
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        {!taskInstanceId ? (
-          <div className="text-xs text-[var(--yak-components-muted-text)]">
-            尚未调度到任务实例，暂无任务日志。
-          </div>
-        ) : logQuery.isLoading ? (
-          <div className="text-xs text-[var(--yak-components-muted-text)]">正在加载日志...</div>
-        ) : logQuery.isError ? (
-          <div className="text-xs text-red-600">日志加载失败：{String(logQuery.error)}</div>
-        ) : (
-          <pre className="max-h-[320px] overflow-auto whitespace-pre-wrap rounded-sm bg-black/5 p-2 text-[11px] leading-5">
-            {logQuery.data?.message?.trim() || "（暂无日志内容）"}
-          </pre>
-        )}
-      </div>
+      <Card className="mb-4">
+        <CardHeader
+          title="任务实例日志"
+          extra={
+            <div className="flex items-center gap-2">
+              {taskInstanceId ? (
+                <Button size="sm" variant="secondary" onClick={() => void handleDownloadLog()}>
+                  下载日志
+                </Button>
+              ) : null}
+              {taskInstanceId ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  isDisabled={logQuery.isFetching}
+                  onClick={() => void logQuery.refetch()}
+                >
+                  刷新
+                </Button>
+              ) : null}
+            </div>
+          }
+        />
+        <CardContent>
+          {!taskInstanceId ? (
+            <div className="text-xs text-[var(--yak-components-muted-text)]">
+              尚未调度到任务实例，暂无任务日志。
+            </div>
+          ) : logQuery.isLoading ? (
+            <div className="text-xs text-[var(--yak-components-muted-text)]">正在加载日志...</div>
+          ) : logQuery.isError ? (
+            <Alert>日志加载失败：{String(logQuery.error)}</Alert>
+          ) : (
+            <pre className="max-h-[320px] overflow-auto whitespace-pre-wrap rounded-sm bg-black/5 p-2 text-[11px] leading-5">
+              {logQuery.data?.message?.trim() || "（暂无日志内容）"}
+            </pre>
+          )}
+        </CardContent>
+      </Card>
 
-      <div className="rounded-sm border border-[var(--yak-components-panel-border)] p-3">
-        <div className="mb-2 text-sm font-medium">结果摘要</div>
-        <pre className="max-h-[480px] overflow-auto text-[11px] leading-5">
-          {JSON.stringify(execution.resultSummary ?? {}, null, 2)}
-        </pre>
-      </div>
+      <Card>
+        <CardHeader title="结果摘要" />
+        <CardContent>
+          <pre className="max-h-[480px] overflow-auto text-[11px] leading-5">
+            {JSON.stringify(execution.resultSummary ?? {}, null, 2)}
+          </pre>
+        </CardContent>
+      </Card>
     </div>
   );
 }

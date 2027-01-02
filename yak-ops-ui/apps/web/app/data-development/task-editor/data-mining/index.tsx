@@ -12,8 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@yak-ops/yak-ui";
-import { Link } from "react-router-dom";
-
 import { useWorkspace } from "@/hooks/use-workspace";
 import { listMiningTasks } from "@/service/data-mining";
 import type { WorkflowTaskRecord } from "@/service/workflow/definition";
@@ -130,24 +128,27 @@ function DataMiningTaskForm({
                   </div>
                 ) : null}
               </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <Link
-                  to={`/data-mining/tasks/${selected.id}/edit`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-[var(--yak-color-primary)] hover:underline"
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => window.open(`/data-mining/tasks/${selected.id}/edit`, "_blank")}
                 >
                   查看任务
-                </Link>
+                </Button>
                 {selected.lastExecutionNo ? (
-                  <Link
-                    to={`/data-mining/executions/${encodeURIComponent(selected.lastExecutionNo)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-[var(--yak-color-primary)] hover:underline"
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      window.open(
+                        `/data-mining/executions/${encodeURIComponent(selected.lastExecutionNo as string)}`,
+                        "_blank",
+                      )
+                    }
                   >
                     查看执行
-                  </Link>
+                  </Button>
                 ) : null}
               </div>
             </div>
@@ -178,15 +179,14 @@ function DataMiningTaskForm({
             </div>
           </div>
         ) : null}
-        <div className="text-xs">
-          <Link
-            to="/data-mining/tasks/new"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[var(--yak-color-primary)] hover:underline"
+        <div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => window.open("/data-mining/tasks/new", "_blank")}
           >
             新建挖掘任务
-          </Link>
+          </Button>
         </div>
       </CollapseSection>
     </div>

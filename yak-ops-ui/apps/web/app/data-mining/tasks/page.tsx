@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
   Input,
   Pagination,
   Select,
@@ -32,9 +36,11 @@ const STATUS_OPTIONS: Record<string, string> = {
 };
 
 export function DataMiningTaskListPage() {
+  const navigate = useNavigate();
   const projectCode = requireActiveProjectCode();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [deleteTarget, setDeleteTarget] = useState<MiningTask | null>(null);
   const keyword = searchParams.get("keyword") ?? "";
   const algorithmCode = searchParams.get("algorithmCode") ?? "";
   const status = searchParams.get("status") ?? "";
@@ -96,6 +102,7 @@ export function DataMiningTaskListPage() {
   const deleteMutation = useMutation({
     mutationFn: (task: MiningTask) => deleteMiningTask(task.id),
     onSuccess: () => {
+      setDeleteTarget(null);
       toast.success("任务已删除");
       queryClient.invalidateQueries({ queryKey: ["data-mining"] });
     },
@@ -126,19 +133,15 @@ export function DataMiningTaskListPage() {
           </div>
         </div>
         <div className="flex gap-2">
-          <Link to="/data-mining/algorithms">
-            <Button size="sm" variant="secondary">
-              算法目录
-            </Button>
-          </Link>
-          <Link to="/data-mining/executions">
-            <Button size="sm" variant="secondary">
-              执行记录
-            </Button>
-          </Link>
-          <Link to="/data-mining/tasks/new">
-            <Button size="sm">新建任务</Button>
-          </Link>
+          <Button size="sm" variant="secondary" onClick={() => navigate("/data-mining/algorithms")}>
+            算法目录
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => navigate("/data-mining/executions")}>
+            执行记录
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => navigate("/data-mining/tasks/new")}>
+            新建任务
+          </Button>
         </div>
       </div>
 
@@ -253,18 +256,25 @@ export function DataMiningTaskListPage() {
             </div>
             <div className="flex items-center gap-2 text-xs">
               {task.lastExecutionNo && (
-                <Link
-                  className="text-[var(--yak-color-primary)] hover:underline"
-                  to={`/data-mining/executions/${encodeURIComponent(task.lastExecutionNo)}`}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    navigate(
+                      `/data-mining/executions/${encodeURIComponent(task.lastExecutionNo as string)}`,
+                    )
+                  }
                 >
                   最近执行
-                </Link>
-              )}
-              <Link to={`/data-mining/tasks/${task.id}/edit`}>
-                <Button size="sm" variant="secondary">
-                  编辑
                 </Button>
-              </Link>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => navigate(`/data-mining/tasks/${task.id}/edit`)}
+              >
+                编辑
+              </Button>
               <Button
                 size="sm"
                 variant="secondary"
@@ -277,11 +287,7 @@ export function DataMiningTaskListPage() {
                 size="sm"
                 variant="danger"
                 isDisabled={deleteMutation.isPending}
-                onClick={() => {
-                  if (window.confirm("确认删除该挖掘任务？关联调度与隐藏工作流将同步清理。")) {
-                    deleteMutation.mutate(task);
-                  }
-                }}
+                onClick={() => setDeleteTarget(task)}
               >
                 删除
               </Button>
@@ -307,6 +313,33 @@ export function DataMiningTaskListPage() {
           />
         </div>
       )}
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>删除挖掘任务</DialogTitle>
+          <DialogDescription>
+            确认删除“{deleteTarget?.name}”？关联的隐藏工作流与调度将被同步清理，运行中任务无法删除。
+          </DialogDescription>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setDeleteTarget(null)}>
+              取消
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isPending={deleteMutation.isPending}
+              onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget)}
+            >
+              确认删除
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
